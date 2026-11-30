@@ -125,6 +125,7 @@ test('clone handler resolves a nested Astro app inside a cloned monorepo and gra
     git(source, ['config', 'user.email', 'test@example.com']);
     fs.writeFileSync(path.join(source, 'pnpm-workspace.yaml'), "packages:\n  - 'apps/*'\n");
     fs.writeFileSync(path.join(source, 'apps', 'landing', 'package.json'), JSON.stringify({ name: '@mono/landing', dependencies: { astro: '^7.0.0' } }));
+    fs.writeFileSync(path.join(source, 'apps', 'landing', 'astro.config.mjs'), 'export default {};');
     git(source, ['add', '.']);
     git(source, ['commit', '--message', 'Monorepo with Astro landing app']);
     tools.run = async (command, args, cwd) => {
