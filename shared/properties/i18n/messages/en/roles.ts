@@ -4,7 +4,9 @@ import type { CatalogOf } from '../../../../core/i18n/catalog';
 
 export const messages = {
   'roles.feature.settingsBreakpoints': 'Breakpoints',
-  'roles.group.panels': 'Panels',
+  'roles.group.rightPanel': 'Right panel',
+  'roles.group.leftPanel': 'Left panel',
+  'roles.group.canvas': 'Canvas controls',
   'roles.group.pages': 'Pages',
   'roles.group.components': 'Components',
   'roles.group.codeAndPublishing': 'Code and publishing',
@@ -122,6 +124,33 @@ export const messages = {
   'roles.menu.yours': 'Your role',
   'roles.menu.viewAs': 'View as',
   'roles.menu.waitForSave': 'Wait for your edits to finish saving',
+  'roles.rightPanel.info':
+    'Turning this off hides the whole panel and the page takes its space. It also locks every other way to reach styles or settings, such as Code, Git, AI chat, variables and component editing. Switching off both rows does the same.',
+  'roles.canvas.info':
+    'What this role can do on the page. These only take away: Studio enforces what changes the page, and Desktop previews them with View as. Switching off a change to the page also locks Code, Git, AI chat and component editing. With Edit text, Drag to reorder and Change images off, the role is read only.',
+  'roles.canvas.text': 'Edit text',
+  'roles.canvas.text.tip': 'Type into text on the page. Off, the CMS is unavailable too, because its entries hold text.',
+  'roles.canvas.drag': 'Drag to reorder',
+  'roles.canvas.drag.tip': 'Move elements by dragging them, on the page or in the Navigator.',
+  'roles.canvas.images': 'Change images',
+  'roles.canvas.images.tip':
+    'Double-click a picture to change it or its alt text. Off, Assets and the CMS are unavailable too, because both can change pictures.',
+  'roles.canvas.insert': 'Insert new elements',
+  'roles.canvas.insert.tip': 'Add new elements and components to the page. Off, Add elements and Components are unavailable too.',
+  'roles.canvas.delete': 'Delete',
+  'roles.canvas.delete.tip': 'Delete elements. Cut needs both Delete and Copy.',
+  'roles.canvas.duplicate': 'Duplicate',
+  'roles.canvas.duplicate.tip': 'Make a copy of an element beside it.',
+  'roles.canvas.copy': 'Copy',
+  'roles.canvas.copy.tip': 'Copy elements. Copying changes nothing, so it locks nothing else.',
+  'roles.canvas.paste': 'Paste',
+  'roles.canvas.paste.tip': 'Paste copied elements into the page.',
+  'roles.canvas.toolbar': 'Canvas toolbar',
+  'roles.canvas.toolbar.tip': 'The bar over the page: breakpoint buttons, breadcrumbs, page width, column guide and interact mode.',
+  'roles.canvas.blocked.imagePanel': 'Needs the Style panel or Settings panel permission.',
+  'roles.canvas.blocked.pageEditing': 'Off while dragging, text and images are all off.',
+  'roles.permissions.readOnly': 'Read only',
+  'roles.permissions.locked': 'Locked while the right panel or a canvas control is off for this role.',
 } as const satisfies CatalogOf<`roles.${string}`>;
 
 export type MessageKey = keyof typeof messages;

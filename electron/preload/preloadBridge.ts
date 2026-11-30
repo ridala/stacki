@@ -134,6 +134,7 @@ function projectBridge() {
     publishingAccount: invoke('publish:account'),
     setUpPublishWorker: invoke('publish:workerSetup'),
     createNetlifySite: invoke('publish:netlifySite'),
+    publishingCustomHost: invoke('publish:custom'),
     listInstructions: invoke('instructions:list'),
     readInstruction: invoke('instructions:read'),
     writeInstruction: invoke('instructions:write'),
@@ -156,7 +157,6 @@ function projectBridge() {
     restoreStudio: invoke('studio:restore'),
 
     // Project:
-    openProjectDialog: invoke('project:openDialog'),
     createAstroProject: invoke('project:createAstro'),
     parentDialog: invoke('project:parentDialog'),
     openSiteDialog: invoke('project:openSiteDialog'),
@@ -446,6 +446,7 @@ function aiBridge() {
     aiChatUpdate: invoke('ai:chatUpdate'),
     aiChatDelete: invoke('ai:chatDelete'),
     aiChatRead: invoke('ai:chatRead'),
+    aiChatImage: invoke('ai:chatImage'),
     aiPrompt: invoke('ai:prompt'),
     aiSteer: invoke('ai:steer'),
     aiCompact: invoke('ai:compact'),
@@ -553,6 +554,11 @@ function eventBridge() {
       const listener = (_event: unknown, data: unknown) => callback(data);
       ipcRenderer.on('dev:exit', listener);
       return () => ipcRenderer.removeListener('dev:exit', listener);
+    },
+    onDevRestart: (callback: (data: unknown) => void) => {
+      const listener = (_event: unknown, data: unknown) => callback(data);
+      ipcRenderer.on('dev:restart', listener);
+      return () => ipcRenderer.removeListener('dev:restart', listener);
     },
     onProgress: (callback: (data: unknown) => void) => {
       const listener = (_event: unknown, data: unknown) => callback(data);

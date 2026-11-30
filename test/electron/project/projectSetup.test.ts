@@ -220,7 +220,7 @@ test('Settings can confirm only the open Astro folder through the native picker'
   assert.equal(access.authorize(projectPath, other.projectPath), undefined);
 });
 
-test('monorepo root discovers nested Astro apps and setup reports compatibility findings and tsconfig aliases', (context) => {
+test('monorepo root discovers nested Astro apps and setup reports compatibility findings and tsconfig aliases', async (context) => {
   const { projectPath: workspaceRoot, write } = fixture(context);
   write('pnpm-workspace.yaml', 'packages:\n  - apps/*\n');
   write('package.json', JSON.stringify({ name: 'portfolio-monorepo', packageManager: 'pnpm@12.0.0' }));
@@ -245,11 +245,13 @@ test('monorepo root discovers nested Astro apps and setup reports compatibility 
   assert.equal(apps[0]?.relativePath, 'apps/web');
   assert.equal(apps[0]?.name, 'web');
 
-  const choice = siteFolderChoice(workspaceRoot);
-  assert.equal(choice.kind, 'workspace');
-  if (choice.kind === 'workspace') {
-    assert.equal(choice.apps.length, 1);
-    assert.equal(choice.apps[0]?.relativePath, 'apps/web');
+  const choice = await siteFolderChoice(workspaceRoot);
+  assert.equal(choice.kind, 'nestedSites');
+  if (choice.kind === 'nestedSites') {
+    assert.equal(choice.sites.length, 1);
+    assert.equal(choice.sites[0]?.relative, 'apps/web');
+    assert.equal(choice.sites[0]?.name, 'web');
+    assert.equal(choice.sites[0]?.projectPath, path.join(workspaceRoot, 'apps', 'web'));
   }
 
   const webRoot = path.join(workspaceRoot, 'apps', 'web');

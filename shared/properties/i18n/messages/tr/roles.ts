@@ -4,7 +4,9 @@ import type { MessageKey } from '../en/roles';
 
 export const messages = {
   'roles.feature.settingsBreakpoints': 'Kesme noktaları',
-  'roles.group.panels': 'Paneller',
+  'roles.group.rightPanel': 'Sağ panel',
+  'roles.group.leftPanel': 'Sol panel',
+  'roles.group.canvas': 'Tuval denetimleri',
   'roles.group.pages': 'Sayfalar',
   'roles.group.components': 'Bileşenler',
   'roles.group.codeAndPublishing': 'Kod ve yayımlama',
@@ -125,4 +127,31 @@ export const messages = {
   'roles.menu.yours': 'Rolünüz',
   'roles.menu.viewAs': 'Şu rol olarak görüntüle',
   'roles.menu.waitForSave': 'Düzenlemelerinizin kaydedilmesini bekleyin',
+  'roles.rightPanel.info':
+    'Kapatıldığında panelin tamamı gizlenir ve sayfa onun yerini kullanır. Kod, Git, AI sohbeti, değişkenler ve bileşen düzenleme gibi stillere veya ayarlara ulaşan diğer tüm yollar da kilitlenir. İki satırı da kapatmak aynı sonucu verir.',
+  'roles.canvas.info':
+    'Bu rolün sayfada yapabildikleri. Bu seçenekler yalnızca kısıtlar: sayfayı değiştiren işlemleri Studio uygular, Desktop ise “Şu olarak görüntüle” ile önizler. Sayfadaki herhangi bir değişikliği kapatmak Kod, Git, AI sohbeti ve bileşen düzenlemeyi de kilitler. Metin düzenleme, sürükleyerek yeniden sıralama ve görsel değiştirme kapalıysa rol salt okunur olur.',
+  'roles.canvas.text': 'Metni düzenle',
+  'roles.canvas.text.tip': 'Sayfadaki metne yazın. Kapalıyken, girdileri metin içerdiği için CMS de kullanılamaz.',
+  'roles.canvas.drag': 'Sürükleyerek sırala',
+  'roles.canvas.drag.tip': 'Öğeleri sayfada veya Gezgin’de sürükleyerek taşıyın.',
+  'roles.canvas.images': 'Görselleri değiştir',
+  'roles.canvas.images.tip':
+    'Bir görseli veya alternatif metnini değiştirmek için görsele çift tıklayın. Kapalıyken, ikisi de görsel değiştirebildiği için Varlıklar ve CMS de kullanılamaz.',
+  'roles.canvas.insert': 'Yeni öğe ekleme',
+  'roles.canvas.insert.tip': 'Sayfaya yeni öğeler ve bileşenler ekler. Kapalıyken Öğe ekle ve Bileşenler de kullanılamaz.',
+  'roles.canvas.delete': 'Silme',
+  'roles.canvas.delete.tip': 'Öğeleri siler. Kesmek için hem silme hem kopyalama gerekir.',
+  'roles.canvas.duplicate': 'Çoğaltma',
+  'roles.canvas.duplicate.tip': 'Bir öğenin yanında kopyasını oluşturur.',
+  'roles.canvas.copy': 'Kopyalama',
+  'roles.canvas.copy.tip': 'Öğeleri kopyalar. Kopyalamak hiçbir şeyi değiştirmediği için başka bir şeyi kilitlemez.',
+  'roles.canvas.paste': 'Yapıştırma',
+  'roles.canvas.paste.tip': 'Kopyalanan öğeleri sayfaya yapıştırır.',
+  'roles.canvas.toolbar': 'Tuval araç çubuğu',
+  'roles.canvas.toolbar.tip': 'Sayfanın üstündeki çubuk: kesme noktası düğmeleri, gezinti izi, sayfa genişliği, sütun kılavuzu ve etkileşim modu.',
+  'roles.canvas.blocked.imagePanel': 'Stil paneli veya Ayarlar paneli izni gerekir.',
+  'roles.canvas.blocked.pageEditing': 'Sürükleme, metin ve görsellerin tümü kapalıyken kapalıdır.',
+  'roles.permissions.readOnly': 'Salt okunur',
+  'roles.permissions.locked': 'Bu rol için sağ panel veya bir tuval denetimi kapalıyken kilitlidir.',
 } as const satisfies CatalogOf<MessageKey>;

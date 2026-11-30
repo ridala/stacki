@@ -4,7 +4,9 @@ import type { MessageKey } from '../en/roles';
 
 export const messages = {
   'roles.feature.settingsBreakpoints': 'ब्रेकपॉइंट',
-  'roles.group.panels': 'पैनल',
+  'roles.group.rightPanel': 'दायाँ पैनल',
+  'roles.group.leftPanel': 'बायाँ पैनल',
+  'roles.group.canvas': 'कैनवस नियंत्रण',
   'roles.group.pages': 'पेज',
   'roles.group.components': 'कंपोनेंट',
   'roles.group.codeAndPublishing': 'कोड और प्रकाशन',
@@ -128,4 +130,31 @@ export const messages = {
   'roles.menu.yours': 'आपकी भूमिका',
   'roles.menu.viewAs': 'इस रूप में देखें',
   'roles.menu.waitForSave': 'अपने संपादन सहेजे जाने तक प्रतीक्षा करें',
+  'roles.rightPanel.info':
+    'इसे बंद करने पर पूरा पैनल छिप जाता है और पेज उसकी जगह ले लेता है। स्टाइल या सेटिंग तक पहुँचने के बाकी रास्ते भी लॉक हो जाते हैं, जैसे कोड, Git, AI चैट, वेरिएबल और कंपोनेंट संपादन। दोनों पंक्तियाँ बंद करने पर भी यही होता है।',
+  'roles.canvas.info':
+    'यह भूमिका पेज पर क्या कर सकती है। ये विकल्प केवल रोकते हैं: पेज बदलने वाली चीज़ें Studio लागू करता है और Desktop इन्हें “इस रूप में देखें” से दिखाता है। पेज पर कोई बदलाव बंद करने से कोड, Git, AI चैट और कंपोनेंट संपादन भी लॉक हो जाते हैं। टेक्स्ट संपादन, क्रम बदलने के लिए खींचना और चित्र बदलना बंद होने पर भूमिका केवल पढ़ सकती है।',
+  'roles.canvas.text': 'टेक्स्ट संपादित करें',
+  'roles.canvas.text.tip': 'पेज के टेक्स्ट में लिखें। बंद होने पर CMS भी उपलब्ध नहीं रहता, क्योंकि उसकी प्रविष्टियों में टेक्स्ट होता है।',
+  'roles.canvas.drag': 'क्रम बदलने के लिए खींचें',
+  'roles.canvas.drag.tip': 'पेज पर या नेविगेटर में एलिमेंट को खींचकर ले जाएँ।',
+  'roles.canvas.images': 'चित्र बदलें',
+  'roles.canvas.images.tip':
+    'किसी चित्र या उसके वैकल्पिक टेक्स्ट को बदलने के लिए उस पर डबल-क्लिक करें। बंद होने पर एसेट और CMS भी उपलब्ध नहीं रहते, क्योंकि दोनों चित्र बदल सकते हैं।',
+  'roles.canvas.insert': 'नए एलिमेंट डालें',
+  'roles.canvas.insert.tip': 'पेज में नए एलिमेंट और कंपोनेंट जोड़ें। बंद होने पर “एलिमेंट जोड़ें” और “कंपोनेंट” भी उपलब्ध नहीं रहते।',
+  'roles.canvas.delete': 'हटाएँ',
+  'roles.canvas.delete.tip': 'एलिमेंट हटाएँ। कट करने के लिए हटाना और कॉपी करना दोनों चाहिए।',
+  'roles.canvas.duplicate': 'डुप्लिकेट करें',
+  'roles.canvas.duplicate.tip': 'किसी एलिमेंट की कॉपी उसके बगल में बनाएँ।',
+  'roles.canvas.copy': 'कॉपी करें',
+  'roles.canvas.copy.tip': 'एलिमेंट कॉपी करें। कॉपी करने से कुछ नहीं बदलता, इसलिए और कुछ लॉक नहीं होता।',
+  'roles.canvas.paste': 'पेस्ट करें',
+  'roles.canvas.paste.tip': 'कॉपी किए गए एलिमेंट पेज में पेस्ट करें।',
+  'roles.canvas.toolbar': 'कैनवस टूलबार',
+  'roles.canvas.toolbar.tip': 'पेज के ऊपर की पट्टी: ब्रेकपॉइंट बटन, ब्रेडक्रंब, पेज की चौड़ाई, कॉलम गाइड और इंटरैक्ट मोड।',
+  'roles.canvas.blocked.imagePanel': 'स्टाइल पैनल या सेटिंग पैनल की अनुमति चाहिए।',
+  'roles.canvas.blocked.pageEditing': 'खींचना, टेक्स्ट और चित्र सब बंद रहने तक बंद।',
+  'roles.permissions.readOnly': 'केवल पढ़ने के लिए',
+  'roles.permissions.locked': 'इस भूमिका के लिए दायाँ पैनल या कोई कैनवस नियंत्रण बंद रहने तक लॉक।',
 } as const satisfies CatalogOf<MessageKey>;

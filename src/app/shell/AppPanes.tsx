@@ -16,6 +16,7 @@ import { pageComponentFiles } from '../model/componentReference';
 import { COMPONENT_SOURCES_MAX } from '../../features/style/model/componentSourceCache';
 import { useCurrentRole } from '../../lib/useCurrentRole';
 import { canPanel } from '../../lib/roleAccess';
+import { currentRole } from '../../lib/currentRole';
 import { can } from '../../../shared/properties/projectRoles';
 import { ResizablePanel } from './ResizablePanel';
 import { ElementContextMenu } from '../../features/structure/ElementContextMenu';
@@ -321,7 +322,10 @@ export function selectCanvasPath(
     }
     // Code and Apps stay open (see leftTabAfterCanvasSelection); every
     // other panel gives way to the navigator so the selected row is visible.
-    app.setLeftTab(leftTabAfterCanvasSelection);
+    // Without the Navigator there is no row to show, so the open panel stays.
+    if (canPanel(currentRole(), 'navigator')) {
+      app.setLeftTab(leftTabAfterCanvasSelection);
+    }
     app.setRevealTick((count) => count + 1);
   };
   if (atCanvasPage(app)) {

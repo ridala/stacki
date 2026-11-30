@@ -4,7 +4,9 @@ import type { MessageKey } from '../en/roles';
 
 export const messages = {
   'roles.feature.settingsBreakpoints': 'Breakpoints', // same
-  'roles.group.panels': 'Painéis',
+  'roles.group.rightPanel': 'Painel direito',
+  'roles.group.leftPanel': 'Painel esquerdo',
+  'roles.group.canvas': 'Controles do canvas',
   'roles.group.pages': 'Páginas',
   'roles.group.components': 'Componentes',
   'roles.group.codeAndPublishing': 'Código e publicação',
@@ -128,4 +130,31 @@ export const messages = {
   'roles.menu.yours': 'Seu papel',
   'roles.menu.viewAs': 'Ver como',
   'roles.menu.waitForSave': 'Aguarde suas edições terminarem de ser salvas',
+  'roles.rightPanel.info':
+    'Desativado, o painel inteiro some e a página ocupa o espaço dele. Todos os outros caminhos para estilos ou configurações também são bloqueados, como Código, Git, chat de IA, variáveis e edição de componentes. Desativar as duas linhas faz o mesmo.',
+  'roles.canvas.info':
+    'O que esta função pode fazer na página. Estas opções só tiram: o Studio aplica o que altera a página, e o Desktop as mostra com “Ver como”. Desativar uma alteração na página também bloqueia Código, Git, chat de IA e edição de componentes. Com Editar texto, Arrastar para reordenar e Trocar imagens desativados, a função fica somente leitura.',
+  'roles.canvas.text': 'Editar texto',
+  'roles.canvas.text.tip': 'Digitar no texto da página. Desativado, o CMS também fica indisponível, porque suas entradas têm texto.',
+  'roles.canvas.drag': 'Arrastar para reordenar',
+  'roles.canvas.drag.tip': 'Mover elementos arrastando-os, na página ou no Navegador.',
+  'roles.canvas.images': 'Trocar imagens',
+  'roles.canvas.images.tip':
+    'Clique duas vezes em uma imagem para trocá-la ou mudar o texto alternativo. Desativado, Recursos e CMS também ficam indisponíveis, porque ambos podem trocar imagens.',
+  'roles.canvas.insert': 'Inserir novos elementos',
+  'roles.canvas.insert.tip': 'Adicionar novos elementos e componentes à página. Desativado, Adicionar elementos e Componentes também ficam indisponíveis.',
+  'roles.canvas.delete': 'Excluir',
+  'roles.canvas.delete.tip': 'Excluir elementos. Recortar precisa de Excluir e Copiar.',
+  'roles.canvas.duplicate': 'Duplicar',
+  'roles.canvas.duplicate.tip': 'Criar uma cópia de um elemento ao lado dele.',
+  'roles.canvas.copy': 'Copiar',
+  'roles.canvas.copy.tip': 'Copiar elementos. Copiar não altera nada, então não bloqueia mais nada.',
+  'roles.canvas.paste': 'Colar',
+  'roles.canvas.paste.tip': 'Colar na página os elementos copiados.',
+  'roles.canvas.toolbar': 'Barra do canvas',
+  'roles.canvas.toolbar.tip': 'A barra sobre a página: botões de breakpoints, trilha de navegação, largura da página, guia de colunas e modo de interação.',
+  'roles.canvas.blocked.imagePanel': 'Exige a permissão do Painel de estilo ou do Painel de configurações.',
+  'roles.canvas.blocked.pageEditing': 'Desativado enquanto arrastar, texto e imagens estiverem desativados.',
+  'roles.permissions.readOnly': 'Somente leitura',
+  'roles.permissions.locked': 'Bloqueado enquanto o painel direito ou um controle do canvas estiver desativado para esta função.',
 } as const satisfies CatalogOf<MessageKey>;

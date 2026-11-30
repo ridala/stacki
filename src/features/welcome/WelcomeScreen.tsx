@@ -14,7 +14,7 @@ import ShadcnStarterWizard from './ShadcnStarterWizard';
 import HeroUIStarterWizard from './HeroUIStarterWizard';
 import { ShadcnStarterLogo } from '../../ui/ShadcnStarterLogo';
 import AstroCopyDialog, { announceAstroCopy, type AstroCopySource } from './AstroCopyDialog';
-import { FolderDropHost, useFolderChoiceRoute } from './FolderDropHost';
+import { FolderDropHost, notWebsiteMessageKey, useFolderChoiceRoute } from './FolderDropHost';
 import type { WorkspaceAstroApp } from '../../../shared/ipc/astroCopy';
 import Dropdown from '../../ui/Dropdown';
 import Popup from '../../ui/Popup';
@@ -63,10 +63,12 @@ export default function WelcomeScreen({ onOpen, onOpenWithSetup, showToast }: We
     }
     openReviewed(target.projectPath);
   };
-  const actions = useWelcomeActions(setError, setCreation, setCopySource, openPickedTarget);
   const ProjectWizard = PROJECT_WIZARDS[creation?.kind ?? 'lumos'];
-  // Drop and recent paths open directly. Picked or cloned Astro apps open straight into the editor, then show Review setup.
+  // A folder dropped on the window or on the app's icon: what "Open from folder" does with the same folder.
   const routeFolder = useFolderChoiceRoute({ open: onOpen, offerCopy: setCopySource, showToast });
+  // Picked or cloned nested Astro apps still pass through Review setup once chosen.
+  const routePickedFolder = useFolderChoiceRoute({ open: openReviewed, offerCopy: setCopySource, showToast });
+  const actions = useWelcomeActions(routePickedFolder, setError, setCreation, setCopySource, openPickedTarget);
 
   return (
     <div className="welcome">
@@ -107,6 +109,10 @@ export default function WelcomeScreen({ onOpen, onOpenWithSetup, showToast }: We
             setCloning(false);
             openPickedTarget(target);
           }}
+          onNested={(choice) => {
+            setCloning(false);
+            routePickedFolder(choice);
+          }}
         />
       )}
       {copySource && (
@@ -136,13 +142,15 @@ export default function WelcomeScreen({ onOpen, onOpenWithSetup, showToast }: We
 }
 
 function useWelcomeActions(
+  routePickedFolder: ReturnType<typeof useFolderChoiceRoute>,
   setError: React.Dispatch<React.SetStateAction<string | undefined>>,
   setCreation: React.Dispatch<React.SetStateAction<ProjectCreation | undefined>>,
   setCopySource: React.Dispatch<React.SetStateAction<AstroCopySource | undefined>>,
   openPickedAstro: (target: WelcomeSetupTarget) => void,
 ) {
   const translate = useTranslate();
-  // An Astro project or monorepo workspace can review its setup; a plain website is offered an Astro copy.
+  // An Astro project opens (with setup review); websites inside the folder are offered to choose from; a plain
+  // website folder is offered an Astro copy; anything else is a toast.
   const openExisting = async (): Promise<void> => {
     setError(undefined);
     const result = await chooseSiteFolder();
@@ -167,8 +175,11 @@ function useWelcomeActions(
       case 'plainWebsite':
         setCopySource({ sourcePath: choice.sourcePath, parentPath: choice.parentPath, name: choice.name, homePath: choice.homePath });
         return;
+      case 'nestedSites':
+        routePickedFolder(choice);
+        return;
       case 'notWebsite':
-        setError(translate('welcome.notWebsite'));
+        setError(translate(notWebsiteMessageKey(choice.searched)));
         return;
       default: {
         const exhaustive: never = choice;

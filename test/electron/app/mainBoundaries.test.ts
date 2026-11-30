@@ -146,7 +146,10 @@ test('the complete channel inventory matches real main and terminal registration
   // Existing Astro setup adds a read-only scan and a witnessed apply (project:setupScan and :setupApply), 351 in all.
   // On-demand framework component wrapping adds one (component:wrapFramework), 352 in all.
   // Project-aware AI toolkit inspection adds one (mcp:toolkit), 353 in all.
-  assert.equal(harness.handlers.size, 353); // Design mode (experimental): docs/design-mode/REMOVE.md
+  // Publish's Custom host and staging add one (publish:custom: script names, environments and deploy links), 354 in all.
+  // File > Open Project asks what "Open from folder" asks (project:openSiteDialog), so its own channel is gone, 353 in all.
+  // Opening a sent chat image large adds one (ai:chatImage, the full copy kept under userData), 354 in all.
+  assert.equal(harness.handlers.size, 354); // Design mode (experimental): docs/design-mode/REMOVE.md
   assert.equal(terminalChannels.length, 4);
   assert.deepEqual([...Object.keys(IPC_PAYLOADS)].sort(), [...harness.handlers.keys(), ...terminalChannels].sort());
   // One-way `send` listeners bypass the invoke registrar, so each must name

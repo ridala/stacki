@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { IpcMainInvokeEvent } from 'electron';
 import { err, ok } from '../../shared/core/result';
-import { WORKSPACE_ASTRO_APPS_MAX } from '../../shared/ipc/projectSetup';
+import { NESTED_SITE_LIMITS } from '../../shared/ipc/astroCopy';
 import { applyProjectSetup, scanProjectSetup, staleProjectSetup } from '../project/projectSetup';
 import { isAstroProject } from '../project/projectFiles';
 import { translateMain } from '../lib/mainLocale';
@@ -49,7 +49,7 @@ export function createProjectSetupAccess(now: () => number = Date.now) {
     }
     picker = undefined;
     const projects: ProjectIdentity[] = [];
-    for (const selectedPath of selectedPaths.slice(0, WORKSPACE_ASTRO_APPS_MAX)) {
+    for (const selectedPath of selectedPaths.slice(0, NESTED_SITE_LIMITS.sitesMax + 1)) {
       const project = projectIdentity(selectedPath);
       if (project !== undefined) {
         projects.push(project);
