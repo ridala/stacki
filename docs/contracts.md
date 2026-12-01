@@ -164,12 +164,26 @@ failure from a previous navigation cannot reload the new page.
 
 `dev:network` and `dev:setNetwork` (`shared/ipc/devNetwork.ts`) carry the phone preview: whether the
 project's dev server listens on the local network (`--host 0.0.0.0`) or on 127.0.0.1 only. The request
-names the project and a mode, `local` or `network`; the state is `off`, or `on` with the server's port and
-at most eight IPv4 addresses with their interface names; a refused change is one of five failure codes
+names the project and a mode, `local` or `network`, and on the network an access, `open` (anyone on it) or
+`key` (only the devices that scan the code). The app turns the preview on with `key` every time, in one restart;
+the card's setting asks for `open`, and that is not remembered either. The state is `off`, or `on` with the server's port, at most
+eight IPv4 addresses with their interface names and the access, which for `key` carries the key the code
+holds (43 base64url characters). Main makes a new key each time `key` is chosen, keeps it in memory only
+and gives it to the dev server in `STACKI_PREVIEW_KEY`; the guard answers the code's address with an
+`HttpOnly` cookie and a redirect without the key, lets that cookie in, and refuses every other request
+from the network with 403, Vite's live-reload WebSocket included. A refused change is one of five failure codes
 (`no-address`, `no-server`, `external`, `busy`, `restart-failed`), each a toast in the renderer. The mode
 lives in main for the running app only: it is never written, it is off at launch, and `stop()` (project
 close, quit) clears it. The canvas, thumbnails and main's own requests keep the loopback address in both
-modes. Stacki's own dev-server routes (`/__avb/*`, `/studio`, Vite's `/__open-in-editor`) answer only a
+modes. A device without the key is answered with a short page that tells its holder to scan the code.
+
+`dev:restart` (`onDevRestart`, `shared/ipc/devRestart.ts`) says main is restarting the project's dev server on
+purpose: `{ kind: 'begun' }` before the old one stops, then `{ kind: 'done', url }` once the new one answers
+(`url` left out when it did not start). A restart asks for the port it left; `url` differs only when that was
+taken. It is never reported as `dev:exit`, which is only a server that ended without being asked to. While a
+restart is announced the preview supervisor (docs/canvas-recovery.md) holds back, and `dev:start` waits for it.
+
+Stacki's own dev-server routes (`/__avb/*`, `/studio`, Vite's `/__open-in-editor`) answer only a
 loopback socket with a loopback Host and Origin (`electron/previewServer/loopbackGuard.ts`), in both modes.
 
 Expected operating failures use `Result` or an explicit result union. A shape
@@ -887,6 +901,42 @@ transport (`project:metadata` / `project:writeMetadata`, `/studio/api/metadata`)
   Navigator, and may be copied, pasted or duplicated. It never changes `can()`, so a restricted admin keeps
   Settings. Nothing in the app moves or renames a component yet; `moveComponentRules` is ready for the
   rename that does, and until then a moved path shows as missing.
+- Editing options: any role but admin may hold `editorOff`, any subset of `sidePanel`, `text`, `drag`, `images`,
+  `insert`, `delete`, `duplicate`, `copy`, `paste`, `canvasBar` (shared/properties/projectRoles.ts), written only when
+  non-empty. It is a deny list: an option only takes away, and a file without it grants and reads exactly as before.
+  `sidePanel` is the whole right panel; the rest are the canvas controls. With `drag`, `text` and `images` all off the
+  role is read only and `insert`, `delete`, `duplicate` and `paste` go with them (a role with neither right panel
+  permission that switches off `drag` and `text` is read only too: it never changed pictures). A value this version
+  cannot read, an unknown part included (`navigator` and `elements`, from unreleased builds, among them), reads as
+  every part off. `can()` withholds what would reach a switched-off option another way (`editorWithholds`):
+  `sidePanel` takes the Style, Settings, Selectors and Variables panels and breakpoint settings; `sidePanel` or any
+  change to the page takes Code, `code:edit`, AI chat, Git, Audits, component properties, creating and editing
+  components and `page:create`; `text` or `images` takes the CMS; `images` takes Assets; `insert` takes Add elements
+  and Components; read only also takes publishing, renaming and deleting pages, settings writes and the CLI's write
+  commands. `copy` and `canvasBar` change nothing, so alone they withhold and limit no write.
+- Settings → Roles → Permissions shows these in three sections. Right panel: its switch stores or removes
+  `sidePanel`, and its rows are the `panel:style` and `panel:settings` grants. Switching off the last row also stores
+  `sidePanel` and keeps that grant, so a panel switched off in this view always carries the protection above and
+  comes back as it was (`setRightPanel`, rolesEdits.ts). A file that grants neither tab and has no `sidePanel` reads
+  as it always did: no panel, and nothing else withheld. Left panel: the other `panel:*` grants. Canvas controls:
+  the remaining options.
+- Studio enforces editing options on the server. A read only role sends no write route at all but the few POSTs
+  that only read (`READ_ONLY_POSTS`, editorRoutes.ts) and changes no document. A limited role may not create page
+  files or save markup through `/studio/api/create` or `/studio/api/source`. Over the socket, each named action is
+  judged by its own option (`editorActions.ts`: `move` is `drag`; `insert`, `delete`, `duplicate` and `paste` are
+  their namesakes; wrapping text is `insert`; a paste must be a verbatim copy of a node on that page; app markup is
+  refused). `duplicate` and `paste` write the same markup, so each stops its own request and only both together stop
+  a copy of an element being added. `copy` sends the server nothing and is held in the editor alone, as is
+  `canvasBar`. A plain text edit is judged by what it changes (`editorContent.ts`): without the panel only the
+  allowed words and pictures may differ, byte for byte; with it, what is switched off must read the same, and with
+  any of `drag`, `insert`, `delete`, `duplicate` or `paste` off the elements must stay as they were. Which component
+  props are words, and which frontmatter strings the page prints, come from the canvas text editor's own tracers. A
+  limited person may undo and redo their own accepted changes while nobody else has changed the file
+  (`editorUndo.ts`).
+- Editing options and older versions: 1.4.21 and earlier ignore the unknown key, so they apply none of these options
+  (nobody gains anything the role's `access` did not already give), and their Roles tab or CLI drops the key when it
+  saves the file. Options therefore hold only once the Studio server runs this version or later. A broken roles file
+  still falls back to Client on Studio, as before, and to a read only Client when the file names `editorOff`.
 - No file means everyone is admin, exactly as before. Studio gives a signed-in GitHub user the role
   naming them, else `defaultRole` (admin unless set). A local Studio, with no sign-in, is admin.
   **Desktop never resolves a restricted role**: whoever is signed in, and whatever the file says, the
@@ -1114,15 +1164,12 @@ Failure results may carry an optional `messageRef` (`{ key, params? }`, `parseMe
 
 ## Astro copy of a plain website (`shared/ipc/astroCopy.ts`)
 
-The Welcome screen's "Open from folder" calls `project:openSiteDialog` (no payload): main shows the folder
-picker and answers `SiteFolderChoice`, one of `canceled`, `astro` (open it, as `project:openDialog` did),
-`workspace` (a monorepo workspace root containing up to `WORKSPACE_ASTRO_APPS_MAX` nested Astro apps, each
-with `name`, `relativePath`, and `projectPath`, discovered read-only from `pnpm-workspace.yaml`,
-`package.json#workspaces`, or standard top-level app folders without following symlinks),
+The Welcome screen's "Open from folder", File > Open Project and the recovery screen call
+`project:openSiteDialog` (no payload): main shows the folder picker and answers `SiteFolderChoice`, one of
+`canceled`, `astro` (open it), `workspace` (compatibility choice for monorepo workspace roots),
+`nestedSites` (websites inside the folder, below),
 `plainWebsite` (the folder, its parent, the suggested `<folder>-astro` name and the home folder for display)
-or `notWebsite` (a toast). Detection (`electron/project/plainSiteScan.ts`) is `isAstroProject` or a
-`src/pages/*.astro`, else `findWorkspaceAstroApps` (`electron/project/workspaceAstro.ts`), else at least one
-`.html`/`.htm` page in the folder's top two levels, skipping installed
+or `notWebsite` (a toast; `searched` is `part` when the search inside the folder stopped at a bound). Detection (`electron/project/plainSiteScan.ts` and `electron/project/folderOpen.ts`) classifies `astro` via `opensAsAstro`, classifies nested sites via `nestedSiteScan`, and otherwise detects at least one `.html`/`.htm` page in the folder's top two levels, while `workspaceAstro.ts` handles monorepo workspace and package inspection, skipping installed
 packages, build output, vendored code and hidden folders; it reads names only, bounded by depth and entries
 (`PLAIN_SITE_LIMITS`), and never follows a link to a folder or out of the picked folder.
 
@@ -1147,6 +1194,32 @@ unquoted braced values, `is:inline` scripts and slots, `is:global` styles, a lea
 written into a `mkdtemp` sibling and renamed into place after the target is checked missing again; any
 failure removes that temporary folder and nothing else. A failed install keeps the finished copy.
 
+## Websites inside a picked folder (`NestedSitesChoice`, `electron/project/nestedSiteScan.ts`)
+
+A folder that opens as a project answers `astro` at once and is never searched. The one exception is a folder
+that opens only because its package.json lists astro: no config, no `src/pages`, no script that runs a site from
+there (a workspace root, or a package that builds on astro). It is searched, and stays `astro` unless a site is
+found. A folder that does not open is searched before it is called a plain website or neither. `git:clone`
+asks the same question and may answer `nested` with the same choice.
+
+The search goes by what folders hold, never by their names or a workspace file's globs: a site has an Astro
+config, or `.astro` pages directly in `src/pages`, or a package.json that lists astro beside a `src/pages`
+folder, or installs astro and runs `astro dev`, `build` or `preview` in place (no `--root`). Depending on astro
+alone is not enough. It skips installed packages and hidden folders, looks at build-output and `public` folders
+without reading below them, does not search inside a found site, never follows a link to a folder, and does not
+walk the home folder or a folder that holds it. It goes level by level, yields after each folder, and is bounded
+by depth, folders, entries and time (`NESTED_SCAN_LIMITS`) and by `NESTED_SITE_LIMITS.sitesMax` results.
+Folder names such as `examples` or `fixtures` only move a site down the list.
+
+The choice holds the picked folder, the sites (absolute path, `/`-separated path below the folder, package name),
+`searched` and `instead`: what the folder offered by itself (`openFolder`, `plainWebsite` with the copy offer, or
+`nothing`). Nothing opens until the person picks one (`src/features/welcome/nestedSites.ts`).
+
+A site in a workspace may have no `node_modules/.bin/astro` of its own. Preview, old-version preview and
+thumbnails ask the site's folder first, then the folders its workspace installs into
+(`electron/lib/installFolders.ts`), never above the repository or workspace and never the home folder or above.
+Yarn Plug'n'Play has no command to run there; the preview says so.
+
 ## Folders from outside the app (`shared/ipc/folderOpen.ts`)
 
 A folder dropped on the window, dropped on the app's icon (macOS `open-file`, which a Dock drop sends only in a
@@ -1156,7 +1229,7 @@ gets the answer "Open from folder" gives: `FolderOpenChoice` is `SiteFolderChoic
 `rejected` with `missing`, `notFolder` or `unreadable`. Main decides (`electron/project/folderOpen.ts`): the path
 is absolute, within `BOUNDARY_LIMITS.pathLengthMax` and NUL-free, `lstat`, `realpath` and `stat` succeed (a link
 opens its target, a dangling link is `missing`, a loop is `unreadable`), and it is a directory; then
-`classifySiteFolder` classifies it.
+`siteFolderChoice` classifies it. Answers go out one at a time, in the order the folders arrived.
 
 `project:inspectFolder` (a path) answers for a window drop; the renderer names the path from the drag through the
 preload's `getFilePath` and never opens it unanswered. Folders from the icon and the command line wait in main's
@@ -1727,12 +1800,156 @@ It stores provider/project identifiers, a Desktop GitHub username, and bounded n
 credentials stay in each host's authentication store or environment. Metadata reads and writes use
 the existing witnessed, conflict-checked project metadata transport.
 
+### Custom hosting
+
+A host Stacki has no integration for is `customHosting` beside `hosting`, which stays
+`{ "provider": "none" }`: `{ deploy: "github" | "script" | "link", script?, hostName?, siteUrl? }`.
+The shape is deliberate. Stacki 1.4.21 throws on an unknown provider but ignores an unknown key, so
+it reads such a project as GitHub only (and its own Save drops the block). A file naming both a
+provider and `customHosting` is refused, as is any unknown key inside it. `github` only ever pushes;
+`script` builds the publish snapshot and runs that package.json script; `link` pushes, then sends
+one POST to the deploy link, with no local build. `script` is a name, never a command, and nothing
+runs or is sent except from an explicit publish to the host.
+
+A deploy link is a secret. It is never in a project file, receipt, log, message or child process
+environment. `publish:custom` (`shared/properties/publishDeployLink.ts`) carries it once, from the
+form to main; only its mask (`https://host/••••••••`) comes back. `deployLinkStore.ts` seals it with
+`safeStorage` in `<userData>/deploy-links.json` together with the project path, the origin repository
+and the destination, and refuses to keep it where real encryption is unavailable (including Linux
+`basic_text`). A binding that does not match is never sent. `deployRequest.ts` requires https, sends
+once with a 30-second deadline, never retries, follows only same-origin 307/308 redirects (at most
+three), drops the response body, and never repeats a transport error. Studio and the demo keep no
+links: the option is unavailable there and Studio refuses such a publish before committing.
+
+### Destinations besides production
+
+`.stacki/publish-destinations.json` (`shared/properties/publishDestinations.ts`) holds the destinations
+besides production, such as staging and review sites: `{ version: 1, destinations: [...] }`, at most ten
+(`DESTINATION_LIMITS.destinationsMax`) and 64 KiB, in menu order. It is a separate file because 1.4.21
+rewrites `publish.json` from the keys it knows, sometimes without a Save. The parser is strict at every
+level, so a deploy link cannot be saved in this tracked file.
+
+Each destination is `{ id, label, target, buildScript, beforePublish, afterPublish, siteUrl? }`.
+
+- `id` never changes: receipts (`stacki-deployment-<id>.json`), deploy links, status and publish requests
+  are keyed by it, so renaming loses nothing. It is lowercase (`^[a-z][a-z0-9-]{0,39}$`), unique, and
+  never `production`, `all`, `github`, `hosting` or `default`. The app makes new ones at random, so a
+  removed destination's records are never inherited.
+- `label` is 1 to 60 characters with no slashes, control or text-reordering characters. No two labels may
+  read alike (case, width, spacing and invisible characters are ignored), and none may be `Production`
+  or `GitHub`.
+- A file from the unreleased preview build (one entry `staging`, optional `name`, no `label`) is read
+  as it stands: `name` becomes the label, else `Staging`. Its id, receipt and deploy link are unchanged,
+  and the next Save writes `label`.
+
+`target.kind` says where it goes. `cloudflare-environment`, `cloudflare-worker`, `cloudflare-pages`,
+`vercel` and `netlify` are the preview, branch or environment form of production's own provider; they
+borrow production's account and project and say only how they differ. `host` carries an account and
+project of the destination's own (`hosting`, as in `publish.json`) and is published as that project's
+live site. `github-branch`, `script` and `link` are a custom host.
+
+`publish:start` accepts `destination:<id>` besides the production targets (`parsePublishRequestTarget`);
+one request publishes exactly one destination, and a destination is never a `defaultTarget`. Each runs its
+own flow (`publisherDestination.ts`), its own hooks and its own receipt. `DesktopPublishState` carries
+`destination: { id, label }` for the progress popup, and `publish:availability` answers
+`destinations: [{ id, state, publishedAtMs?, url? }]`, at most ten.
+
+Scripts see these variables:
+
+| | Production | Any destination |
+|---|---|---|
+| `STACKI_PUBLISH_ENV` | `production` | `staging` |
+| `STACKI_PUBLISH_TARGET` | `all`, `github` or `hosting` (hooks and deploy script) | `staging` |
+| `STACKI_PUBLISH_DESTINATION` | never set, even if this computer has it | the destination's id |
+
+`staging` means "not production" for every destination; the id says which. A `cloudflare-environment`
+destination also sets `CLOUDFLARE_ENV`. A Vercel destination passes the first and last as `--build-env`.
+
+**Publishing to a destination never changes production or another destination**, wherever Stacki can
+tell. It never commits to or pushes the person's branch. Only `github-branch` and `link` touch GitHub,
+pushing the captured files to that branch, never forced, never with tags, and never to the checked-out
+branch, the repository's default branch, a conventional production name, or the production branch of any
+Pages project the settings name (asked of Cloudflare). Every check fails closed, before anything is built
+or pushed, and again at the moment of pushing, sending or deploying, after hooks and the build. At that
+moment the saved settings are read again: a destination edited or removed meanwhile, or a changed
+production host, stops the publish, and the other destinations are compared as they are saved now.
+
+- Settings alone (`publishDestinationConflicts.ts`, also run by Save): anything naming production's
+  place; a `host` naming production's project; production's or another destination's site address; a
+  build or hook that is a production deploy script or another destination's deploy script; and any two
+  destinations that publish to one place (Worker, Wrangler environment, Pages project, Pages preview
+  address including names Cloudflare shortens alike, Netlify site or alias, Vercel project, git branch,
+  a branch whose host would build another's preview or live site, script). Two such destinations both
+  refuse. Vercel previews of production's project each get a new address, so two do not conflict.
+- Workers (`publishDestinationWorker.ts`): wrangler uses `--name` verbatim even with `--env`, so a
+  destination passes its own resolved name, which is neither production's nor another destination's.
+  The project's Wrangler file and the built copy's are both read. `env.*` inherits top-level `routes`;
+  a route naming production's or another destination's hostname is refused, as are workflows, queue
+  consumers and containers that production or another environment declares. A separate or own Worker
+  drops routes, triggers and queue consumers, and refuses a site with workflows or containers.
+  Cloudflare is then asked which custom domains the Worker serves. `WRANGLER_CI_OVERRIDE_NAME` and the
+  computer's `CLOUDFLARE_ENV` are withheld. A generated (redirected) config must target the chosen
+  environment.
+- Pages preview: the project's production branch is read from Cloudflare and must differ.
+- Vercel preview: never `--prod`, and a ready production deployment must exist, because a project's
+  first deployment is production regardless.
+- Netlify draft: `--alias` only, never `--prod` or `--prod-if-unlocked`.
+- A `host` project is deployed as that project's live site, so the host is asked about it first
+  (`publishDestinationHost.ts`; the reply must name the saved id). It is refused when it serves a
+  protected hostname (a `vercel.json` `alias` counts), when the host builds it from this repository
+  while Stacki does not deploy production itself, or when no publish settings are saved and the folder
+  is linked to it (Publish would treat it as production). A Pages project deploys the production branch
+  Cloudflare reports.
+- Custom: a script cannot be production's or be named like a production deploy. A destination's deploy
+  link is stored apart and may not equal production's or another destination's, checked when saved and
+  again when sent; removing a destination removes its link.
+
+#### What a host's reply is held to
+
+`publishDestinationReplies.ts` parses every reply a check reads. A reply must name the project asked about.
+A domain list or repository link that is missing where it must be present, or has another shape, is
+`unread`: it refuses the publish (`publish.destination.error.hostUnconfirmed`) whenever there is a
+hostname or repository to compare, and is never read as "no clash". A hostname comparison applies when
+production or another destination has a known hostname; a repository comparison applies when Stacki does
+not deploy production itself. Field names come from these public references, read without signing in:
+
+| Reply | Fields read | Absent or other shape | Reference |
+|---|---|---|---|
+| Pages project | `success`, `result.name`, `result.production_branch` (both required) | refused | [get project](https://developers.cloudflare.com/api/resources/pages/subresources/projects/methods/get/) |
+| Pages project | `result.domains`, `result.subdomain` (`domains` optional) | counted when present; another shape is unread. The domain list below must answer either way | same |
+| Pages project | `result.source.type`, `.config.owner`, `.config.repo_name` (`source` optional) | no `source`, or null: not connected, as Wrangler reads it for its "Git Provider" column. Present but another shape or type: unread | same |
+| Pages domains | `success`, `result[].name`, `result_info.total_pages` and `.total_count` (`result_info` optional), `page` and `per_page` (at most 25) | unread; without counts a short page is the last | [list domains](https://developers.cloudflare.com/api/resources/pages/subresources/projects/subresources/domains/methods/list/) |
+| Worker domains, filtered by `service` | `success`, `result[].service`, `result[].hostname`, optional `result_info` counts | refused, as is a count beyond the one page | [list domains](https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/list/); the Cloudflare SDK bundled in Wrangler 4.151.1 lists it as a single page |
+| Vercel project | `id`, `accountId` (required) | refused | [find a project](https://vercel.com/docs/rest-api/projects/find-a-project-by-id-or-name) |
+| Vercel project | `link.type`, `.org`, `.repo`, `.host` (`link` optional) | no `link`: not connected. A `github` link without `org` and `repo`, or a type other than the five published (`github`, `github-limited`, `github-custom-host`, `gitlab`, `bitbucket`): unread | same |
+| Vercel domains | `domains[].name`, `domains[].projectId`, `pagination.next` (all required, `next` nullable) | unread; only `next: null` ends the list | [project domains](https://vercel.com/docs/rest-api/projects/retrieve-project-domains-by-project-by-id-or-name) |
+| Vercel deployments (`/v7`) | `deployments[].projectId`, `.readyState` (required), `.state`, `.target` (nullable) | refused; only a ready `target: "production"` entry of this project counts as a production deployment | [list deployments](https://vercel.com/docs/rest-api/deployments/list-deployments) |
+| Netlify site | `id` | refused | [open-api `swagger.yml`](https://github.com/netlify/open-api/blob/master/swagger.yml), `site` |
+| Netlify site | `custom_domain` (present; null or empty means none), `domain_aliases` (a list), and `ssl_url` or `url` | unread | same |
+| Netlify site | `build_settings.repo_url`, `.repo_path`, `.provider` (`repoInfo`) | no `build_settings`: unread. Present and naming no repository: not connected, unless another key that speaks of a repository holds a value | same |
+
+The Netlify specification marks no property as required, so the Netlify rules are stricter than it: the
+abbreviated example in Netlify's API guide, which has no `domain_aliases` or `build_settings`, is unread.
+For the optional Pages `source` and Vercel `link`, absence is the documented way of saying "not
+connected"; a host renaming either whole block could not be told apart from that.
+
+**What cannot be checked:** what a script or hook does; what a deploy link starts; which branches a host
+builds when its settings are only in its dashboard (other than Pages production branches); routes or
+domains configured only in a host's dashboard that Stacki is not told about (Cloudflare zone routes); and
+a production Stacki has no address or identifier for.
+
+A project with the pull request review workflow cannot publish to a destination. Roles: Desktop offers no
+publish control without the `publish` access, destinations included. Studio does not publish to
+destinations (its publish route accepts only `all`, `github` and `hosting`) and keeps no deploy links; it
+names saved destinations in Publish settings. Both treat the destinations file as publish settings
+(`publish` access).
+
 `defaultTarget` selects the main Publish button's action: `all`, `github`, or `hosting`.
 Missing settings and older version-1 files default to `all`. Desktop and Studio share the
 same settings form and resolve this preference from project metadata when Publish is clicked;
 the dropdown's explicit destination actions do not change the saved preference.
 
-`publish:start` accepts a project path, `all`, `github`, or `hosting`, and an optional validated
+`publish:start` accepts a project path, `all`, `github`, `hosting` or `destination:<id>`, and an optional validated
 `commitMessage` (1–4000 trimmed characters); `publish:state` accepts
 that project path. Both return `DesktopPublishState`, parsed by `publishState.ts` before renderer
 use. One Desktop job runs at a time. Failures preserve which external actions completed, so a
@@ -2615,11 +2832,24 @@ renderer; the mode never is, so a new chat always starts in the mode that asks f
 Bypass permissions or Full access (`isDangerousMode`) asks once per chat through `confirmDialog`. A mode
 picked before the session exists is stored with the chat (`ai:chatUpdate` `settings`) and applied after the
 asking mode. `ai:agents` returns each agent's settings as it last reported them (main keeps them in
-`userData/ai/agent-options.json`). In a trusted project, an agent that has never reported them is
-probed once in the background: a throwaway `session/new`, its config options read, then
-`session/delete`, and the result pushed on `ai:agentStatus`. So the menus list exactly what the
-person's installed Claude Code or Codex offers, with its own names. Before any report there is a
-documented fallback (`FALLBACK_OPTIONS` in agentRegistry.ts). The
+`userData/ai/agent-options.json`). In a trusted project each agent is asked once a run, in the
+background, and again when its CLI changes (another file or version): a throwaway or pre-warmed
+`session/new`, its config options read, and the result pushed on `ai:agentStatus` when it differs.
+The saved list is shown meanwhile. So the menus list exactly what the person's installed Claude Code
+or Codex offers, with its own names; Stacki holds no list of model versions. Before any report there
+is a fallback (`FALLBACK_OPTIONS` in agentRegistry.ts) that for Claude names only the CLI's aliases
+(`opus`, `fable`, `sonnet`, `haiku`), without versions.
+
+**Which Claude Code, and an old one.** The model list is the CLI's, so an old copy lists old models
+(2.1.261 stops at Opus 5, Sonnet 5 and Haiku 4.5). Stacki's search path is not in the terminal's
+order, so when the first Claude Code on it has a known version and a later one is newer, the newest is
+used (`findCli`; versions are read from the install without running it, `cliVersion.ts`). A running
+adapter is replaced when idle if the CLI is now another file. When the version in use is older than
+`cliVersionMin` (the Claude Code the pinned adapter's SDK was made for; a test holds it to the
+lockfile), the `ready` availability carries `outdatedCli` and the model menu offers "Update Claude
+Code" (`ai:setup` `update`: `claude update`, only on that press). Success is read from the installed
+version afterwards; an unchanged one is a warning toast linking the install guide. A version that
+cannot be read (the native Windows `.exe`, a wrapper script) is never called old. The
 choices ride on `ai:chatCreate` (`settings`) and are applied with `session/set_config_option` once
 the chat's session exists, after the asking mode; a setting the agent no longer offers is skipped.
 The AI channels accept the open project's root itself (`MainHost.openProject`, compared through
@@ -2820,11 +3050,11 @@ pixels within `SCREENSHOT_RECT_PX_MAX`) photographs that rect of the sender's ow
 `webContents.capturePage` and answers `Result<{ mimeType: 'image/png' | 'image/jpeg', data, width, height }>`:
 scaled to `SCREENSHOT_EDGE_PX_MAX` (1600) on the longer side, PNG when its base64 is within 1.5 million
 characters, else JPEG at 90, 75, 60, 45; a failed, empty or too detailed capture is `invalid`.
-**Privacy.** The bytes are never written to disk and never logged: a NativeImage in main's memory, the invoke
-reply, the draft's in-memory attachment (browser-stored drafts keep no attachments), then the `ai:prompt`
-payload and the ACP `image` block (base64 `data`) on the adapter's stdin. No temporary file exists, so there is
-none to sweep: the Claude adapter passes the block to the CLI as a base64 `source` (read in the installed 0.105.0 adapter); the Codex adapter
-is not installed here, so its handling of the block is unverified. The transcript stores only the attachment's name (`Screenshot 2 (1600×900)`). What the
+**Privacy.** Capturing and drafting write nothing to disk and the bytes are never logged: a NativeImage in main's
+memory, the invoke reply, the draft's in-memory attachment (browser-stored drafts keep no attachments), then the
+`ai:prompt` payload and the ACP `image` block (base64 `data`) on the adapter's stdin. No temporary file carries it
+to the agent, so there is none to sweep; only a sent image is kept (**Sent images** below): the Claude adapter passes the block to the CLI as a base64 `source` (read in the installed 0.105.0 adapter); the Codex adapter
+is not installed here, so its handling of the block is unverified. The transcript stores the attachment's name (`Screenshot 2 (1600×900)`) and, for an image, a small preview. What the
 person's own CLI keeps in its own session history (`~/.claude/projects`, `~/.codex/sessions`) is the CLI's,
 outside Stacki's control. **Note.** An image attachment may carry `note` (one line, at most
 `SCREENSHOT_NOTE_CHARS_MAX` characters, no control characters), sent as a text block right before the image and
@@ -2832,10 +3062,25 @@ never stored: `Screenshot 1: region, 768px breakpoint`, `Screenshot 2: panel` (a
 off the canvas). **Bounds.** Every attachment, pasted, dropped, picked or captured, enters the draft through
 `appendAttachments` (`screenshot/draftAttachments.ts`): at most `attachmentsMax` (16: twice the 8 the "Pick frames" sheet once
 offered) and at most `DRAFT_IMAGE_CHARS_MAX` (`attachmentsImageCharsMax`, 24 million, about 18 MB) base64 characters of images in all,
-which the `ai:prompt` parser checks again (16 is far under the Claude API's 100 images per request; the Codex adapter's cap is unverified). Chips show the thumbnail, open it in a lightbox
-(`AttachmentChips.tsx`, the app's `Popup`) and remove. Proofs: `test/electron/handlers/ai/screenshotCapture.test.ts`,
+which the `ai:prompt` parser checks again (16 is far under the Claude API's 100 images per request; the Codex adapter's cap is unverified). Chips show the thumbnail, open it in the image viewer
+(`AttachmentChips.tsx`) and remove. Proofs: `test/electron/handlers/ai/screenshotCapture.test.ts`,
 `test/shared/ipc/screenshotContract.test.ts`, `test/renderer/ai/screenshot.test.js`, and in
 `agentHost.test.ts` and `promptBlocks.test.ts` the stored chat without bytes or note and the note block.
+
+**Sent images.** Every image in a chat opens large in one viewer (`src/ui/ImageViewer.tsx`: draft chips, sent
+attachments, comment-pin crops, queued messages, and Studio's message images; Escape, an outside press and its
+close button close it; no stepping between images). When a message is recorded with a preview, main also keeps the
+image's full copy (`chatImageStore.ts`) at `userData/ai/projects/<sha256>/images/<chat>/<32 hex>.<png|jpg|webp|gif>`,
+never in the project, and the stored attachment names it as `original` (a file name that parses as `ChatImageId`,
+never a path; the note is not kept). Bounds: `chatImagesMax` (256) files and `chatImagesBytesMax` (64 MiB) a chat,
+`projectImagesMax` (2000) and `projectImagesBytesMax` (512 MiB) a project, oldest removed first; a chat's copies go
+with the chat, a fork gets its own, and a copy that cannot be written never fails a send. `ai:chatImage`
+(`{ projectPath, chat, image }`) answers `Result<{ mimeType, data }>` for a chat of the open project, reading
+regular files only, and the panel reads it only when the viewer opens. An older chat, or a removed copy, opens the
+preview (320 px), whose tooltip says only a small copy was saved; a message stored with no preview has nothing to
+open and is not a button. Agent replies and tool output draw no images. A comment pin keeps its first picture only.
+Proofs: `test/electron/handlers/ai/chatImageStore.test.ts`, `agentHost.test.ts`, `test/renderer/ai/chatImageViewer.test.js`,
+`pinsMessage.test.js`.
 
 **Recording.** The capture control is one bar (`ScreenshotButton.tsx`): at rest the crop button alone; on hover or
 focus it grows upward (160 ms, anchored at the crop button's bottom, overlaying, closing after 180 ms) to reveal
@@ -3041,7 +3286,8 @@ thumbnail.
 
 **Transcript.** A message with a `pins` part is drawn by `pins/PinsMessage.tsx`: each pin's words and names, its
 status (opening its subagent when it has one) and its thumbnail at the row's end; no pin numbers (the chat refers to
-none: subagent titles are shown without their `Pin <n>:`, `withoutPinNumber`, which matching still reads). A pin still
+none: subagent titles are shown without their `Pin <n>:`, `withoutPinNumber`, which matching still reads). The
+thumbnail opens large (**Sent images**). A pin still
 on the board opens on the canvas. No
 Edit or Resend. Proofs: `test/shared/properties/ai/commentPins.test.ts`, `test/electron/handlers/ai/pinBoardStore.test.ts`,
 `test/electron/handlers/ai/agentHostPins.test.ts` (the stand-in adapter as Claude's coordinator),

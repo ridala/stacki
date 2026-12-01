@@ -4,7 +4,9 @@ import type { MessageKey } from '../en/roles';
 
 export const messages = {
   'roles.feature.settingsBreakpoints': 'Breakpoints', // same
-  'roles.group.panels': 'Panelen',
+  'roles.group.rightPanel': 'Rechterpaneel',
+  'roles.group.leftPanel': 'Linkerpaneel',
+  'roles.group.canvas': 'Canvasbediening',
   'roles.group.pages': 'Pagina’s',
   'roles.group.components': 'Componenten',
   'roles.group.codeAndPublishing': 'Code en publiceren',
@@ -123,4 +125,32 @@ export const messages = {
   'roles.menu.yours': 'Jouw rol',
   'roles.menu.viewAs': 'Bekijken als',
   'roles.menu.waitForSave': 'Wacht tot je wijzigingen zijn opgeslagen',
+  'roles.rightPanel.info':
+    'Uitgeschakeld verdwijnt het hele paneel en gebruikt de pagina die ruimte. Ook elke andere weg naar stijlen of instellingen wordt vergrendeld, zoals Code, Git, AI-chat, variabelen en componenten bewerken. Beide rijen uitschakelen doet hetzelfde.',
+  'roles.canvas.info':
+    'Wat deze rol op de pagina kan doen. Deze opties nemen alleen weg: Studio dwingt af wat de pagina wijzigt en Desktop toont ze met ‘Bekijken als’. Schakel je een wijziging aan de pagina uit, dan worden ook Code, Git, AI-chat en componenten bewerken vergrendeld. Staan Tekst bewerken, Slepen om te herordenen en Afbeeldingen wijzigen uit, dan is de rol alleen-lezen.',
+  'roles.canvas.text': 'Tekst bewerken',
+  'roles.canvas.text.tip': 'Typ in tekst op de pagina. Staat dit uit, dan is ook het CMS niet beschikbaar, omdat de items tekst bevatten.',
+  'roles.canvas.drag': 'Slepen om te herordenen',
+  'roles.canvas.drag.tip': 'Verplaats elementen door ze te slepen, op de pagina of in de Navigator.',
+  'roles.canvas.images': 'Afbeeldingen wijzigen',
+  'roles.canvas.images.tip':
+    'Dubbelklik op een afbeelding om die of de alt-tekst te wijzigen. Staat dit uit, dan zijn ook Assets en CMS niet beschikbaar, omdat beide afbeeldingen kunnen wijzigen.',
+  'roles.canvas.insert': 'Nieuwe elementen invoegen',
+  'roles.canvas.insert.tip':
+    'Nieuwe elementen en componenten aan de pagina toevoegen. Uitgeschakeld zijn Elementen toevoegen en Componenten ook niet beschikbaar.',
+  'roles.canvas.delete': 'Verwijderen',
+  'roles.canvas.delete.tip': 'Elementen verwijderen. Knippen vereist Verwijderen en Kopiëren.',
+  'roles.canvas.duplicate': 'Dupliceren',
+  'roles.canvas.duplicate.tip': 'Een kopie van een element ernaast maken.',
+  'roles.canvas.copy': 'Kopiëren',
+  'roles.canvas.copy.tip': 'Elementen kopiëren. Kopiëren wijzigt niets en vergrendelt dus niets anders.',
+  'roles.canvas.paste': 'Plakken',
+  'roles.canvas.paste.tip': 'Gekopieerde elementen in de pagina plakken.',
+  'roles.canvas.toolbar': 'Canvaswerkbalk',
+  'roles.canvas.toolbar.tip': 'De balk boven de pagina: breakpointknoppen, kruimelpad, paginabreedte, kolomraster en interactiemodus.',
+  'roles.canvas.blocked.imagePanel': 'Vereist de machtiging Stijlpaneel of Instellingenpaneel.',
+  'roles.canvas.blocked.pageEditing': 'Uit zolang slepen, tekst en afbeeldingen allemaal uit staan.',
+  'roles.permissions.readOnly': 'Alleen-lezen',
+  'roles.permissions.locked': 'Vergrendeld zolang het rechterpaneel of een canvasbediening voor deze rol uitstaat.',
 } as const satisfies CatalogOf<MessageKey>;

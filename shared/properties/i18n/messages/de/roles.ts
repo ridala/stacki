@@ -4,7 +4,9 @@ import type { MessageKey } from '../en/roles';
 
 export const messages = {
   'roles.feature.settingsBreakpoints': 'Breakpoints', // same
-  'roles.group.panels': 'Bereiche',
+  'roles.group.rightPanel': 'Rechter Bereich',
+  'roles.group.leftPanel': 'Linker Bereich',
+  'roles.group.canvas': 'Canvas-Steuerung',
   'roles.group.pages': 'Seiten',
   'roles.group.components': 'Komponenten',
   'roles.group.codeAndPublishing': 'Code und Veröffentlichung',
@@ -128,4 +130,32 @@ export const messages = {
   'roles.menu.yours': 'Deine Rolle',
   'roles.menu.viewAs': 'Ansehen als',
   'roles.menu.waitForSave': 'Warte, bis deine Änderungen gespeichert sind',
+  'roles.rightPanel.info':
+    'Ist dies aus, verschwindet der ganze Bereich und die Seite nutzt seinen Platz. Außerdem wird jeder andere Weg zu Stilen oder Einstellungen gesperrt, etwa Code, Git, KI-Chat, Variablen und das Bearbeiten von Komponenten. Beide Zeilen auszuschalten bewirkt dasselbe.',
+  'roles.canvas.info':
+    'Was diese Rolle auf der Seite tun kann. Diese Optionen nehmen nur weg: Studio setzt durch, was die Seite ändert, und Desktop zeigt sie mit „Ansehen als“. Ist eine Änderung an der Seite aus, sind auch Code, Git, KI-Chat und das Bearbeiten von Komponenten gesperrt. Sind Text bearbeiten, Ziehen zum Umsortieren und Bilder ändern aus, kann die Rolle nur lesen.',
+  'roles.canvas.text': 'Text bearbeiten',
+  'roles.canvas.text.tip': 'In Text auf der Seite schreiben. Ist dies aus, ist auch das CMS nicht verfügbar, weil seine Einträge Text enthalten.',
+  'roles.canvas.drag': 'Ziehen zum Umsortieren',
+  'roles.canvas.drag.tip': 'Elemente durch Ziehen verschieben, auf der Seite oder im Navigator.',
+  'roles.canvas.images': 'Bilder ändern',
+  'roles.canvas.images.tip':
+    'Ein Bild doppelklicken, um es oder seinen Alt-Text zu ändern. Ist dies aus, sind auch Assets und CMS nicht verfügbar, weil beide Bilder ändern können.',
+  'roles.canvas.insert': 'Neue Elemente einfügen',
+  'roles.canvas.insert.tip':
+    'Neue Elemente und Komponenten zur Seite hinzufügen. Ist dies aus, sind auch „Elemente hinzufügen“ und „Komponenten“ nicht verfügbar.',
+  'roles.canvas.delete': 'Löschen',
+  'roles.canvas.delete.tip': 'Elemente löschen. Ausschneiden braucht Löschen und Kopieren.',
+  'roles.canvas.duplicate': 'Duplizieren',
+  'roles.canvas.duplicate.tip': 'Eine Kopie eines Elements daneben anlegen.',
+  'roles.canvas.copy': 'Kopieren',
+  'roles.canvas.copy.tip': 'Elemente kopieren. Kopieren ändert nichts und sperrt deshalb nichts anderes.',
+  'roles.canvas.paste': 'Einfügen',
+  'roles.canvas.paste.tip': 'Kopierte Elemente in die Seite einfügen.',
+  'roles.canvas.toolbar': 'Canvas-Leiste',
+  'roles.canvas.toolbar.tip': 'Die Leiste über der Seite: Breakpoint-Tasten, Brotkrumen, Seitenbreite, Spaltenraster und Interaktionsmodus.',
+  'roles.canvas.blocked.imagePanel': 'Benötigt die Berechtigung für den Stil-Bereich oder den Einstellungs-Bereich.',
+  'roles.canvas.blocked.pageEditing': 'Aus, solange Ziehen, Text und Bilder alle aus sind.',
+  'roles.permissions.readOnly': 'Nur lesen',
+  'roles.permissions.locked': 'Gesperrt, solange der rechte Bereich oder eine Canvas-Steuerung für diese Rolle aus ist.',
 } as const satisfies CatalogOf<MessageKey>;

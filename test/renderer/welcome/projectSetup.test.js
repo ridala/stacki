@@ -66,6 +66,7 @@ test('Welcome opens Astro projects directly and Review setup handles stale saves
       contents: `
 export { default as WelcomeScreen } from './src/features/welcome/WelcomeScreen';
 export { ProjectSetupDialog } from './src/features/projectSetup/ProjectSetupDialog';
+export { ConfirmHost } from './src/ui/ConfirmDialog';
 export { registerAgentTaskHandler } from './src/lib/agentTasks';`,
       resolveDir: repoPath('.'),
     },
@@ -79,6 +80,7 @@ export { registerAgentTaskHandler } from './src/lib/agentTasks';`,
     logLevel: 'silent',
   });
 
+  const { waitFor } = require('../../helpers/waitFor');
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { pretendToBeVisual: true });
   installPopupDOM(dom.window);
   global.window = dom.window;
@@ -88,9 +90,9 @@ export { registerAgentTaskHandler } from './src/lib/agentTasks';`,
   global.IS_REACT_ACT_ENVIRONMENT = true;
   dom.window.HTMLCanvasElement.prototype.getContext = () => JSON.parse('null');
   global.WebGLRenderingContext = dom.window.WebGLRenderingContext = function WebGLRenderingContext() {};
-  const { createElement, act } = require('react');
+  const { createElement, Fragment, act } = require('react');
   const { createRoot } = require('react-dom/client');
-  const { WelcomeScreen, ProjectSetupDialog, registerAgentTaskHandler } = require(output);
+  const { WelcomeScreen, ProjectSetupDialog, ConfirmHost, registerAgentTaskHandler } = require(output);
   const root = createRoot(document.getElementById('root'));
   context.after(async () => {
     await act(async () => root.unmount());
@@ -162,11 +164,16 @@ export { registerAgentTaskHandler } from './src/lib/agentTasks';`,
   // Welcome opens single Astro projects directly with setup review instead of showing the full setup modal on Welcome.
   await act(async () =>
     root.render(
-      createElement(WelcomeScreen, {
-        onOpen: (directory) => open.push(directory),
-        onOpenWithSetup: (directory) => openWithSetup.push(directory),
-        showToast: (message, kind) => toasts.push({ message, kind }),
-      }),
+      createElement(
+        Fragment,
+        undefined,
+        createElement(WelcomeScreen, {
+          onOpen: (directory) => open.push(directory),
+          onOpenWithSetup: (directory) => openWithSetup.push(directory),
+          showToast: (message, kind) => toasts.push({ message, kind }),
+        }),
+        createElement(ConfirmHost),
+      ),
     ),
   );
   await click(welcome());
@@ -174,21 +181,36 @@ export { registerAgentTaskHandler } from './src/lib/agentTasks';`,
   assert.deepEqual(openWithSetup, [projectPath]);
   assert.deepEqual(open, []);
 
-  // Multi-app monorepo shows the compact workspace app chooser before opening.
+  // Multi-app monorepo shows the nested-sites choice dialog before opening with setup review.
   const webAppPath = '/projects/mono/apps/web';
   const docsAppPath = '/projects/mono/apps/docs';
   window.avb.openSiteDialog = async () => ({
-    kind: 'workspace',
-    workspaceRoot: '/projects/mono',
-    apps: [
-      { name: 'web', relativePath: 'apps/web', projectPath: webAppPath },
-      { name: 'docs', relativePath: 'apps/docs', projectPath: docsAppPath },
+    kind: 'nestedSites',
+    folderPath: '/projects/mono',
+    sites: [
+      { projectPath: webAppPath, relative: 'apps/web', name: 'web' },
+      { projectPath: docsAppPath, relative: 'apps/docs', name: 'docs' },
     ],
+    searched: 'all',
+    instead: { kind: 'nothing' },
   });
   await click(welcome());
-  assert.equal(dialog().getAttribute('aria-label'), 'Workspace app');
-  await click(control('Continue to editor'));
-  assert.equal(openWithSetup.at(-1), webAppPath);
+  const nestedDialog = await waitFor({
+    what: 'nested sites dialog',
+    read: () => document.querySelector('.nested-sites-dialog'),
+    until: Boolean,
+  });
+  assert.equal(nestedDialog.querySelector('.modal-header')?.textContent.trim(), 'Which website do you want to open?');
+  const webOption = [...nestedDialog.querySelectorAll('.choice-dialog-option')].find(
+    (option) => option.querySelector('.choice-dialog-label')?.textContent.trim() === 'apps/web',
+  );
+  assert.ok(webOption, 'Expected an apps/web choice button');
+  await click(webOption);
+  await waitFor({
+    what: 'picked nested site to open with setup review',
+    read: () => openWithSetup.at(-1),
+    until: (openedPath) => openedPath === webAppPath,
+  });
 
   // Inside the project: Review setup scans, copies via toast (not raw inline text), handles stale saves, and closes on Send to AI.
   let closed = 0;

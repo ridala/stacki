@@ -93,6 +93,16 @@ test('clone handler creates a new Astro checkout and refuses an existing directo
     assert.equal(git(result.projectPath, ['rev-parse', 'HEAD']), git(source, ['rev-parse', 'HEAD']));
     await assert.rejects(clone({}, { repository: 'owner/site' }), /EEXIST/);
     assert.equal(fs.existsSync(path.join(result.projectPath, 'package.json')), true);
+    // A monorepo whose site sits in a folder of its own: the clone offers it rather than refusing or opening the root.
+    fs.rmSync(path.join(source, 'package.json'));
+    fs.mkdirSync(path.join(source, 'apps', 'web'), { recursive: true });
+    fs.writeFileSync(path.join(source, 'apps', 'web', 'astro.config.mjs'), 'export default {};');
+    git(source, ['add', '--all']);
+    git(source, ['commit', '--message', 'Move the site']);
+    fs.rmSync(result.projectPath, { recursive: true, force: true });
+    const monorepo = await clone({}, { repository: 'owner/site' });
+    assert.equal(monorepo.canceled, false);
+    assert.deepEqual(monorepo.nested.sites, [{ projectPath: path.join(parent, 'site', 'apps', 'web'), relative: 'apps/web', name: undefined }]);
   } finally {
     tools.run = originalRun;
     fs.rmSync(directory, { recursive: true, force: true });
@@ -115,6 +125,7 @@ test('clone handler resolves a nested Astro app inside a cloned monorepo and gra
     git(source, ['config', 'user.email', 'test@example.com']);
     fs.writeFileSync(path.join(source, 'pnpm-workspace.yaml'), "packages:\n  - 'apps/*'\n");
     fs.writeFileSync(path.join(source, 'apps', 'landing', 'package.json'), JSON.stringify({ name: '@mono/landing', dependencies: { astro: '^7.0.0' } }));
+    fs.writeFileSync(path.join(source, 'apps', 'landing', 'astro.config.mjs'), 'export default {};');
     git(source, ['add', '.']);
     git(source, ['commit', '--message', 'Monorepo with Astro landing app']);
     tools.run = async (command, args, cwd) => {
@@ -135,11 +146,9 @@ test('clone handler resolves a nested Astro app inside a cloned monorepo and gra
     const clone = handlers.get('git:clone');
     const result = await clone({}, { repository: 'owner/mono' });
     const expectedAppPath = path.join(parent, 'mono', 'apps', 'landing');
-    assert.deepEqual(result, {
-      canceled: false,
-      projectPath: expectedAppPath,
-      workspaceApps: [{ name: '@mono/landing', relativePath: 'apps/landing', projectPath: expectedAppPath }],
-    });
+    assert.equal(result.canceled, false);
+    assert.equal(result.nested.kind, 'nestedSites');
+    assert.deepEqual(result.nested.sites, [{ projectPath: expectedAppPath, relative: 'apps/landing', name: '@mono/landing' }]);
     assert.ok(setup.authorize(expectedAppPath, undefined));
   } finally {
     tools.run = originalRun;

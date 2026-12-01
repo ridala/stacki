@@ -149,6 +149,12 @@ export const messages = {
   'ai.composer.attach.remove': 'Anhang entfernen',
   'ai.composer.attach.total': 'Diese Bilder sind zu groß, um sie zusammen zu senden. Entferne zuerst eines.',
   'ai.composer.attach.unsupported': 'Hänge Bilder oder Dateien aus diesem Projekt an.', // same
+  'ai.composer.cli.howTo': 'So geht das Update',
+  'ai.composer.cli.stillOld': 'Claude Code ist immer noch veraltet. Aktualisiere es so, wie du es installiert hast.',
+  'ai.composer.cli.update': 'Claude Code aktualisieren',
+  'ai.composer.cli.updateHint': 'Claude Code {version} ist veraltet, daher fehlen die neuesten Modelle',
+  'ai.composer.cli.updated': 'Claude Code ist aktuell. Neue Chats zeigen die neuesten Modelle.',
+  'ai.composer.cli.updating': 'Claude Code wird aktualisiert…',
   'ai.composer.commands': 'Befehle',
   'ai.composer.default': 'Standard',
   'ai.composer.dictate': 'Diktieren',
@@ -619,6 +625,7 @@ export const messages = {
   'ai.screenshot.button': 'Screenshot', // same
   'ai.screenshot.close': 'Vorschau schließen',
   'ai.screenshot.enlarge': '{name} vergrößern',
+  'ai.images.smallOnly': 'Von diesem Bild wurde nur eine kleine Kopie gespeichert',
   'ai.screenshot.failed': 'Der Screenshot konnte nicht erstellt werden. Versuche es erneut.',
   'ai.screenshot.hint': 'Ziehe über einen beliebigen Teil des Fensters. Esc bricht ab.',
   'ai.screenshot.name': 'Screenshot {number} ({width}×{height})', // same
@@ -868,7 +875,6 @@ export const messages = {
   'ai.studio.dictation.unavailable': 'Spracheingabe ist in diesem Browser nicht verfügbar. Probiere Chrome oder Safari.',
   'ai.studio.discard': 'Verwerfen',
   'ai.studio.discarded': 'Verworfen. Es wurden keine Änderungen angewendet.',
-  'ai.studio.download': '{name} herunterladen',
   'ai.studio.dragPin': 'Ziehe einen Chat hierher, um ihn anzuheften.',
   'ai.studio.dropImages': 'Bilder hier ablegen',
   'ai.studio.filesToChange': {

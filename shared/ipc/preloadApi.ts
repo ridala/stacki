@@ -25,7 +25,6 @@ interface InvokeChannels {
   readonly upgradeStudio: 'studio:upgrade';
   readonly studioUpgradeCheck: 'studio:upgradeCheck';
   readonly restoreStudio: 'studio:restore';
-  readonly openProjectDialog: 'project:openDialog';
   readonly createAstroProject: 'project:createAstro';
   readonly parentDialog: 'project:parentDialog';
   readonly openSiteDialog: 'project:openSiteDialog';
@@ -216,6 +215,7 @@ interface InvokeChannels {
   readonly publishingAccount: 'publish:account';
   readonly setUpPublishWorker: 'publish:workerSetup';
   readonly createNetlifySite: 'publish:netlifySite';
+  readonly publishingCustomHost: 'publish:custom';
   readonly cmsConnections: 'cmsConnections:list';
   readonly saveCmsConnection: 'cmsConnections:save';
   readonly removeCmsConnection: 'cmsConnections:remove';
@@ -303,6 +303,7 @@ interface InvokeChannels {
   readonly aiChatUpdate: 'ai:chatUpdate';
   readonly aiChatDelete: 'ai:chatDelete';
   readonly aiChatRead: 'ai:chatRead';
+  readonly aiChatImage: 'ai:chatImage';
   readonly aiPrompt: 'ai:prompt';
   readonly aiSteer: 'ai:steer';
   readonly aiCompact: 'ai:compact';
@@ -397,6 +398,8 @@ export type PreloadBridge = InvokeSurface & {
   readonly onDevLog: (callback: (data: unknown) => void) => () => void;
   readonly onPreviewFailed: (callback: (data: unknown) => void) => () => void;
   readonly onDevExit: (callback: (data: unknown) => void) => () => void;
+  /** Main restarting the dev server on purpose (shared/ipc/devRestart.ts, parseDevRestartNotice). */
+  readonly onDevRestart: (callback: (data: unknown) => void) => () => void;
   readonly onProgress: (callback: (data: unknown) => void) => () => void;
   readonly onStudioProgress: (callback: (data: unknown) => void) => () => void;
   /** Bytes of the dictation model received so far (shared/properties/voice/dictationModel.ts, parseDownloadProgress). */

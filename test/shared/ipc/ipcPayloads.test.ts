@@ -32,7 +32,6 @@ const noPayload = new Set([
   'apps:hostVersion',
   'recents:list',
   'git:repositories',
-  'project:openDialog',
   'project:openSiteDialog',
   'project:takeOpenedFolders',
   'project:parentDialog',
@@ -168,6 +167,7 @@ const metadataSamples: Readonly<Record<string, unknown>> = {
   'ai:chatUpdate': { ...aiChat, title: 'Hero copy' },
   'ai:chatDelete': aiChat,
   'ai:chatRead': aiChat,
+  'ai:chatImage': { ...aiChat, image: `${'a'.repeat(32)}.png` },
   'ai:prompt': { ...aiChat, text: 'Tighten the hero copy', attachments: [] },
   'ai:steer': { ...aiChat, text: 'Also fix the footer', attachments: [] },
   'ai:compact': aiChat,
@@ -422,6 +422,7 @@ const metadataSamples: Readonly<Record<string, unknown>> = {
   },
   'publish:workerSetup': { projectPath: '/site', worker: { accountId: 'account', project: 'my-site' } },
   'publish:netlifySite': { projectPath: '/site', site: { team: 'acme', name: 'my-site' } },
+  'publish:custom': { projectPath: '/site', request: { action: 'saveLink', destination: 'staging', link: 'https://example.com/hook' } },
   'publish:repository': {
     projectPath: '/site',
     request: { action: 'list', account: 'owner' },
@@ -464,7 +465,7 @@ const metadataSamples: Readonly<Record<string, unknown>> = {
   'audit:render': { projectPath: '/site', devUrl: 'http://localhost:4321', route: '/about' },
   'audit:measure': { projectPath: '/site', devUrl: 'http://localhost:4321', route: '/' },
   // The phone preview: the project and the mode its dev server restarts in (shared/ipc/devNetwork.ts).
-  'dev:setNetwork': { projectPath: '/site', mode: 'network' },
+  'dev:setNetwork': { projectPath: '/site', mode: 'network', access: 'key' },
   // The Files panel (shared/ipc/fileExplorer.ts; its bad shapes are in fileExplorer.test.ts).
   'files:list': { projectPath: '/site', path: 'src' },
   'codeIntel:request': { projectPath: '/site', path: 'src/pages/index.astro', text: '<p></p>', query: { kind: 'hover', position: 1 } },

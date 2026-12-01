@@ -147,6 +147,12 @@ export const messages = {
   'ai.composer.attach.remove': 'Bijlage verwijderen',
   'ai.composer.attach.total': 'Deze afbeeldingen zijn samen te groot om te versturen. Verwijder er eerst een.',
   'ai.composer.attach.unsupported': 'Voeg afbeeldingen of bestanden uit dit project bij.', // same
+  'ai.composer.cli.howTo': 'Zo werk je bij',
+  'ai.composer.cli.stillOld': 'Claude Code is nog steeds verouderd. Werk het bij op de manier waarop je het hebt geïnstalleerd.',
+  'ai.composer.cli.update': 'Claude Code bijwerken',
+  'ai.composer.cli.updateHint': 'Claude Code {version} is verouderd, daarom ontbreken de nieuwste modellen',
+  'ai.composer.cli.updated': 'Claude Code is bijgewerkt. Nieuwe chats tonen de nieuwste modellen.',
+  'ai.composer.cli.updating': 'Claude Code wordt bijgewerkt…',
   'ai.composer.commands': 'Opdrachten',
   'ai.composer.default': 'Standaard',
   'ai.composer.dictate': 'Dicteren',
@@ -617,6 +623,7 @@ export const messages = {
   'ai.screenshot.button': 'Screenshot', // same
   'ai.screenshot.close': 'Voorbeeld sluiten',
   'ai.screenshot.enlarge': '{name} vergroten',
+  'ai.images.smallOnly': 'Van deze afbeelding is alleen een kleine kopie opgeslagen',
   'ai.screenshot.failed': 'De screenshot kon niet worden gemaakt. Probeer het opnieuw.',
   'ai.screenshot.hint': 'Sleep over een deel van het venster. Esc annuleert.',
   'ai.screenshot.name': 'Screenshot {number} ({width}×{height})', // same
@@ -865,7 +872,6 @@ export const messages = {
   'ai.studio.dictation.unavailable': 'Spraakinvoer is niet beschikbaar in deze browser. Probeer Chrome of Safari.',
   'ai.studio.discard': 'Negeren',
   'ai.studio.discarded': 'Genegeerd. Er zijn geen wijzigingen toegepast.',
-  'ai.studio.download': '{name} downloaden',
   'ai.studio.dragPin': 'Sleep een chat hierheen om hem vast te zetten.',
   'ai.studio.dropImages': 'Sleep afbeeldingen hierheen',
   'ai.studio.filesToChange': {

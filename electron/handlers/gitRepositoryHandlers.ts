@@ -7,8 +7,7 @@ import { assert } from '../../shared/core/assert';
 import { list, record } from '../../shared/core/boundary';
 import { parseGitHubRepository, parseGitHubRepositories } from '../../shared/ipc/githubRepository';
 import { run } from '../lib/nodeTools';
-import { isAstroProject } from '../project/projectFiles';
-import { findWorkspaceAstroApps } from '../project/workspaceAstro';
+import { siteFolderChoice } from '../project/folderOpen';
 import { connectRepository } from '../git/githubRepository';
 import { git } from '../lib/nodeTools';
 import type { MainHost } from './mainHost';
@@ -67,25 +66,23 @@ export function registerGitRepositoryHandlers(
         timeout: 180000,
       }),
     );
-    if (isAstroProject(projectPath)) {
+    // The question "Open from folder" asks, so a repository whose site sits in a folder of its own is found.
+    const choice = await siteFolderChoice(resolve(projectPath));
+    if (choice.kind === 'nestedSites') {
       if (selection !== undefined && setup !== undefined && isSetupFrame !== undefined && isSetupFrame(event)) {
-        setup.acceptPicker(selection, projectPath);
+        const paths = choice.sites.map((site) => site.projectPath);
+        setup.acceptPickerPaths(selection, choice.instead.kind === 'openFolder' ? [...paths, choice.folderPath] : paths);
       }
-      return { canceled: false as const, projectPath };
+      return { canceled: false as const, nested: choice };
     }
-    const workspaceApps = findWorkspaceAstroApps(resolve(projectPath));
-    const firstApp = workspaceApps[0];
-    if (firstApp !== undefined) {
-      if (selection !== undefined && setup !== undefined && isSetupFrame !== undefined && isSetupFrame(event)) {
-        setup.acceptPickerPaths(
-          selection,
-          workspaceApps.map((app) => app.projectPath),
-        );
-      }
-      return { canceled: false as const, projectPath: firstApp.projectPath, workspaceApps };
+    if (choice.kind !== 'astro') {
+      const cloneNotAstro = described('git.error.cloneNotAstro', { path: projectPath });
+      return { canceled: false as const, error: cloneNotAstro.message, errorRef: cloneNotAstro.messageRef };
     }
-    const cloneNotAstro = described('git.error.cloneNotAstro', { path: projectPath });
-    return { canceled: false as const, error: cloneNotAstro.message, errorRef: cloneNotAstro.messageRef };
+    if (selection !== undefined && setup !== undefined && isSetupFrame !== undefined && isSetupFrame(event)) {
+      setup.acceptPicker(selection, projectPath);
+    }
+    return { canceled: false as const, projectPath };
   });
   ipcMain.handle('git:connect', async (_event, payload) => {
     const environment = await publishingGitEnvironment(payload.projectPath, readPublishConfig(payload.projectPath));

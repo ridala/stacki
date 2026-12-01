@@ -4,7 +4,9 @@ import type { MessageKey } from '../en/roles';
 
 export const messages = {
   'roles.feature.settingsBreakpoints': 'Breakpoint', // same
-  'roles.group.panels': 'Pannelli',
+  'roles.group.rightPanel': 'Pannello destro',
+  'roles.group.leftPanel': 'Pannello sinistro',
+  'roles.group.canvas': 'Controlli del canvas',
   'roles.group.pages': 'Pagine',
   'roles.group.components': 'Componenti',
   'roles.group.codeAndPublishing': 'Codice e pubblicazione',
@@ -128,4 +130,31 @@ export const messages = {
   'roles.menu.yours': 'Il tuo ruolo',
   'roles.menu.viewAs': 'Visualizza come',
   'roles.menu.waitForSave': 'Attendi il salvataggio delle modifiche',
+  'roles.rightPanel.info':
+    'Se disattivato, l’intero pannello sparisce e la pagina ne occupa lo spazio. Viene bloccata anche ogni altra via verso stili o impostazioni, come Codice, Git, chat IA, variabili e modifica dei componenti. Disattivare entrambe le righe ha lo stesso effetto.',
+  'roles.canvas.info':
+    'Cosa può fare questo ruolo sulla pagina. Queste opzioni tolgono soltanto: Studio applica ciò che modifica la pagina e Desktop le mostra con «Visualizza come». Disattivare una modifica alla pagina blocca anche Codice, Git, chat IA e modifica dei componenti. Con Modifica testo, Trascina per riordinare e Cambia immagini disattivati, il ruolo è in sola lettura.',
+  'roles.canvas.text': 'Modifica testo',
+  'roles.canvas.text.tip': 'Scrivi nel testo della pagina. Se disattivato, anche il CMS non è disponibile, perché le sue voci contengono testo.',
+  'roles.canvas.drag': 'Trascina per riordinare',
+  'roles.canvas.drag.tip': 'Sposta gli elementi trascinandoli, sulla pagina o nel Navigatore.',
+  'roles.canvas.images': 'Cambia immagini',
+  'roles.canvas.images.tip':
+    'Fai doppio clic su un’immagine per cambiarla o cambiarne il testo alternativo. Se disattivato, anche Risorse e CMS non sono disponibili, perché entrambi possono cambiare immagini.',
+  'roles.canvas.insert': 'Inserisci nuovi elementi',
+  'roles.canvas.insert.tip': 'Aggiungere nuovi elementi e componenti alla pagina. Se disattivato, anche Aggiungi elementi e Componenti non sono disponibili.',
+  'roles.canvas.delete': 'Elimina',
+  'roles.canvas.delete.tip': 'Eliminare elementi. Per tagliare servono Elimina e Copia.',
+  'roles.canvas.duplicate': 'Duplica',
+  'roles.canvas.duplicate.tip': 'Creare una copia di un elemento accanto a esso.',
+  'roles.canvas.copy': 'Copia',
+  'roles.canvas.copy.tip': 'Copiare elementi. La copia non cambia nulla, quindi non blocca altro.',
+  'roles.canvas.paste': 'Incolla',
+  'roles.canvas.paste.tip': 'Incollare nella pagina gli elementi copiati.',
+  'roles.canvas.toolbar': 'Barra del canvas',
+  'roles.canvas.toolbar.tip': 'La barra sopra la pagina: pulsanti dei breakpoint, percorso, larghezza della pagina, guida colonne e modalità interattiva.',
+  'roles.canvas.blocked.imagePanel': 'Richiede il permesso per il Pannello stile o il Pannello impostazioni.',
+  'roles.canvas.blocked.pageEditing': 'Disattivata finché trascinamento, testo e immagini sono tutti disattivati.',
+  'roles.permissions.readOnly': 'Sola lettura',
+  'roles.permissions.locked': 'Bloccato finché il pannello destro o un controllo del canvas è disattivato per questo ruolo.',
 } as const satisfies CatalogOf<MessageKey>;

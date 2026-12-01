@@ -17,6 +17,7 @@ import { sameFilesystemPath } from '../../lib/platform';
 import { LoginShellSettings } from '../../lib/loginShellSettings';
 import { buildShellEnv } from '../../lib/shellEnvironment';
 import type { MainHost } from '../mainHost';
+import type { AppIpc } from '../../lib/ipcSenders';
 import { AgentHost, NEW_CHAT_TITLE, type AgentHostDeps } from './agentHost';
 import { AgentSetup } from './agentSetup';
 import { findCli } from './agentRegistry';
@@ -246,6 +247,15 @@ export function registerAiHandlers(host: Pick<MainHost, 'ipcMain' | 'openProject
     const events = closeInterruptedTurns(transcript.events, agentHost().runningTurn(root, input.chat));
     return ok({ summary: summaryOf(record), events, full: transcript.full });
   });
+  host.ipcMain.handle('ai:chatImage', (_event, input) => {
+    const root = open(input.projectPath);
+    if (chats().find(root, input.chat) === undefined) {
+      return err({ code: 'chat-missing' as const, ...described('ai.error.chatMissing') });
+    }
+    const image = chats().readImage(root, input.chat, input.image);
+    // The panel falls back to the message's small preview and says so in its own words.
+    return image === undefined ? err({ code: 'invalid' as const, ...described('ai.images.smallOnly') }) : ok(image);
+  });
   host.ipcMain.handle('ai:prompt', (_event, input) => {
     const root = open(input.projectPath);
     // A steer injects into the running turn (and starts one when none runs); a send is refused while a turn runs.
@@ -384,7 +394,7 @@ function sameProject(root: string, projectPath: string): boolean {
 }
 
 /** `ai:ack`: a one-way send, parsed before it reaches the event pump. */
-export function registerAiSendChannels(ipcMain: Pick<Electron.IpcMain, 'on'>, agents: () => AgentHost): void {
+export function registerAiSendChannels(ipcMain: Pick<AppIpc, 'on'>, agents: () => AgentHost): void {
   ipcMain.on('ai:ack', (_event: unknown, input: unknown) => {
     const payload = parseSendPayload('ai:ack', input);
     if (payload !== undefined) {

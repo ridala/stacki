@@ -4,11 +4,13 @@
 
 import { stepRichHistory } from '../../editor/canvasTextFocus';
 import { PREVIEW_SHORTCUT } from '../railShortcuts';
+import { editingOffFor } from '../../lib/editorGate';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { useCallback, useEffect, useRef } from 'react';
 import { assert } from '../../../shared/core/assert';
 import { data, type Data } from '../../../shared/core/boundary';
 import type { ImportDecl } from '../../../shared/page/pageNode';
+import { previewReloadAsked } from '../../features/preview/previewSupervisorBus';
 import { loadCatalog } from '../../features/props/loopCatalog';
 import { loadSanitySample } from '../../features/props/loopSettingsData';
 import { insertTargetFor as placeInsert } from '../../editor/insertTarget';
@@ -117,6 +119,11 @@ export function useInsertItem(
     (item: InsertChoice, aimed: InsertTarget) => {
       editTrace.begin(`insert ${item.type}`);
       setInsertOpen(false);
+      const refusedFor = editingOffFor('insert');
+      if (refusedFor !== undefined) {
+        showToast(translate('studio.collab.roleCannot', { role: refusedFor }), 'error');
+        return;
+      }
       const state = pageStateRef.current.pageState;
       if (!state?.editable) {
         return;
@@ -428,6 +435,7 @@ export function useMenuShortcuts(
       window.avb.onMenu('refreshPreview', () => {
         if (!windowHeld()) {
           setRefreshKey((count) => count + 1);
+          previewReloadAsked();
         }
       }),
     ];

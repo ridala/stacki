@@ -1,9 +1,20 @@
 import { useEffect } from 'react';
 import { copyNode, pasteNode } from './clipboard';
+import { getStudioRole } from '../roles/roleStore';
+import { readOnlyEditor, type EditorPart } from '../../../vendor/stacki/shared/properties/projectRoles';
 import { menuPasteClaimed } from '../../../vendor/stacki/src/ui/menuPasteClaim';
 import type { SharedDocument } from '../collaboration/useDocument';
 import type { TreeAction } from '../source/source';
 import type { Component } from '../project/projectClient';
+
+/** Whether the element key (`value`, with ⌘ or Ctrl when `primary`) belongs to a canvas control that is off. */
+export function keyOff(off: ReadonlySet<EditorPart>, primary: boolean, value: string): boolean {
+  if (primary) {
+    const part = value === 'c' ? 'copy' : value === 'd' ? 'duplicate' : value === 'v' ? 'paste' : undefined;
+    return part !== undefined && off.has(part);
+  }
+  return (value === 'backspace' || value === 'delete') && off.has('delete');
+}
 
 export function useEditorKeys(
   document: SharedDocument | undefined,
@@ -21,6 +32,10 @@ export function useEditorKeys(
       const value = event.key.toLowerCase();
       if (primary && (value === 'z' || value === 'y')) {
         event.preventDefault();
+        // A read only role has made no change to take back.
+        if (readOnlyEditor(getStudioRole().editorOff)) {
+          return;
+        }
         const direction = event.shiftKey || value === 'y' ? 'redo' : 'undo';
         // A step an app named (docs/apps.md, "Undo labels") says which one went: a string reports as a notice.
         void document.history
@@ -42,6 +57,10 @@ export function useEditorKeys(
       // An open tool that reads the clipboard (the clip-path editor) takes ⌘V: the
       // key is left alone so the browser's paste event reaches it (menuPasteClaim.ts).
       if (primary && value === 'v' && menuPasteClaimed()) {
+        return;
+      }
+      // A key whose canvas control the role has off does nothing.
+      if (keyOff(getStudioRole().editorOff, primary, value)) {
         return;
       }
       if (primary && ['c', 'd', 'v'].includes(value)) {

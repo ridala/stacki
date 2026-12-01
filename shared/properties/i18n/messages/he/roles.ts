@@ -4,7 +4,9 @@ import type { MessageKey } from '../en/roles';
 
 export const messages = {
   'roles.feature.settingsBreakpoints': 'נקודות שבירה',
-  'roles.group.panels': 'חלוניות',
+  'roles.group.rightPanel': 'החלונית הימנית',
+  'roles.group.leftPanel': 'החלונית השמאלית',
+  'roles.group.canvas': 'פקדי הקנבס',
   'roles.group.pages': 'דפים',
   'roles.group.components': 'רכיבים',
   'roles.group.codeAndPublishing': 'קוד ופרסום',
@@ -143,4 +145,31 @@ export const messages = {
   'roles.menu.yours': 'התפקיד שלכם',
   'roles.menu.viewAs': 'צפייה בתור',
   'roles.menu.waitForSave': 'יש להמתין לסיום שמירת העריכות',
+  'roles.rightPanel.info':
+    'כשהאפשרות כבויה כל החלונית נעלמת והדף תופס את מקומה. בנוסף ננעלת כל דרך אחרת להגיע לסגנונות או להגדרות, כמו קוד, Git, צ׳אט AI, משתנים ועריכת רכיבים. כיבוי שתי השורות עושה את אותו הדבר.',
+  'roles.canvas.info':
+    'מה התפקיד הזה יכול לעשות בדף. האפשרויות האלה רק מגבילות: Studio אוכף את מה שמשנה את הדף, ו-Desktop מציג אותן עם "הצגה בתור". כיבוי של שינוי בדף נועל גם את הקוד, Git, צ׳אט AI ועריכת רכיבים. כשעריכת טקסט, גרירה לשינוי הסדר והחלפת תמונות כבויות, התפקיד הוא לקריאה בלבד.',
+  'roles.canvas.text': 'עריכת טקסט',
+  'roles.canvas.text.tip': 'הקלדה בטקסט שבדף. כשהאפשרות כבויה גם ה-CMS לא זמין, כי הרשומות שלו מכילות טקסט.',
+  'roles.canvas.drag': 'גרירה לשינוי הסדר',
+  'roles.canvas.drag.tip': 'העברת רכיבים בגרירה, בדף או בחלונית הניווט.',
+  'roles.canvas.images': 'החלפת תמונות',
+  'roles.canvas.images.tip':
+    'לחיצה כפולה על תמונה מאפשרת להחליף אותה או את הטקסט החלופי שלה. כשהאפשרות כבויה גם הנכסים וה-CMS לא זמינים, כי שניהם יכולים לשנות תמונות.',
+  'roles.canvas.insert': 'הוספת אלמנטים חדשים',
+  'roles.canvas.insert.tip': 'הוספת אלמנטים ורכיבים חדשים לדף. כשהאפשרות כבויה גם "הוספת אלמנטים" ו"רכיבים" לא זמינים.',
+  'roles.canvas.delete': 'מחיקה',
+  'roles.canvas.delete.tip': 'מחיקת אלמנטים. גזירה דורשת גם מחיקה וגם העתקה.',
+  'roles.canvas.duplicate': 'שכפול',
+  'roles.canvas.duplicate.tip': 'יצירת עותק של אלמנט לצידו.',
+  'roles.canvas.copy': 'העתקה',
+  'roles.canvas.copy.tip': 'העתקת אלמנטים. העתקה לא משנה דבר, ולכן לא נועלת שום דבר אחר.',
+  'roles.canvas.paste': 'הדבקה',
+  'roles.canvas.paste.tip': 'הדבקת אלמנטים שהועתקו אל הדף.',
+  'roles.canvas.toolbar': 'סרגל הקנבס',
+  'roles.canvas.toolbar.tip': 'הסרגל שמעל הדף: כפתורי נקודות שבירה, פירורי לחם, רוחב הדף, מדריך עמודות ומצב אינטראקציה.',
+  'roles.canvas.blocked.imagePanel': 'נדרשת הרשאה של חלונית הסגנון או של חלונית ההגדרות.',
+  'roles.canvas.blocked.pageEditing': 'כבוי כל עוד גרירה, טקסט ותמונות כולם כבויים.',
+  'roles.permissions.readOnly': 'לקריאה בלבד',
+  'roles.permissions.locked': 'נעול כל עוד החלונית הימנית או פקד קנבס כלשהו כבוי עבור התפקיד הזה.',
 } as const satisfies CatalogOf<MessageKey>;

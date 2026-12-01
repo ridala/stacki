@@ -4,7 +4,9 @@ import type { MessageKey } from '../en/roles';
 
 export const messages = {
   'roles.feature.settingsBreakpoints': 'نقاط التوقف',
-  'roles.group.panels': 'اللوحات',
+  'roles.group.rightPanel': 'اللوحة اليمنى',
+  'roles.group.leftPanel': 'اللوحة اليسرى',
+  'roles.group.canvas': 'عناصر تحكم اللوحة',
   'roles.group.pages': 'الصفحات',
   'roles.group.components': 'المكوّنات',
   'roles.group.codeAndPublishing': 'الشيفرة والنشر',
@@ -161,4 +163,31 @@ export const messages = {
   'roles.menu.yours': 'دورك',
   'roles.menu.viewAs': 'العرض بصفة',
   'roles.menu.waitForSave': 'انتظر حتى ينتهي حفظ تعديلاتك',
+  'roles.rightPanel.info':
+    'عند الإيقاف تختفي اللوحة كلها وتشغل الصفحة مكانها. وتُقفل أيضًا كل طريقة أخرى للوصول إلى التنسيقات أو الإعدادات، مثل الشيفرة وGit ومحادثة الذكاء الاصطناعي والمتغيرات وتحرير المكوّنات. وإيقاف الصفّين معًا يفعل الشيء نفسه.',
+  'roles.canvas.info':
+    'ما يمكن لهذا الدور فعله على الصفحة. هذه الخيارات تُقيّد فقط: يطبّق Studio ما يغيّر الصفحة، ويعرضها Desktop عبر «العرض بصفة». وإيقاف أي تغيير على الصفحة يُقفل أيضًا الشيفرة وGit ومحادثة الذكاء الاصطناعي وتحرير المكوّنات. وعند إيقاف تحرير النص والسحب لإعادة الترتيب وتغيير الصور يصبح الدور للقراءة فقط.',
+  'roles.canvas.text': 'تحرير النص',
+  'roles.canvas.text.tip': 'الكتابة في نص الصفحة. عند الإيقاف لا يتوفر نظام إدارة المحتوى أيضًا لأن مدخلاته تحتوي على نصوص.',
+  'roles.canvas.drag': 'السحب لإعادة الترتيب',
+  'roles.canvas.drag.tip': 'نقل العناصر بسحبها على الصفحة أو في المستكشف.',
+  'roles.canvas.images': 'تغيير الصور',
+  'roles.canvas.images.tip':
+    'انقر مرتين على صورة لتغييرها أو تغيير نصها البديل. عند الإيقاف لا تتوفر الأصول ونظام إدارة المحتوى أيضًا لأن كليهما يستطيع تغيير الصور.',
+  'roles.canvas.insert': 'إدراج عناصر جديدة',
+  'roles.canvas.insert.tip': 'إضافة عناصر ومكوّنات جديدة إلى الصفحة. عند الإيقاف لا تتوفر «إضافة عناصر» و«المكوّنات» أيضًا.',
+  'roles.canvas.delete': 'حذف',
+  'roles.canvas.delete.tip': 'حذف العناصر. يتطلب القصّ كلًّا من الحذف والنسخ.',
+  'roles.canvas.duplicate': 'تكرار',
+  'roles.canvas.duplicate.tip': 'إنشاء نسخة من العنصر بجانبه.',
+  'roles.canvas.copy': 'نسخ',
+  'roles.canvas.copy.tip': 'نسخ العناصر. النسخ لا يغيّر شيئًا، فلا يُقفل شيئًا آخر.',
+  'roles.canvas.paste': 'لصق',
+  'roles.canvas.paste.tip': 'لصق العناصر المنسوخة في الصفحة.',
+  'roles.canvas.toolbar': 'شريط أدوات اللوحة',
+  'roles.canvas.toolbar.tip': 'الشريط فوق الصفحة: أزرار نقاط التوقف ومسار التنقل وعرض الصفحة ودليل الأعمدة ووضع التفاعل.',
+  'roles.canvas.blocked.imagePanel': 'يتطلب إذن «لوحة التنسيق» أو «لوحة الإعدادات».',
+  'roles.canvas.blocked.pageEditing': 'متوقف ما دام السحب والنص والصور متوقفة جميعًا.',
+  'roles.permissions.readOnly': 'للقراءة فقط',
+  'roles.permissions.locked': 'مقفل ما دامت اللوحة اليمنى أو أحد عناصر تحكم اللوحة متوقفًا لهذا الدور.',
 } as const satisfies CatalogOf<MessageKey>;

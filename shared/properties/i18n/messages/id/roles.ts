@@ -4,7 +4,9 @@ import type { MessageKey } from '../en/roles';
 
 export const messages = {
   'roles.feature.settingsBreakpoints': 'Breakpoint',
-  'roles.group.panels': 'Panel',
+  'roles.group.rightPanel': 'Panel kanan',
+  'roles.group.leftPanel': 'Panel kiri',
+  'roles.group.canvas': 'Kontrol kanvas',
   'roles.group.pages': 'Halaman',
   'roles.group.components': 'Komponen',
   'roles.group.codeAndPublishing': 'Kode dan publikasi',
@@ -124,4 +126,31 @@ export const messages = {
   'roles.menu.yours': 'Peran Anda',
   'roles.menu.viewAs': 'Lihat sebagai',
   'roles.menu.waitForSave': 'Tunggu hingga pengeditan Anda selesai disimpan',
+  'roles.rightPanel.info':
+    'Jika dimatikan, seluruh panel disembunyikan dan halaman memakai ruangnya. Semua jalan lain ke gaya atau pengaturan juga dikunci, seperti Kode, Git, Chat AI, variabel, dan pengeditan komponen. Mematikan kedua baris berefek sama.',
+  'roles.canvas.info':
+    'Yang bisa dilakukan peran ini di halaman. Opsi ini hanya membatasi: Studio menerapkan hal yang mengubah halaman, dan Desktop menampilkannya dengan “Lihat sebagai”. Mematikan suatu perubahan pada halaman juga mengunci Kode, Git, Chat AI, dan pengeditan komponen. Jika Edit teks, Seret untuk menyusun ulang, dan Ganti gambar mati, peran hanya bisa membaca.',
+  'roles.canvas.text': 'Edit teks',
+  'roles.canvas.text.tip': 'Mengetik pada teks di halaman. Jika mati, CMS juga tidak tersedia karena entrinya berisi teks.',
+  'roles.canvas.drag': 'Seret untuk menyusun ulang',
+  'roles.canvas.drag.tip': 'Pindahkan elemen dengan menyeretnya, di halaman atau di Navigator.',
+  'roles.canvas.images': 'Ganti gambar',
+  'roles.canvas.images.tip':
+    'Klik dua kali gambar untuk mengganti gambar atau teks alternatifnya. Jika mati, Aset dan CMS juga tidak tersedia karena keduanya bisa mengubah gambar.',
+  'roles.canvas.insert': 'Sisipkan elemen baru',
+  'roles.canvas.insert.tip': 'Menambahkan elemen dan komponen baru ke halaman. Jika mati, Tambah elemen dan Komponen juga tidak tersedia.',
+  'roles.canvas.delete': 'Hapus',
+  'roles.canvas.delete.tip': 'Menghapus elemen. Potong memerlukan Hapus dan Salin.',
+  'roles.canvas.duplicate': 'Duplikat',
+  'roles.canvas.duplicate.tip': 'Membuat salinan elemen di sebelahnya.',
+  'roles.canvas.copy': 'Salin',
+  'roles.canvas.copy.tip': 'Menyalin elemen. Menyalin tidak mengubah apa pun, jadi tidak mengunci hal lain.',
+  'roles.canvas.paste': 'Tempel',
+  'roles.canvas.paste.tip': 'Menempelkan elemen yang disalin ke halaman.',
+  'roles.canvas.toolbar': 'Bilah alat kanvas',
+  'roles.canvas.toolbar.tip': 'Bilah di atas halaman: tombol breakpoint, jejak navigasi, lebar halaman, panduan kolom, dan mode interaksi.',
+  'roles.canvas.blocked.imagePanel': 'Memerlukan izin Panel gaya atau Panel pengaturan.',
+  'roles.canvas.blocked.pageEditing': 'Mati selama seret, teks, dan gambar semuanya mati.',
+  'roles.permissions.readOnly': 'Hanya baca',
+  'roles.permissions.locked': 'Terkunci selama panel kanan atau salah satu kontrol kanvas mati untuk peran ini.',
 } as const satisfies CatalogOf<MessageKey>;

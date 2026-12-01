@@ -1,7 +1,8 @@
-import { boolean, count, object, optional, record, text } from '../core/boundary';
+import { boolean, count, list, object, optional, record, text } from '../core/boundary';
 import { assert } from '../core/assert';
 import { parseReviewReceipt, type ReviewReceipt } from './publishReview';
-import type { PublishTarget } from './publishConfig';
+import { CUSTOM_DEPLOYS, type CustomDeploy, type PublishTarget } from './publishConfig';
+import { DESTINATION_LIMITS, parseDestinationId, parseDestinationLabel, type DestinationId } from './publishDestinations';
 import { parseMessageRef, type MessageRef } from '../core/i18n/messageReference';
 
 export type PublishDestinationState = 'current' | 'pending' | 'unknown' | 'unconfigured';
@@ -10,6 +11,29 @@ export interface PublishAvailability {
   readonly github: Exclude<PublishDestinationState, 'unconfigured'>;
   readonly hosting: PublishDestinationState;
   readonly githubPush?: GitHubPush;
+  readonly hostingPublishedAtMs?: number;
+  /** Each added destination's status, from its own record: publishing one never changes another's. Absent with none. */
+  readonly destinations?: readonly DestinationStatus[];
+}
+
+export interface DestinationStatus {
+  readonly id: DestinationId;
+  readonly state: Exclude<PublishDestinationState, 'unconfigured'>;
+  readonly publishedAtMs?: number;
+  readonly url?: string;
+}
+
+const DEPLOYMENT_URL_CHARS_MAX = 512;
+
+/** A link to what was published: an https address with no credentials. */
+export function parseDeploymentURL(input: unknown): string {
+  const value = text(input);
+  assert(value.length <= DEPLOYMENT_URL_CHARS_MAX, 'Deployment URL exceeds limit');
+  const url = new URL(value);
+  assert(url.protocol === 'https:', 'Deployment URL must use HTTPS');
+  assert(url.username === '', 'Deployment URL cannot contain a username');
+  assert(url.password === '', 'Deployment URL cannot contain a password');
+  return value;
 }
 
 export interface GitHubPush {
@@ -92,6 +116,8 @@ export function parsePublishAvailability(input: unknown): PublishAvailability {
     github: parseDestinationState,
     hosting: parseDestinationState,
     githubPush: optional(parseGitHubPush),
+    hostingPublishedAtMs: optional(count),
+    destinations: optional(parseDestinationStatuses),
   })(input);
   assert(value.github !== 'unconfigured', 'GitHub is always a publishing destination');
   if (value.github === 'current') {
@@ -100,6 +126,19 @@ export function parsePublishAvailability(input: unknown): PublishAvailability {
     }
   }
   return { ...value, github: value.github };
+}
+
+function parseDestinationStatuses(input: unknown): readonly DestinationStatus[] {
+  const statuses = list(parseDestinationStatus)(input);
+  assert(statuses.length <= DESTINATION_LIMITS.destinationsMax, 'Destination statuses stay bounded');
+  assert(new Set(statuses.map((status) => status.id)).size === statuses.length, 'Each destination has one status');
+  return statuses;
+}
+
+function parseDestinationStatus(input: unknown): DestinationStatus {
+  const value = object({ id: parseDestinationId, state: parseDestinationState, publishedAtMs: optional(count), url: optional(parseDeploymentURL) })(input);
+  assert(value.state !== 'unconfigured', 'A saved destination is configured');
+  return { ...value, state: value.state };
 }
 
 export function parseGitHubPush(input: unknown): GitHubPush {
@@ -131,11 +170,17 @@ export type DesktopPublishState =
       /** The translatable form of `step`; absent from older producers, which show the English `step`. */
       readonly stepRef?: MessageRef | undefined;
       readonly progress?: DesktopPublishProgress;
+      /** Absent for production. */
+      readonly destination?: PublishedDestination | undefined;
     }
   | {
       readonly kind: 'done';
       readonly github: boolean;
       readonly hosting: boolean;
+      /** Set for a custom host, so the popup says only what Stacki saw happen, never that the site is live. */
+      readonly handoff?: CustomDeploy | undefined;
+      /** Absent for production. */
+      readonly destination?: PublishedDestination | undefined;
     }
   | {
       readonly kind: 'failed';
@@ -144,7 +189,15 @@ export type DesktopPublishState =
       readonly messageRef?: MessageRef | undefined;
       readonly github: boolean;
       readonly hosting: boolean;
+      readonly handoff?: CustomDeploy | undefined;
+      readonly destination?: PublishedDestination | undefined;
     };
+
+/** The destination a publish is about, with the label it had when the publish started. */
+export interface PublishedDestination {
+  readonly id: DestinationId;
+  readonly label: string;
+}
 
 export interface DesktopPublishProgress {
   readonly completed: number;
@@ -170,19 +223,40 @@ export function parseDesktopPublishState(input: unknown): DesktopPublishState {
       return {
         kind: 'running',
         ...object({ step: text, progress: optional(parseDesktopPublishProgress) })(value),
+        ...destinationField(value['destination']),
         ...stepRefField(optionalRef(value, 'stepRef')),
       };
     case 'done':
-      return { kind: 'done', ...object({ github: boolean, hosting: boolean })(value) };
+      return {
+        kind: 'done',
+        ...object({ github: boolean, hosting: boolean })(value),
+        ...handoffField(value['handoff']),
+        ...destinationField(value['destination']),
+      };
     case 'failed':
       return {
         kind: 'failed',
         ...object({ message: text, github: boolean, hosting: boolean })(value),
+        ...handoffField(value['handoff']),
+        ...destinationField(value['destination']),
         ...messageRefField(optionalRef(value, 'messageRef')),
       };
     default:
       throw new Error('Invalid publish status.');
   }
+}
+
+function destinationField(input: unknown): { readonly destination?: PublishedDestination } {
+  return input === undefined ? {} : { destination: object({ id: parseDestinationId, label: parseDestinationLabel })(input) };
+}
+
+function handoffField(input: unknown): { readonly handoff?: CustomDeploy } {
+  if (input === undefined) {
+    return {};
+  }
+  const handoff = CUSTOM_DEPLOYS.find((entry) => entry === input);
+  assert(handoff !== undefined, 'Unknown custom deploy kind');
+  return { handoff };
 }
 
 // A reference that crossed the wire is dropped when invalid: the English text beside it is always shown instead.

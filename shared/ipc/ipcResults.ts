@@ -46,6 +46,7 @@ import type { PublishDiscovery } from '../properties/publishDiscovery';
 import type { DesktopPublishState, PublishAvailability } from '../properties/publishState';
 import type { WorkerSetupResult } from '../properties/publishWorkerSetup';
 import type { NetlifySiteResult } from '../properties/publishNetlify';
+import type { CustomPublishResult } from '../properties/publishDeployLink';
 import type { ComponentOpError } from '../properties/componentOps';
 import type { ComponentRenameSummary } from '../properties/componentRename';
 import type { PageSettingsApplied, PageSettingsSummary } from '../properties/pageSettings';
@@ -603,6 +604,7 @@ export interface IpcResults extends AiResults, AgentResults, FileExplorerResults
   readonly 'publish:account': AccountState;
   readonly 'publish:workerSetup': WorkerSetupResult;
   readonly 'publish:netlifySite': NetlifySiteResult;
+  readonly 'publish:custom': CustomPublishResult;
   readonly 'cmsConnections:list': CmsConnectionList;
   readonly 'cmsConnections:save': CmsSaveResult;
   readonly 'cmsConnections:remove': CmsConnectionList;
@@ -859,23 +861,6 @@ export interface IpcResults extends AiResults, AgentResults, FileExplorerResults
   readonly 'project:injectedRoutes': {
     readonly routes: ReadonlyArray<WireInjectedRoute>;
   };
-  readonly 'project:openDialog':
-    | {
-        readonly canceled: true;
-        readonly error?: never;
-        readonly projectPath?: never;
-      }
-    | {
-        readonly canceled: false;
-        readonly error: string;
-        readonly errorRef?: MessageRef | undefined;
-        readonly projectPath?: never;
-      }
-    | {
-        readonly canceled: false;
-        readonly projectPath: string;
-        readonly error?: never;
-      };
   readonly 'project:openSiteDialog': SiteFolderChoice;
   readonly 'project:inspectFolder': FolderOpenChoice;
   readonly 'project:takeOpenedFolders': readonly FolderOpenChoice[];

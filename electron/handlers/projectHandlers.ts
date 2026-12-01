@@ -3,7 +3,6 @@
 
 import { gitErrorDetail } from '../git/git';
 import { toRecord } from '../../shared/core/record';
-import { assert } from '../../shared/core/assert';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -12,14 +11,12 @@ import { createStarter, newSiteDirectory, runCreateCommand, startSiteHistory, ST
 import { createHeroUIStarter } from '../project/herouiStarter';
 import { createShadcnStarter, inspectShadcnPreset } from '../project/shadcnStarter';
 import { ensureToolPath, run } from '../lib/nodeTools';
-import { isAstroProject } from '../project/projectFiles';
 import { detectPackageManager, installArguments } from '../project/packageManager';
 import { packageManagerLabel, type PackageManager } from '../../shared/properties/packageManager';
 import type { IsSetupFrame, ProjectSetupAccess } from './projectSetupHandlers';
 import type { MainHost } from './mainHost';
 import { translateMain } from '../lib/mainLocale';
 import { folderOpenChoice, siteFolderChoice } from '../project/folderOpen';
-import { findWorkspaceAstroApps } from '../project/workspaceAstro';
 import { checkAstroCopyTarget, createAstroCopy } from '../project/astroCopyWrite';
 import { ASTRO_COPY_LIMITS, type AstroCopyInstall, type AstroCopyReply, type SiteFolderChoice } from '../../shared/ipc/astroCopy';
 import { err, ok } from '../../shared/core/result';
@@ -46,51 +43,9 @@ export function registerProjectHandlers(
       host.send('progress', PROGRESS_CLEARED);
     }
   };
-  registerProjectOpenDialogHandlers(host, setup, isSetupFrame);
   registerProjectCreateAstroHandlers(host, runCreation);
   registerProjectCreateStarterHandlers(host, runCreation);
   registerAstroCopyHandlers(host, setup, isSetupFrame, runCreation);
-}
-
-function registerProjectOpenDialogHandlers(
-  { ipcMain, showOpenDialog }: Pick<MainHost, 'ipcMain' | 'showOpenDialog'>,
-  setup: ProjectSetupAccess,
-  isSetupFrame: IsSetupFrame,
-): void {
-  ipcMain.handle('project:openDialog', async (event) => {
-    const selection = isSetupFrame(event) ? setup.beginPicker() : undefined;
-    const result = await showOpenDialog({
-      title: translateMain('dialog.open.project.title'),
-      properties: ['openDirectory'],
-    });
-    if (result.canceled || !result.filePaths.length) {
-      return { canceled: true as const };
-    }
-    const directory = result.filePaths[0];
-    assert(directory !== undefined, 'Accepted directory dialog must have a path');
-    let targetDirectory = directory;
-    if (!isAstroProject(directory)) {
-      const workspaceApps = findWorkspaceAstroApps(path.resolve(directory));
-      const onlyApp = workspaceApps.length === 1 ? workspaceApps[0] : undefined;
-      if (onlyApp !== undefined) {
-        targetDirectory = onlyApp.projectPath;
-      } else if (workspaceApps.length > 1) {
-        return {
-          canceled: false as const,
-          error: `This workspace has multiple Astro apps (${workspaceApps.map((app) => app.relativePath).join(', ')}). Open the specific app folder or use Open from folder on the welcome screen.`,
-        };
-      } else {
-        return {
-          canceled: false as const,
-          error: 'That folder does not look like an Astro project ' + '(no astro dependency or astro.config found).',
-        };
-      }
-    }
-    if (selection !== undefined && isSetupFrame(event)) {
-      setup.acceptPicker(selection, targetDirectory);
-    }
-    return { canceled: false as const, projectPath: targetDirectory };
-  });
 }
 
 function registerProjectCreateAstroHandlers(
@@ -198,8 +153,9 @@ function registerAstroCopyHandlers(
   isSetupFrame: IsSetupFrame,
   runCreation: RunCreation,
 ): void {
-  // The Welcome screen's "Open from folder": an Astro project opens, a plain website is offered an
-  // Astro copy (shared/ipc/astroCopy.ts), and anything else is said to be neither.
+  // "Open from folder", File > Open Project and the recovery screen: an Astro project opens, sites inside the
+  // folder are offered, a plain website is offered an Astro copy (shared/ipc/astroCopy.ts), and anything else
+  // is said to be none of these.
   ipcMain.handle('project:openSiteDialog', async (event): Promise<SiteFolderChoice> => {
     const selection = isSetupFrame(event) ? setup.beginPicker() : undefined;
     const result = await showOpenDialog({
@@ -210,7 +166,7 @@ function registerAstroCopyHandlers(
     if (result.canceled || directory === undefined) {
       return { kind: 'canceled' };
     }
-    const choice = siteFolderChoice(path.resolve(directory));
+    const choice = await siteFolderChoice(path.resolve(directory));
     if (selection !== undefined && isSetupFrame(event)) {
       if (choice.kind === 'astro') {
         setup.acceptPicker(selection, choice.projectPath);
@@ -219,6 +175,9 @@ function registerAstroCopyHandlers(
           selection,
           choice.apps.map((app) => app.projectPath),
         );
+      } else if (choice.kind === 'nestedSites') {
+        const paths = choice.sites.map((site) => site.projectPath);
+        setup.acceptPickerPaths(selection, choice.instead.kind === 'openFolder' ? [...paths, choice.folderPath] : paths);
       }
     }
     return choice;
