@@ -9,6 +9,7 @@ import type { InsertableComponent } from '../../features/palette/componentVisibi
 import { assert } from '../../../shared/core/assert';
 import { LIMITS } from '../../../shared/core/limits';
 import type { ImportDecl, PageModel, PageNode } from '../../../shared/page/pageNode';
+import { identifierMention } from '../../../shared/page/identifierMention';
 import { ASTRO_ASSETS, ASTRO_ASSETS_MODULE } from '../../features/palette/astroAssets';
 import type { Rename, TagOption } from '../../features/props/propNodeEditors';
 import { frontmatterGesture, propsGesture, sequence, tagRenameGesture, wrapGesture } from '../../editor/editGestures';
@@ -202,7 +203,10 @@ export function codeText(model: PageModel): string {
         parts.push(node.value || '');
       }
       if (node.kind === 'map') {
-        parts.push(node.head || '');
+        parts.push(node.head || '', ...(node.body ?? []), ...(node.bodyParts ?? []));
+      }
+      if (node.kind === 'function') {
+        parts.push(...node.parts); // Its code, around the markup it returns.
       }
       if (node.kind === 'cond') {
         parts.push(node.test || '');
@@ -294,6 +298,7 @@ export function restatedText(node: EditorNode, value: string, renames: readonly 
       return { ...node, value };
     case 'element':
     case 'component':
+    case 'function':
     case 'branch':
     case 'raw-line':
     case 'chunk-group':
@@ -321,6 +326,7 @@ export function statedText(node: EditorNode): string | undefined {
       return node.value;
     case 'element':
     case 'component':
+    case 'function':
     case 'branch':
     case 'raw-line':
     case 'chunk-group':
@@ -359,7 +365,7 @@ export function withPrunedImports(model: EditorModel): EditorModel {
   // because the cost of a false positive is a stray import and the cost of a
   // false negative is deleting something the page still needs.
   const code = codeText(model);
-  const mentioned = (name: string): boolean => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(code);
+  const mentioned = (name: string): boolean => identifierMention(name).test(code);
   const imports = model.imports.filter((i) => !prunableImport(i) || used.has(i.name) || mentioned(i.name));
   return imports.length === model.imports.length ? model : { ...model, imports };
 }

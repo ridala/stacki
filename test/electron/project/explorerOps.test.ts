@@ -2,7 +2,8 @@
 // lead out, `.git` and `.stacki/io` are refused for writes; listings show every dotfile and dot-folder, `.git`
 // included; taken names are never overwritten without an answer; a case-only rename works on any disk; a save keeps the
 // byte-order mark and the line breaks of lines it did not touch and is refused when the file changed since it was read;
-// deleting goes to a Trash (here a folder of the test's own) and never follows a link.
+// deleting goes to a Trash (here a folder of the test's own) and never follows a link. A folder of any size is listed
+// whole.
 // Method: a fresh temporary project per case, the real operations from dist/electron/project/explorerOps.js, and the
 // disk read back after each one. Links are made only where the platform allows it (Windows needs a privilege).
 import assert from 'node:assert/strict';
@@ -24,7 +25,8 @@ import {
   trashEntries,
   writeExplorerFile,
 } from '#dist/electron/project/explorerOps.js';
-import { toExplorerPath } from '#dist/shared/ipc/fileExplorer.js';
+import { parseExplorerListing, toExplorerPath } from '#dist/shared/ipc/fileExplorer.js';
+import { measureSpeedFactor } from '../../helpers/scaleFixtures.ts';
 
 const at = toExplorerPath;
 
@@ -101,18 +103,32 @@ test('listings hold every dotfile and dot-folder, .git included, folders first',
   }
 });
 
-test('a folder past the listing bound reports its total', () => {
+test('a folder of 25,000 entries is listed whole, crosses the boundary whole, and quickly', () => {
+  // The listing was once cut at 5,000 entries with a "more items not shown" row; a user's folder may hold any number
+  // (AGENTS.md rule 11), so every entry is returned. The timing bound is generous: it catches a quadratic step, not a
+  // slow machine.
   const site = project();
   try {
+    const count = 25_000;
     fs.mkdirSync(path.join(site.root, 'many'));
-    for (let index = 0; index < 5_010; index += 1) {
+    fs.mkdirSync(path.join(site.root, 'many', 'z-folder'));
+    for (let index = 0; index < count; index += 1) {
       fs.writeFileSync(path.join(site.root, 'many', `f${index}`), '');
     }
+    const startedMs = performance.now();
     const listed = listFolder(opened(site.root), at('many'));
     assert.ok(listed.ok);
-    assert.equal(listed.value.entries.length, 5_000);
-    assert.equal(listed.value.totalCount, 5_010);
-    assert.equal(listed.value.entries[2]?.name, 'f2', 'natural order: f2 before f10');
+    const wire: unknown = JSON.parse(JSON.stringify(listed.value));
+    const parsed = parseExplorerListing(wire);
+    const elapsedMs = performance.now() - startedMs;
+    assert.equal(parsed.entries.length, count + 1, 'every entry, none held back');
+    assert.equal(new Set(parsed.entries.map((entry) => entry.name)).size, count + 1, 'no entry twice');
+    assert.deepEqual(parsed.entries[0], { name: 'z-folder', kind: 'directory' }, 'folders first');
+    assert.equal(parsed.entries[3]?.name, 'f2', 'natural order: f2 before f10');
+    assert.equal(parsed.entries.at(-1)?.name, `f${count - 1}`, 'the last file is listed');
+    // The bound on the reference machine, scaled by how much slower this one runs a fixed workload (scaleFixtures.ts).
+    const listMsBound = Math.round(10_000 * measureSpeedFactor());
+    assert.ok(elapsedMs < listMsBound, `listing and parsing ${count} entries took ${Math.round(elapsedMs)} ms`);
   } finally {
     site.cleanup();
   }
@@ -163,6 +179,24 @@ test('a save keeps the byte-order mark and untouched CRLF lines, and refuses a s
     const stale = writeExplorerFile(root, { file: at('notes.txt'), text: 'lost', byteOrderMark: true, base: read.value.checksum });
     assert.ok(!stale.ok && stale.error.code === 'conflict');
     assert.equal(fs.readFileSync(file).subarray(3).toString('utf8'), 'a\r\nB\r\n', 'a stale save writes nothing');
+  } finally {
+    site.cleanup();
+  }
+});
+
+test('issue #127: a text file past the old 8 MiB bound opens as text and saves back', () => {
+  // A user's file may be any size; only the platform's own string ceiling stops a file opening as text.
+  const site = project();
+  try {
+    const line = 'const value = "a large generated file";\n';
+    const text = line.repeat(Math.ceil((12 * 1024 * 1024) / line.length));
+    fs.writeFileSync(path.join(site.root, 'large.js'), text);
+    const root = opened(site.root);
+    const read = readExplorerFile(root, at('large.js'));
+    assert.ok(read.ok && read.value.kind === 'text', 'a 12 MiB file opens as text');
+    assert.equal(read.value.text.length, text.length);
+    const written = writeExplorerFile(root, { file: at('large.js'), text: text + line, byteOrderMark: false, base: read.value.checksum });
+    assert.ok(written.ok, 'and saves back');
   } finally {
     site.cleanup();
   }

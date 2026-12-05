@@ -2,13 +2,12 @@
 // layout of what is selected on the canvas or in the Navigator. One "Apply to" at the top says which frames an edit
 // reaches (CanvasScopeControl.tsx), and every one of them then shows it; it starts at this frame. Where the frames in
 // scope differ, the field says so, its label is the Style panel's orange, and Reset gives them all one value. Layout
-// arranges the groups the scope holds, or on the canvas root the page itself. Which props get their own frames and the
+// arranges the groups the scope holds, or on the canvas root the whole canvas. Which props get their own frames and the
 // frames' preview values are the Settings panel's (src/app/shell/canvasFrameSettings.tsx).
 import { useEffect, useState, type ReactNode, type KeyboardEvent } from 'react';
 import { assert } from '../../../../shared/core/assert';
 import {
   levelArrangement,
-  CANVAS_LEVEL,
   CANVAS_LIMITS,
   canvasRoot,
   type CanvasArrangement,
@@ -30,7 +29,7 @@ import type { Translator } from '../../../lib/i18n/localeContext';
 import ColorSwatch from '../../style/components/ColorSwatch';
 import VariableConnect from '../../style/VariableConnect';
 import { prettyComponentName } from './frameLabel';
-import { canvasLevels, groupFrames, layoutTargets } from './canvasGroups';
+import { canvasLevels, groupFrames, layoutTargets, rootLayoutTargets } from './canvasGroups';
 import { CanvasSectionHeading } from './CanvasScopeControl';
 import { COMPONENT_SCOPE, PROJECT_SCOPE, type CanvasOpen, type ComponentCanvasControl } from './componentCanvasSession';
 import './componentCanvas.css';
@@ -60,7 +59,7 @@ export function ComponentCanvasPanel({ canvas, state }: { readonly canvas: Compo
         <span className="badge">{translate('componentCanvas.panel.frames', { count: state.layout.frames.length })}</span>
       </div>
       <section className="component-canvas-section component-canvas-scope-row">
-        <CanvasSectionHeading canvas={canvas} state={state} section="frame" title={translate('componentCanvas.panel.scope.label')} />
+        <CanvasSectionHeading canvas={canvas} state={state} section="frame" look="field" title={translate('componentCanvas.panel.scope.label')} />
       </section>
       {state.subject === 'root' ? <RootSection canvas={canvas} state={state} /> : <FrameSection canvas={canvas} state={state} />}
     </div>
@@ -73,12 +72,11 @@ function FrameSection({ canvas, state }: { readonly canvas: ComponentCanvasContr
   const targets = layoutTargets(groupFrames(state.layout.frames), reached);
   return (
     <>
-      <section className="component-canvas-section" aria-label={translate('componentCanvas.panel.size')}>
-        <SectionTitle title={translate('componentCanvas.panel.size')} />
+      {/* One section per subject, as the canvas root's is: a heading, then its fields. */}
+      <section className="component-canvas-section" aria-label={translate('componentCanvas.panel.frame')}>
+        <SectionTitle title={translate('componentCanvas.panel.frame')} />
         <LengthField side="width" canvas={canvas} state={state} />
         <LengthField side="height" canvas={canvas} state={state} />
-      </section>
-      <section className="component-canvas-section" aria-label={translate('componentCanvas.panel.background')}>
         <BackgroundField canvas={canvas} state={state} />
       </section>
       {/* Only a group of several has children to lay out: where the scope holds none, there is no Layout. */}
@@ -104,8 +102,8 @@ function framesInScope(state: CanvasOpen): readonly string[] {
   return state.layout.frames.map((candidate) => candidate.key).filter((key) => scopeHolds(scope, key));
 }
 
-// How the direct children of each level the control arranges are laid out: the canvas's own (while <html> is
-// selected), or every group the scope holds. A level somebody chose is a set value (blue, with Reset back to the
+// How the direct children of each level the control arranges are laid out: the canvas's own and every group's (while
+// <html> is selected), or every group the scope holds. A level somebody chose is a set value (blue, with Reset back to the
 // defaults); one nobody chose is plain; levels arranged differently show no choice, in orange, until one is made.
 function LayoutSection({
   canvas,
@@ -125,7 +123,7 @@ function LayoutSection({
   assert(first !== undefined, 'A Layout control arranges a level');
   const value: CanvasArrangement | 'mixed' = shown.size === 1 ? first.value : 'mixed';
   const chosen = found.some((level) => level.chosen);
-  // Drawn with the Style panel's direction icons; each choice's words are its tooltip and accessible name.
+  // Drawn with the Style panel's direction icons; each choice's words (Row, Column, Wrap) are its tooltip and name.
   const option = (arrangement: CanvasArrangement, icon: ReactNode, name: string) => ({
     value: arrangement,
     label: icon,
@@ -141,13 +139,14 @@ function LayoutSection({
     <section className="component-canvas-section" aria-label={title}>
       <div className="component-canvas-heading-row">
         <span className="component-canvas-heading-title">
-          <ResetLabel
-            label={title}
-            active={chosen}
-            tone={value === 'mixed' ? 'overridden' : undefined}
-            tip={value === 'mixed' ? translate('componentCanvas.level.mixedLayout') : undefined}
-            onReset={() => canvas.setArrangement(targets, undefined)}
-          />
+          {title}
+          {(chosen || value === 'mixed') && (
+            <ChangedMark
+              tone={value === 'mixed' ? 'mixed' : 'set'}
+              tip={value === 'mixed' ? translate('componentCanvas.level.mixedLayout') : translate('componentCanvas.panel.layout.reset')}
+              onReset={() => canvas.setArrangement(targets, undefined)}
+            />
+          )}
         </span>
         {/* The layout is never shared: at All components it says whose it is. */}
         {state.scopes.frame === PROJECT_SCOPE && <span className="component-canvas-own">{translate('componentCanvas.panel.scope.component')}</span>}
@@ -171,9 +170,22 @@ function LayoutSection({
   );
 }
 
+// A section heading's changed mark: the plain heading keeps its look, and a dot after it says a value is chosen here
+// (the accent, as a set field label is blue) or that the levels it covers differ (the Style panel's orange). The dot is
+// the reset: pressing it puts the section back to its defaults; its tip says so, or why the levels differ.
+function ChangedMark({ tone, tip, onReset }: { readonly tone: 'set' | 'mixed'; readonly tip: string; readonly onReset: () => void }) {
+  assert(tip.length > 0, 'A changed mark says what it means');
+  return (
+    <button type="button" className={`component-canvas-changed is-${tone}`} aria-label={tip} data-tooltip={tip} onClick={onReset}>
+      <span className="component-canvas-changed-dot" />
+    </button>
+  );
+}
+
 // The canvas itself, while its root (the page's <html>) is selected: its background, the surface every frame sits on,
-// for this component's canvas or every component's, and how its top-level groups are laid out. Its classes are the
-// Settings panel's class field (canvasFrameSettings.tsx), at the same choice.
+// for this component's canvas or every component's, and how the whole canvas is laid out: its top level and every group
+// in it (rootLayoutTargets). Its classes are the Settings panel's class field (canvasFrameSettings.tsx), at the same
+// choice.
 function RootSection({ canvas, state }: { readonly canvas: ComponentCanvasControl; readonly state: CanvasOpen }) {
   const translate = useTranslate();
   const title = translate('componentCanvas.panel.root.title');
@@ -183,7 +195,7 @@ function RootSection({ canvas, state }: { readonly canvas: ComponentCanvasContro
         <SectionTitle title={title} extra={<InfoHint text={translate('componentCanvas.panel.root.about')} />} />
         <BackgroundField canvas={canvas} state={state} />
       </section>
-      <LayoutSection canvas={canvas} state={state} targets={[CANVAS_LEVEL]} />
+      <LayoutSection canvas={canvas} state={state} targets={rootLayoutTargets(groupFrames(state.layout.frames))} />
     </>
   );
 }
@@ -326,7 +338,7 @@ function BackgroundField({ canvas, state }: { readonly canvas: ComponentCanvasCo
           <span
             className="prop-label embed-editor_prop-orange component-canvas-inherited"
             // The canvas root borrows only from every component's canvas, and says so.
-            title={rootScope ? translate('componentCanvas.panel.scope.project') : undefined}
+            data-tooltip={rootScope ? translate('componentCanvas.panel.scope.project') : undefined}
           >
             {label}
           </span>

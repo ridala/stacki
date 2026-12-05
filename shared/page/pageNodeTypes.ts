@@ -78,6 +78,25 @@ export interface MapNode {
    * children are what the Navigator shows, and written back on saving.
    */
   readonly fragment?: LoopFragment;
+  /**
+   * What follows the loop call, as written: array steps that leave each rendered item as it is, such as
+   * `.flatMap((node) => [node, " "])` (a space after each) or `.filter(Boolean)`. Kept byte for byte on every
+   * write and shown as a note in the loop's settings; shared/page/loopTail.ts reads it.
+   */
+  readonly tail?: string;
+}
+
+/**
+ * Markup a function draws where the template calls it: `{(() => { const x = …; return <p>{x}</p>; })()}`, a
+ * `.then` callback, the same after `cond &&`. `parts` is the person's code around each markup root, from the
+ * opening brace to the closing one, kept verbatim; `children` are the roots, one between each two parts.
+ */
+export interface FunctionNode {
+  readonly kind: 'function';
+  readonly id: NodeId;
+  readonly parts: readonly string[];
+  readonly children: readonly PageNode[];
+  readonly source?: string;
 }
 
 /** The two spellings of a loop body's wrapper (see MapNode.fragment; LOOP_FRAGMENTS in pageNode.ts). */
@@ -173,7 +192,7 @@ export interface SourceNodeMetadata {
   readonly attrSpans?: readonly AttrSpan[];
 }
 
-export type PageNode = (PairedNode | RawNode | ValueNode | CommentNode | MapNode | CondNode | BranchNode | ChunkGroupNode) &
+export type PageNode = (PairedNode | RawNode | ValueNode | CommentNode | MapNode | FunctionNode | CondNode | BranchNode | ChunkGroupNode) &
   MarkdownNodeMetadata &
   SourceNodeMetadata;
 

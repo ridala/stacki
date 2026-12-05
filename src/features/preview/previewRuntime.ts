@@ -14,7 +14,7 @@ import { parsePreviewMessage } from './previewMessages';
 import { loopChildPaths, outlineBoxPath, sameCopy, type Box } from './outlineBoxes';
 import { assert } from '../../../shared/core/assert';
 import { setModifiers } from '../../editor/heldModifiers';
-import { noteCanvasReady, noteCanvasRendered, receiveCanvasReply, setCanvasFrame } from '../../editor/canvasQuery';
+import { noteCanvasReady, noteCanvasRendered, openCanvasChannel, receiveCanvasReply, setCanvasFrame } from '../../editor/canvasQuery';
 import type { Digest } from '../../../shared/core/brand';
 import type { PreviewIteration } from '../../../shared/page/previewIteration';
 import { judgeEventToken, type PreviewRender, type PreviewVerdict } from '../../../shared/page/previewToken';
@@ -89,6 +89,11 @@ export interface PreviewRuntimeProps {
   readonly extraTrackPaths?: readonly string[] | undefined;
   /** A drag on the canvas, or one crossing into it; `reply` posts the editor's answer back to the frame. */
   readonly onCanvasDrag?: ((drag: CanvasDragMessage, reply: (message: unknown) => void) => void) | undefined;
+  /**
+   * Words printed from a prop were picked on the canvas: the app shows that prop's field (instance `scope`, prop `prop`).
+   * Undefined when a pick of a prop's words was dropped (a click elsewhere on the canvas).
+   */
+  readonly onPickProp?: ((pick: { readonly scope: string; readonly prop: string } | undefined) => void) | undefined;
 }
 
 /** What a canvas click said besides its path: whether it landed outside the
@@ -190,6 +195,8 @@ export function usePreviewRuntime(props: PreviewRuntimeProps, url: string | unde
   const registerFrame = useCallback((): void => {
     const frame = iframeRef.current?.contentWindow;
     setCanvasFrame(frame ?? undefined);
+    // Each load is a new document, which needs a port of its own (canvasQuery.ts).
+    openCanvasChannel();
     // The frame may have announced its rendering before this listener mounted.
     // The load handler repeats this handshake after the preload is ready.
     frame?.postMessage({ type: 'avb:request-render' }, '*');
@@ -241,6 +248,8 @@ interface RuntimeRefs {
   readonly render: React.MutableRefObject<PreviewRender | undefined>;
   /** The click ladder: retries, heals and, last, a notice (canvasClickRetry.ts). */
   readonly clicks: React.MutableRefObject<CanvasClickRetry | undefined>;
+  /** The prop the picked words print (`scope` and name), so a pick is announced once, not on every redraw that repeats it. */
+  readonly pickedProp: React.MutableRefObject<string | undefined>;
 }
 
 function useRuntimeRefs(props: PreviewRuntimeProps, selectedOccurrence: number | undefined): RuntimeRefs {
@@ -254,6 +263,7 @@ function useRuntimeRefs(props: PreviewRuntimeProps, selectedOccurrence: number |
   const cameFrom = useRef<string | undefined>(undefined);
   const render = useRef<PreviewRender | undefined>(undefined);
   const clicks = useRef<CanvasClickRetry | undefined>(undefined);
+  const pickedProp = useRef<string | undefined>(undefined);
   useEffect(() => {
     selectedClasses.current = undefined;
   }, [props.selPath, selectedOccurrence]);
@@ -267,6 +277,7 @@ function useRuntimeRefs(props: PreviewRuntimeProps, selectedOccurrence: number |
       cameFrom,
       render,
       clicks,
+      pickedProp,
     }),
     [],
   );
@@ -522,6 +533,7 @@ function applyMessage(message: PreviewMessage, refs: RuntimeRefs, setters: Runti
       break;
     case 'text-marks':
       setters.setTextMarks({ hover: message.hover, picked: message.picked });
+      announcePickedProp(refs.pickedProp, refs.props.current, message.picked);
       break;
     case 'canvas-drag':
       refs.props.current.onCanvasDrag?.(message.drag, (reply) => frame.contentWindow?.postMessage(reply, '*'));
@@ -913,4 +925,25 @@ function useResetOnReload(props: PreviewRuntimeProps, url: string | undefined, r
 
 function trackedPaths(...paths: readonly (string | undefined)[]): readonly string[] {
   return [...new Set(paths.filter((path): path is string => Boolean(path)))];
+}
+
+// A click that picks words printed from a prop shows that prop's field: told once per pick, since every redraw repeats the
+// picked words. Dropping the pick (a click elsewhere) forgets it, so picking the same words again tells again.
+function announcePickedProp(pickedPropRef: React.MutableRefObject<string | undefined>, props: PreviewRuntimeProps, picked: TextMarks['picked']): void {
+  const scope = picked?.scope;
+  const prop = picked?.prop;
+  if (scope === undefined || prop === undefined) {
+    if (pickedPropRef.current !== undefined) {
+      pickedPropRef.current = undefined;
+      props.onPickProp?.(undefined);
+    }
+    return;
+  }
+  const identity = `${scope}\n${prop}`;
+  if (pickedPropRef.current === identity) {
+    return;
+  }
+  pickedPropRef.current = identity;
+  assert(prop.length > 0, 'announcePickedProp: a picked prop has a name');
+  props.onPickProp?.({ scope, prop });
 }

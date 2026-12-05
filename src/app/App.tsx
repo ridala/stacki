@@ -3,6 +3,7 @@ import { useComponentEditing, type ComponentEditingLookup } from './state/useCom
 import { useCallback, useMemo } from 'react';
 import Settings from './settings/LazySettings';
 import { useProjectRoles } from './roles/useProjectRoles';
+import { DependencyInstallHost } from '../features/dependencies/DependencyInstallHost';
 import { type ProjectIdentity } from './appTypes';
 import { useAppScope } from './state/appComposers';
 import { lazy, Suspense, useState } from 'react';
@@ -13,6 +14,8 @@ import { WelcomeView } from './shell/WelcomeView';
 import PanelBoundary from '../ui/PanelBoundary';
 import { componentRuleFile } from '../../shared/properties/componentAccess';
 import type { ScanComponent } from '../../shared/properties/projectScan';
+import type { DataHomeHost } from '../features/props/dataHome/dataHomeHost';
+import { CodeFormatProject } from '../ui/codeFormat/projectFormatting';
 
 // The project window (the editor shell and everything only it needs) loads behind the start screen
 // (lazyShell.ts). A window that opens a project awaits it before its first render (src/main.tsx), so the first
@@ -59,7 +62,8 @@ export default function App() {
     setSelectedId: defaultsSelection(scope, defaultsCanvas),
   };
   return (
-    <>
+    // Every code editor formats for the open project (docs/formatting.md).
+    <CodeFormatProject.Provider value={app.project?.path}>
       <PanelBoundary name="Stacki" resetKey={app.project?.path}>
         <AppContent app={app} />
       </PanelBoundary>
@@ -72,7 +76,9 @@ export default function App() {
         componentFiles={componentFiles}
         showToast={app.showToast}
       />
-    </>
+      {/* Installs the project's packages when it opens without them (shared/ipc/dependencyInstall.ts). */}
+      <DependencyInstallHost projectPath={app.project?.path} />
+    </CodeFormatProject.Provider>
   );
 }
 
@@ -113,6 +119,8 @@ export type ShellView = AppView &
   CanvasRoute & {
     readonly bindContext: BindContext;
     readonly project: ProjectIdentity;
+    /** Where a bound value is kept and how to open it there (desktopDataHomes.ts); undefined with no file open. */
+    readonly dataHomes: DataHomeHost | undefined;
   };
 
 // A void callback over an async action, for props typed to return nothing: the child

@@ -181,6 +181,7 @@ const HOST =
 
 const PROBE = (directory) => `
 const { app, BrowserWindow } = require('electron');
+const { capturePageRetrying } = require(${JSON.stringify(repoPath('test/helpers/capturePage.js'))});
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -197,7 +198,9 @@ app.whenReady().then(async () => {
     response.end(fs.readFileSync(file));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const win = new BrowserWindow({ show: false, width: 1000, height: ${HEIGHT_PX}, useContentSize: true, webPreferences: { contextIsolation: false, backgroundThrottling: false } });
+  // Offscreen: a window that is only hidden gets about one frame a second under Linux's Xvfb, which stretched this probe
+  // to over a minute on CI (test/renderer/lib/probeWindowsOffscreen.test.js has the timings).
+  const win = new BrowserWindow({ show: false, width: 1000, height: ${HEIGHT_PX}, useContentSize: true, webPreferences: { contextIsolation: false, backgroundThrottling: false, offscreen: true } });
   const output = { cases: [], error: undefined, console: [] };
   win.webContents.on('console-message', (event) => { if (output.console.length < 12) { output.console.push(String(event.message ?? '').slice(0, 300)); } });
   try {
@@ -207,7 +210,7 @@ app.whenReady().then(async () => {
         win.setContentSize(width, ${HEIGHT_PX});
         const ready = await win.webContents.executeJavaScript('window.steps.open(' + JSON.stringify(state) + ', ' + width + ')');
         const measured = await win.webContents.executeJavaScript('window.steps.measure(${EDGE_TOLERANCE_PX}, ${ONE_LINE_PX})');
-        const image = await win.webContents.capturePage({ x: 0, y: 0, width, height: ${HEIGHT_PX} });
+        const image = await capturePageRetrying(win.webContents, { x: 0, y: 0, width, height: ${HEIGHT_PX} });
         fs.writeFileSync(path.join(DIRECTORY, 'dictation-' + state + '-' + width + '.png'), image.toPNG());
         output.cases.push({ state, width, ready, measured });
       }

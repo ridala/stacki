@@ -39,6 +39,34 @@ export { centralIcon } from './src/ui/central/CentralIcon'`,
     ['arrowRotateCounterClockwise', 'arrow-rotate-counter-clockwise'],
     ['pieChartOne', 'pie-chart-1'],
     ['homeRoundDoor', 'homeRoundDoor'],
+    ['shieldSearch', 'shield-search'],
+    ['flowDiagram', 'flow-diagram'],
+    ['mathScientific', 'math-scientific'],
+    // Frontmatter (JavaScript) variables, apart from CSS variables (VariablesSection.tsx, DataPicker.tsx).
+    ['mathNotes', 'mathNotes'],
+    // The display value icons of the code editor's chips and the panel's display menu (keywordIcons.tsx).
+    ['columnsThreeWide', 'columnsThreeWide'],
+    ['gridBox', 'gridBox'],
+    ['kanbanView', 'kanbanView'],
+    ['spacer', 'spacer'],
+    // The object-fit and overflow: auto icons of the same table.
+    ['arrowsShow', 'arrowsShow'],
+    ['downsize', 'downsize'],
+    ['minimize', 'minimize'],
+    ['mouseScrollDown', 'mouseScrollDown'],
+    // The Frontmatter manager rows' always-visible menu (ManagedRow.tsx).
+    ['moreVertical', 'moreVertical'],
+    ['squarePlaceholder', 'squarePlaceholder'],
+    ['brackets1', 'brackets-1'],
+    ['openQuote2', 'open-quote-2'],
+    // The Style panel's overflow: scroll segment (SizeSection.tsx).
+    ['arrowExpandVertical', 'arrowExpandVertical'],
+    ['liveFull', 'live-full'],
+    // Config's Hosting section icon (src/features/configOptions/configIcons.ts).
+    ['cloud', 'cloud'],
+    // The robots.txt editor's AI training and AI search groups (CrawlerAccess.tsx).
+    ['brain', 'brain'],
+    ['searchIntelligence', 'searchIntelligence'],
   ];
   for (const [exportName, name] of registered) {
     const icon = geometry[exportName];

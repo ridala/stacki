@@ -5,6 +5,7 @@
 // The buttons sit together at the end: the filter, the "⋯" menu, then "+". The window's own controls (expand to
 // fill the editor, pop out) are rows in that menu, on the list as in an open chat. In the split layout the list is
 // always beside the chat, so there is no way back to show and the filter moves into the list's own search row.
+import { BillingChip } from '../BillingChip';
 import { useEffect, useState } from 'react';
 import type { ChatSummary } from '../../../../shared/properties/ai/chatModel';
 import type { Translator } from '../../../lib/i18n/localeContext';
@@ -14,7 +15,6 @@ import {
   ChevronLeftIcon,
   CollapseVerticalIcon,
   ExpandVerticalIcon,
-  LayoutIcon,
   MaximizeIcon,
   MinimizeIcon,
   MoreIcon,
@@ -61,6 +61,7 @@ export function ChatHeader({ chat, layout = 'stacked', expansion, windowToggle }
   // One button per registered mode (comment pins, and any other) sits before "+", on the list as in a chat.
   const trailing = (
     <>
+      <BillingChip />
       <ModeButtons />
       <TipButton label={translate('ai.sessions.newChat')} onClick={() => void newChat(preferredAgent())}>
         <PlusIcon size={14} />
@@ -122,7 +123,7 @@ function panelWindowEntries(expansion: PanelExpansion | undefined, windowToggle:
       kind: 'item',
       id: 'expand-panel',
       label: translate(expansion.expanded ? 'ai.panel.collapse' : 'ai.panel.expand'),
-      icon: <LayoutIcon size={14} />,
+      icon: expansion.expanded ? <MinimizeIcon size={14} /> : <MaximizeIcon size={14} />,
       onSelect: expansion.onToggle,
     });
   }
@@ -169,7 +170,7 @@ function OpenChatTitle({ chat, windowEntries }: { readonly chat: ChatSummary; re
   }
   return (
     <>
-      <h2 title={translate('ai.sessions.renameHint', { title: chat.title })} onDoubleClick={() => setRenaming(true)}>
+      <h2 data-tooltip={translate('ai.sessions.renameHint', { title: chat.title })} onDoubleClick={() => setRenaming(true)}>
         {chat.title}
       </h2>
       <TipButton buttonRef={trigger.ref} label={translate('ai.sessions.chatActions')} menu={{ open: trigger.open }} onClick={trigger.toggle}>

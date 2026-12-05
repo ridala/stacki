@@ -27,11 +27,14 @@ import { useCurrentRole } from '../../lib/useCurrentRole';
 import { CodeBlock } from '../../ui/CodeBlock';
 import { ErrorToast } from '../../ui/ErrorToast';
 import TipAnchor from '../../ui/TipAnchor';
-import { BracesIcon, PlusIcon } from '../../ui/Icons';
+import { PlusIcon } from '../../ui/Icons';
 import { SkeletonRows } from '../../ui/Skeleton';
 import type { ShellView } from '../App';
 import { importedComponent } from '../model/componentReference';
 import { settingsHandlers, settingsValues } from './AppPanes';
+import { offerRedirect, redirectFor } from './redirectOffer';
+import { useDesktopRenderingHost } from './pageRenderingDesktop';
+import { CodeBraceButton } from '../../ui/CodeBraceButton';
 
 /** Preserve the existing Layout props order for projects without explicit SEO mappings. */
 const SEO_PROPS = ['title', 'description', 'image', 'ogImage', 'canonical', 'noindex', 'keywords'] as const;
@@ -50,7 +53,8 @@ export function DesktopPageSettings({ app, page, close }: { readonly app: ShellV
     // Only when the dialog opens for a page: navigating away inside the dialog is not asked for.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per page the dialog opens for; a later navigation is the person's own
   }, [page.path]);
-  const host = useDesktopHost(app, page);
+  const host = useDesktopHost(app, page, { redirects: can(role, 'panel:siteSettings') });
+  const rendering = useDesktopRenderingHost(app, page);
   const layout = app.layoutNode;
   const loaded = open && app.pageState !== undefined;
   const owner =
@@ -70,7 +74,6 @@ export function DesktopPageSettings({ app, page, close }: { readonly app: ShellV
           app.showToast(translate('error.componentRemoval.changedSince', { file: page.name }), 'error');
         }
       : undefined;
-
   return (
     <PageSettingsDialog
       page={page}
@@ -87,12 +90,14 @@ export function DesktopPageSettings({ app, page, close }: { readonly app: ShellV
       }
       layoutProps={<LayoutProps app={app} page={page} close={close} hiddenFields={new Set(fields.map((field) => field.name))} />}
       template={page.name.includes('[') ? <TemplateSettings app={app} page={page} projectPath={projectPath} /> : undefined}
+      rendering={rendering}
       close={close}
     />
   );
 }
 
-function useDesktopHost(app: ShellView, page: ScanPage): PageSettingsHost {
+function useDesktopHost(app: ShellView, page: ScanPage, offers: { readonly redirects: boolean }): PageSettingsHost {
+  const { redirects } = offers;
   const translate = useTranslate();
   const projectPath = app.project.path;
   return useMemo(
@@ -108,6 +113,11 @@ function useDesktopHost(app: ShellView, page: ScanPage): PageSettingsHost {
         const name = pageDisplayLabel(page, translate);
         await afterStep(app, request, applied.value, 'forward');
         app.showToast(doneText(request, applied.value, name, translate), 'success');
+        // A page that moved or went away may still be linked from elsewhere: offer a redirect, never insist.
+        const redirect = redirects ? redirectFor(request, applied.value) : undefined;
+        if (redirect !== undefined) {
+          offerRedirect(redirect, translate, () => app.setLeftTab('projectSettings'));
+        }
         let token = applied.value.undo;
         app.pushCommand({
           labelRef: undoLabel(request, name),
@@ -132,7 +142,7 @@ function useDesktopHost(app: ShellView, page: ScanPage): PageSettingsHost {
         return ok(undefined);
       },
     }),
-    [app, page, projectPath, translate],
+    [app, page, projectPath, redirects, translate],
   );
 }
 
@@ -389,16 +399,12 @@ function ContentTemplateForm(props: {
       {showCode && <CodeBlock className="page-settings-template-code" text={reading.code} language="typescript" />}
       <ErrorToast message={problem} />
       <div className="page-settings-row">
-        <button
-          type="button"
-          className={`page-template-code-toggle ${showCode ? 'is-on' : ''}`}
-          title={translate('pages.settings.template.showCode')}
-          aria-label={translate('pages.settings.template.showCode')}
-          aria-pressed={showCode}
+        <CodeBraceButton
+          className="page-template-code-toggle"
+          label={translate('pages.settings.template.showCode')}
+          pressed={showCode}
           onClick={() => setShowCode((shown) => !shown)}
-        >
-          <BracesIcon size={13} />
-        </button>
+        />
         {isNew ? <TipAnchor text={translate('pages.settings.template.newCollection')}>{applyButton}</TipAnchor> : applyButton}
       </div>
     </div>

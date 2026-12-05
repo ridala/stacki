@@ -17,6 +17,7 @@
 // and leaves every other kind of edit available.
 
 import fs from 'node:fs';
+import { escapeRegExp } from '../../shared/core/regExpText';
 import path from 'node:path';
 import ts from 'typescript';
 import { assert } from '../../shared/core/assert';
@@ -82,7 +83,6 @@ interface SharedUser {
   readonly source: string;
 }
 
-const SHARED_TYPES_MAX = 16;
 const SHARED_EXTENSIONS = /\.(?:ts|mts|cts)$/;
 
 /**
@@ -447,8 +447,8 @@ function renameRestReads(source: string, rename: { readonly from: string; readon
   const template = source.slice(document.end);
   const offset = document.end;
   for (const rest of rests) {
-    const escaped = rest.replace(/[$]/g, '\\$');
-    for (const match of template.matchAll(new RegExp(`(?<![\\w$.])${escaped}\\b(\\s*\\.\\s*([\\w$]+)|\\s*\\[)?`, 'g'))) {
+    const escaped = escapeRegExp(rest);
+    for (const match of template.matchAll(new RegExp(`(?<![\\w$.])${escaped}(?![\\w$])(\\s*\\.\\s*([\\w$]+)|\\s*\\[)?`, 'g'))) {
       const access = match[1];
       const key = match[2];
       const before = template.slice(Math.max(0, match.index - 3), match.index);
@@ -519,13 +519,14 @@ function planSharedOptionRenames(
 function readSharedTypes(location: SharedLocation, source: string): readonly SharedType[] {
   const document = readPropertySyntax(source);
   const types: SharedType[] = [];
-  for (const reference of sharedReferences(document.syntax)) {
+  const references = sharedReferences(document.syntax);
+  for (const reference of references) {
     const type = readSharedType(location, reference);
     if (type !== undefined && !types.some((existing) => sameFilesystemPath(existing.file, type.file) && existing.typeName === type.typeName)) {
       types.push(type);
     }
   }
-  assert(types.length <= SHARED_TYPES_MAX, 'Shared types per component are bounded');
+  assert(types.length <= references.length, 'Each shared type is one Props refers to');
   return types;
 }
 
@@ -559,17 +560,23 @@ function sharedReferences(syntax: ts.SourceFile): readonly SharedReference[] {
     ? [declaration.type]
     : (declaration.heritageClauses ?? []).flatMap((clause) => [...clause.types]);
   const references: SharedReference[] = [];
-  for (let index = 0; index < parts.length && index < PROPERTY_LIMITS.fieldsMax; index += 1) {
+  // A walk down the declaration's own syntax, each part inside its parent's span: it ends within its nodes.
+  for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
     assert(part !== undefined, 'A Props part exists');
     if (ts.isIntersectionTypeNode(part)) {
-      parts.push(...part.types);
+      for (const type of part.types) {
+        assert(type.end <= part.end, 'An intersection part lies inside its intersection');
+        parts.push(type);
+      }
     } else if (ts.isParenthesizedTypeNode(part)) {
+      assert(part.type.end <= part.end, 'A parenthesized part lies inside its parentheses');
       parts.push(part.type);
     } else {
       const name = referenceName(part);
       const reference = name === undefined ? undefined : imports.get(name);
-      if (reference !== undefined && references.length < SHARED_TYPES_MAX) {
+      // Every shared type Props is built from is read, however many it combines.
+      if (reference !== undefined) {
         references.push(reference);
       }
     }
@@ -782,12 +789,17 @@ function localMemberNames(syntax: ts.SourceFile): readonly string[] {
   }
   const roots: ts.Node[] = ts.isTypeAliasDeclaration(declaration) ? [declaration.type] : [declaration];
   const names: string[] = [];
-  for (let index = 0; index < roots.length && index < PROPERTY_LIMITS.nodesMax; index += 1) {
+  // A walk down the declaration's own syntax, each part inside its parent's span: it ends within the declaration's nodes.
+  for (let index = 0; index < roots.length; index += 1) {
     const node = roots[index];
     assert(node !== undefined, 'A Props part exists');
     if (ts.isIntersectionTypeNode(node) || ts.isUnionTypeNode(node)) {
-      roots.push(...node.types);
+      for (const type of node.types) {
+        assert(type.end <= node.end, 'A Props part lies inside its parent');
+        roots.push(type);
+      }
     } else if (ts.isParenthesizedTypeNode(node)) {
+      assert(node.type.end <= node.end, 'A parenthesized Props part lies inside its parentheses');
       roots.push(node.type);
     } else if (ts.isTypeLiteralNode(node) || ts.isInterfaceDeclaration(node)) {
       for (const member of node.members) {

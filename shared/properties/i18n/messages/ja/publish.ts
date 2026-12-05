@@ -12,6 +12,10 @@ export const messages = {
   'publish.account.deviceCode.intro': 'アカウントを接続するには、GitHubでこのワンタイムコードを入力してください。',
   'publish.account.deviceCode.label': 'ワンタイムコード',
   'publish.account.deviceCode.openFailed': 'ブラウザを開けませんでした。github.com/login/deviceにアクセスしてコードを入力してください。',
+  'publish.account.error.githubNoAnswer':
+    'GitHubから応答がありませんでした。GitHub CLIが古いか、すでに入力待ちになっている可能性があります。更新してもう一度お試しください。',
+  'publish.account.error.githubOutdated':
+    'お使いのGitHub CLIは古すぎて、別のアカウントを追加できません。Homebrew、winget、またはお使いのパッケージマネージャーでGitHub CLIを更新してから、もう一度お試しください。',
   'publish.account.error.inProgress': '進行中のアカウントのサインインを完了するか、キャンセルしてください。',
   'publish.account.error.providerSignInExpired': '{provider}のサインインの期限が切れました。もう一度お試しください。',
   'publish.account.error.sessionEnded': 'このサインインセッションは終了しました。もう一度お試しください。',
@@ -379,7 +383,6 @@ export const messages = {
   'publish.site.hint': '任意。ホスティングの検出が利用できない場合でも、サイトを開く矢印で使用されます。',
   'publish.site.label': '公開サイトのURL',
   'publish.site.saveFailed': '公開サイトのリンクを保存できませんでした。公開オプションを開き直して再試行してください。',
-  'publish.status.close': '閉じる',
   'publish.status.destinationDone': '{label}へのデプロイが完了しました',
   'publish.status.destinationPushed': '専用ブランチにのみプッシュしました',
   'publish.status.githubDone': '変更をGitHubにプッシュしました',

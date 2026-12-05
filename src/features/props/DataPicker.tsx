@@ -1,25 +1,11 @@
 import { useCodeAccess } from '../../ui/CodeAccess';
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CodeInline } from '../../ui/CodeBlock';
+import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { assert } from '../../../shared/core/assert';
 import { LIMITS } from '../../../shared/core/limits';
-import {
-  BracesIcon,
-  ChevronRightIcon,
-  ChevronLeftIcon,
-  AstroIcon,
-  CmsIcon,
-  ElementComponentIcon,
-  FileIcon,
-  CodeIcon,
-  ElementImageIcon,
-  FieldNumberIcon,
-  FieldSwitchIcon,
-  GearIcon,
-  PencilIcon,
-  RepeatIcon,
-  TextIcon,
-} from '../../ui/Icons';
+import { ContentCollectionIcon } from '../../ui/ElementIcons';
+import { ChevronRightIcon, ChevronLeftIcon, CmsIcon, ElementComponentIcon, FileIcon, CodeIcon, GearIcon, FrontmatterVariableIcon } from '../../ui/Icons';
 import { pathSteps, previewText, treeKindLabel } from '../../editor/dataSample';
 import type { TypedMessageRef, Translator } from '../../../shared/properties/i18n/messageRef';
 import { useTranslate, useTranslateRef } from '../../lib/i18n/useTranslate';
@@ -38,10 +24,36 @@ import {
   type DataOrigin,
   type EntryPages,
 } from './dataPickerModel';
-import { DataSearch, DataSection, DataSubsection, DataTreeRow, ItemNavigation, PreviewValue, dataRowIndentPx, type ItemPosition } from '../../ui/DataTree';
+import {
+  DataSearch,
+  DataSection,
+  DataSubsection,
+  DataTreeRow,
+  ItemNavigation,
+  PreviewValue,
+  dataRowIndentPx,
+  type DataRowTone,
+  type ItemPosition,
+} from '../../ui/DataTree';
 import type { PropSettingsOffer } from './newPropModel';
+import type { MessageKey } from '../../../shared/properties/i18n/messageRef';
+import { CHIP_KIND_ICONS } from '../../ui/chipKind/chipIcons';
+import { isDecisive, type ChipKind } from '../../ui/chipKind/chipKind';
+import { chipKindWords } from '../../ui/chipKind/chipKindWords';
+import { chipValueOfNode } from '../../ui/chipKind/chipScope';
+import { useAssetEntries } from '../../ui/AssetField';
+import { ImportedImageContext, ImportedThumb, type ImportedImageSite } from '../../ui/importedImage';
+import { IMPORT_PICTURE_ROWS_MAX, rowMayDrawPicture } from '../../ui/importedImagePicture';
+import { revealPathOf } from './dataPickerReveal';
+import { imageAddressSpec } from './dataPickerImages';
+import type { FrontmatterPart } from '../../editor/dataParts';
+import { PROJECT_FILES_GROUP, foldKeysOf, orderFrontmatterParts, partContext, partHeading, rootCountOf, slotOf, startOpenKeys } from './dataPickerParts';
 import type { ImportNeed } from '../../editor/dataSample';
 import type { PickNeed } from '../../editor/bindings';
+import { DataEditRow, type DataEditRowProps } from './dataHome/DataEditRow';
+import type { BindingAccepts } from '../../../shared/properties/bindingAccepts';
+import { acceptsReasonKey, nothingTakesKey, rowFitsOf, shownRoots, type RowFit } from './dataPickerAccepts';
+import { Switch } from '../../ui/Switch';
 
 // The data behind the page, as something you can look through rather than
 // something you have to already know. Every row is a value that is in scope
@@ -191,13 +203,23 @@ export interface PickerNode {
   readonly unbindableRef?: TypedMessageRef | undefined;
   /** A muted word in place of a value: a prop the instance does not pass and has no default reads "not set". */
   readonly note?: string;
+  /** The code a value is written as when only running it would tell (`formatPrice(price)`): the tooltip shows it. */
+  readonly code?: string | undefined;
   readonly noteRef?: TypedMessageRef | undefined;
   /** A muted line under the name: where the row lives, when two rows could be mistaken for each other. */
   readonly detail?: string;
+  /** The detail as a message reference, said in the active language; it is drawn in place of `detail`. */
+  readonly detailRef?: TypedMessageRef | undefined;
   readonly lazy?: boolean;
   readonly pickable?: boolean;
   readonly missing?: boolean;
   readonly image?: string;
+  /** The module an imported image is read from; the row's icon becomes the picture. */
+  readonly importSpec?: string;
+  /** The dev server's address of a sampled image (`/@fs/…/hero.webp`): its picture is drawn from the project file it names. */
+  readonly imageAddress?: string | undefined;
+  /** The part of its group the root is listed under (dataParts.ts): the frontmatter's Imports or Imported files. */
+  readonly part?: FrontmatterPart;
 }
 export interface DataPickerProps {
   readonly tree?: readonly PickerNode[] | undefined;
@@ -214,9 +236,8 @@ export interface DataPickerProps {
   /** Which file is being bound, so each group of rows can say where its data lives. */
   readonly origin?: DataOrigin | undefined;
   readonly onWrite?: () => void;
-  readonly onEdit?: (() => void) | undefined;
-  /** The footer's edit row; the picker's own "Edit" when absent. */
-  readonly editLabel?: string;
+  /** The footer's Edit row for the chip the picker was opened on (dataHome/DataEditRow.tsx); absent, no row. */
+  readonly edit?: DataEditRowProps | undefined;
   readonly footer?: boolean;
   /** Rows above the search, for what the field can do besides pick: "New Text property" in a component. */
   readonly lead?: ReactNode;
@@ -235,13 +256,19 @@ export interface DataPickerProps {
    * conditional). `data`, the default: the search and the tree under them.
    */
   readonly rows?: 'data' | 'lead';
+  /**
+   * The one kind of value the field takes (a loop's Source takes a list, a text
+   * prop text). Every row of another kind is dimmed, says why and picks nothing;
+   * a row holding one that fits stays open to reach it (dataPickerAccepts.ts).
+   * Absent, the field takes anything and nothing is dimmed.
+   */
+  readonly accepts?: BindingAccepts | undefined;
 }
 
 export default function DataPicker(props: DataPickerProps) {
   const allowCode = useCodeAccess();
-  const { entries, onStepItem, onPick, onWrite, onEdit, footer = true, lead } = props;
+  const { entries, onStepItem, onPick, onWrite, edit, footer = true, lead } = props;
   const translate = useTranslate();
-  const editLabel = props.editLabel ?? translate('props.dataPicker.edit');
   const state = useDataPicker(props);
   const { query, setQuery, searchRef, listRef } = state;
   const origin = props.origin;
@@ -261,7 +288,23 @@ export default function DataPicker(props: DataPickerProps) {
         {entries && entries.count > 1 && <EntryNavigation entries={entries} />}
         {props.rows !== 'lead' && (
           <>
-            <DataSearch value={query} label={translate('props.dataPicker.search')} inputRef={searchRef} onChange={setQuery} />
+            <DataSearch
+              value={query}
+              label={translate('props.dataPicker.search')}
+              inputRef={searchRef}
+              activeId={query === '' && state.current !== undefined ? state.selectedId : undefined}
+              onEnter={() => {
+                if (query === '') {
+                  state.pickCurrent();
+                }
+              }}
+              onChange={setQuery}
+              end={
+                props.accepts === undefined ? undefined : (
+                  <OnlyMatchingSwitch on={state.onlyMatching} onToggle={() => state.setOnlyMatching(state.onlyMatching ? 'off' : 'on')} />
+                )
+              }
+            />
             <DataPickerResults state={state} origin={origin} folding={props.sources ?? 'folded'} onPick={onPick} onStepItem={onStepItem} listRef={listRef} />
           </>
         )}
@@ -269,12 +312,7 @@ export default function DataPicker(props: DataPickerProps) {
           bound rather than about replacing it. Only ever rendered for a picker
           opened on a specific chip — the field's own handle opens this on
           nothing in particular, and there is no "the" value to edit then. */}
-        {allowCode && onEdit && (
-          <div className="dp-foot" onMouseDown={(event) => event.preventDefault()} onClick={onEdit}>
-            <PencilIcon size={11} />
-            {editLabel}
-          </div>
-        )}
+        {allowCode && edit !== undefined && <DataEditRow {...edit} />}
         {allowCode && footer && (
           <div className="dp-foot" onMouseDown={(event) => event.preventDefault()} onClick={onWrite}>
             <CodeIcon size={11} />
@@ -303,32 +341,98 @@ function DataPickerResults({
   readonly listRef: React.RefObject<HTMLDivElement>;
 }) {
   const translate = useTranslate();
-  const { matches, tree } = state;
+  const { matches: allMatches, tree: allRoots } = state;
+  const pictures = useImportPictures(allRoots);
+  // Only matching: the rows the field cannot take are left out, and a group with none left loses its heading too.
+  const tree = state.hideBlocked ? shownRoots(allRoots, state.fits) : allRoots;
+  const matches = allMatches === undefined || !state.hideBlocked ? allMatches : allMatches.filter((match) => state.fitOf(match.node) !== 'blocked');
+  const nothingFits = state.hideBlocked && state.acceptsKind !== undefined && allRoots.length > 0 && tree.length === 0;
   return (
-    <div className="dp-list" ref={listRef}>
-      {/* Search uses full paths because the flattened rows lose their parents. */}
-      {matches ? (
-        matches.map((match) => (
-          <DataRow key={match.node.path} node={match.node} depth={0} showPath root={match.root} state={state} onPick={onPick} onStepItem={onStepItem} />
-        ))
-      ) : (
-        <DataRoots nodes={tree} origin={origin} folding={folding} state={state} onPick={onPick} onStepItem={onStepItem} />
-      )}
-      {((matches && !matches.length) || (!matches && !tree.length)) && (
-        <div className="dp-empty">{matches ? translate('props.dataPicker.noMatch') : translate('props.dataPicker.empty')}</div>
-      )}
-    </div>
+    <ImportedImageContext.Provider value={pictures.site}>
+      <ImportPicturePaths.Provider value={pictures.paths}>
+        <div className="dp-list" ref={listRef}>
+          {/* Search uses full paths because the flattened rows lose their parents. */}
+          {matches ? (
+            matches.map((match, index) => {
+              // A result keeps the part it lives in: "Frontmatter › Imports" is said where that part's results start.
+              const context = partContext(match.root, origin, translate);
+              const previous = matches[index - 1];
+              const heading = context !== undefined && (previous === undefined || partContext(previous.root, origin, translate) !== context);
+              return (
+                <React.Fragment key={match.node.path}>
+                  {heading && <DataSubsection heading={context} />}
+                  <DataRow node={match.node} depth={0} showPath root={match.root} state={state} onPick={onPick} onStepItem={onStepItem} />
+                </React.Fragment>
+              );
+            })
+          ) : (
+            <DataRoots nodes={tree} origin={origin} folding={folding} state={state} onPick={onPick} onStepItem={onStepItem} />
+          )}
+          {nothingFits && state.acceptsKind !== undefined ? (
+            <div className="dp-empty dp-empty-fit">
+              {translate(nothingTakesKey(state.acceptsKind))}
+              <button type="button" className="dp-empty-action" onMouseDown={(event) => event.preventDefault()} onClick={() => state.setOnlyMatching('off')}>
+                {translate('props.dataPicker.showAll')}
+              </button>
+            </div>
+          ) : (
+            ((matches && !matches.length) || (!matches && !tree.length)) && (
+              <div className="dp-empty">{matches ? translate('props.dataPicker.noMatch') : translate('props.dataPicker.empty')}</div>
+            )
+          )}
+        </div>
+      </ImportPicturePaths.Provider>
+    </ImportedImageContext.Provider>
   );
 }
 
-function useDataPicker({ tree: rawTree, current, onExpand, propSettings }: DataPickerProps) {
+// The import rows allowed to draw their picture: the first IMPORT_PICTURE_ROWS_MAX of them, so a file with
+// hundreds of imports reads a bounded few. Rows past the limit keep the image icon.
+const ImportPicturePaths = createContext<ReadonlySet<string>>(new Set());
+
+// The project's files are read only when the tree has an image import to draw, and only here, once for every row.
+function useImportPictures(tree: readonly PickerNode[]): { readonly site: ImportedImageSite; readonly paths: ReadonlySet<string> } {
+  const outer = useContext(ImportedImageContext);
+  const paths = useMemo(() => {
+    const found = new Set<string>();
+    for (const node of tree) {
+      if (node.importSpec !== undefined && rowMayDrawPicture(found.size)) {
+        found.add(node.path);
+      }
+    }
+    // A sampled image (Astro's `{ src, … }`) anywhere in the tree draws its picture too, within the same bound.
+    for (const node of flatten(tree)) {
+      if (node.imageAddress !== undefined && rowMayDrawPicture(found.size)) {
+        found.add(node.path);
+      }
+    }
+    assert(found.size <= IMPORT_PICTURE_ROWS_MAX, 'useImportPictures: the picture rows are bounded');
+    return found;
+  }, [tree]);
+  const entries = useAssetEntries(paths.size > 0 ? outer.projectPath : undefined);
+  const site = useMemo(() => ({ ...outer, entries: entries.length === 0 ? undefined : entries }), [outer, entries]);
+  return { site, paths };
+}
+
+function useDataPicker({ tree: rawTree, current: written, onExpand, onPick, propSettings, accepts }: DataPickerProps) {
   const translate = useTranslate();
+  // The row the chip reads, as the tree keys it (`services?.[0]` is `services[0]`,
+  // `Astro.props.x` is the prop `x`), or none for a chip that computes its value.
+  const current = useMemo(() => revealPathOf(written, rawTree ?? []), [written, rawTree]);
   // Which folded source groups are open, by section, for as long as the picker is.
   // A group holding the current binding starts open, so the picker opens ON it.
   const [sections, setSections] = useState<ReadonlySet<string>>(() => sectionsHolding(rawTree ?? [], current));
   const [query, setQuery] = useState('');
   const [settingsKey, setSettingsKey] = useState<string | undefined>(undefined);
-  const tree = useMemo(() => withCurrent(rawTree ?? [], current, translate), [rawTree, current, translate]);
+  const tree = useMemo(() => orderFrontmatterParts(withCurrent(rawTree ?? [], current, translate)), [rawTree, current, translate]);
+  // How each row fits the kind the field takes: once per tree, read by every row and by Enter in the search.
+  const fits = useMemo(() => rowFitsOf(tree, accepts, current), [tree, accepts, current]);
+  const [onlyMatching, setOnlyMatchingState] = useState(readOnlyMatching);
+  const setOnlyMatching = (choice: OnlyMatching): void => {
+    setOnlyMatchingState(choice === 'on');
+    writeOnlyMatching(choice);
+  };
+  const fitOf = (node: PickerNode): RowFit => fits.get(node) ?? 'pick';
   // Which entry each list of entries shows: the one the binding names, else the first.
   const [pages, setPages] = useState<EntryPages>(() => pagesOfPath(current));
   const [open, setOpen] = useState(() => {
@@ -337,7 +441,8 @@ function useDataPicker({ tree: rawTree, current, onExpand, propSettings }: DataP
     // opens on data rather than on a list of closed names. Never a project
     // collection: it is a whole list of entries, the page does not read it
     // yet, and opened it buried the data that is in scope under its rows.
-    if (!start.size) {
+    // A chip on a root (`inline1`, `species`) opens nothing else above it.
+    if (!start.size && current === undefined) {
       // Nor a data file the file does not import: it is not this file's data yet either.
       const first = (tree || []).find((node) => node.children?.length && node.section !== 'collections' && needOf(node) === undefined);
       if (first) {
@@ -353,24 +458,42 @@ function useDataPicker({ tree: rawTree, current, onExpand, propSettings }: DataP
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
+  const selectedId = useId();
+  // Which path has been brought into view, so the list is scrolled once per
+  // target: an entry read later still scrolls to its row when it arrives, and
+  // scrolling by hand afterwards is never undone.
+  const revealedRef = useRef<string | undefined>(undefined);
 
   // Open ON what the field is already bound to: the ancestors are expanded
-  // above, and the row itself is brought into view here. A path four levels
-  // down is otherwise below the fold, which reads as the picker not knowing
-  // what the chip was pointing at.
+  // above, and the row itself is brought into view here, centred. A path four
+  // levels down is otherwise below the fold, which reads as the picker not
+  // knowing what the chip was pointing at.
   useLayoutEffect(() => {
     const list = listRef.current;
     const row = selectedRef.current;
-    if (!list || !row) {
+    if (list === null || row === null || current === undefined || revealedRef.current === current) {
       return;
     }
-    const lr = list.getBoundingClientRect();
-    const rr = row.getBoundingClientRect();
-    if (rr.top >= lr.top && rr.bottom <= lr.bottom) {
-      return;
-    } // already in view
-    list.scrollTop += rr.top - lr.top - (lr.height - rr.height) / 2;
-  }, [current]);
+    revealedRef.current = current;
+    list.scrollTop = revealScrollTop(list, row);
+  });
+
+  // Enter in the search, before anything is typed, picks the row the picker
+  // opened on, so the keyboard can keep a binding as the pointer can.
+  const pickCurrent = (): boolean => {
+    if (current === undefined) {
+      return false;
+    }
+    const found = withRoots(tree).find(({ node }) => node.path === current);
+    if (found === undefined || found.node.unbindable !== undefined || found.node.pickable === false) {
+      return false;
+    }
+    if (fitOf(found.node) !== 'pick') {
+      return false;
+    }
+    onPick(found.node.path, needOf(found.root));
+    return true;
+  };
 
   const needle = query.trim().toLowerCase();
   const matches = useMemo(() => {
@@ -456,6 +579,8 @@ function useDataPicker({ tree: rawTree, current, onExpand, propSettings }: DataP
     searchRef,
     listRef,
     selectedRef,
+    selectedId,
+    pickCurrent,
     matches,
     toggle,
     stepEntry,
@@ -464,6 +589,13 @@ function useDataPicker({ tree: rawTree, current, onExpand, propSettings }: DataP
     openSettings: setSettingsKey,
     closeSettings,
     keyOf: propSettings?.keyOf,
+    fitOf,
+    fits,
+    acceptsKind: accepts,
+    onlyMatching,
+    setOnlyMatching,
+    hideBlocked: accepts !== undefined && onlyMatching,
+    acceptsReason: accepts === undefined ? undefined : acceptsReasonKey(accepts),
   };
 }
 
@@ -471,17 +603,19 @@ type PickerState = ReturnType<typeof useDataPicker>;
 interface RowProps {
   readonly node: PickerNode;
   readonly depth: number;
+  /** Extra left padding for a root inside a nested part of its group, carried down to its rows. */
+  readonly inset?: number;
   readonly showPath: boolean;
   readonly root: PickerNode | undefined;
   readonly state: PickerState;
   readonly onPick: DataPickerProps['onPick'];
   readonly onStepItem: DataPickerProps['onStepItem'];
 }
-function DataRow({ node, depth, showPath, root, state, onPick, onStepItem }: RowProps) {
+function DataRow({ node, depth, inset = 0, showPath, root, state, onPick, onStepItem }: RowProps) {
   const translate = useTranslate();
   const translateRef = useTranslateRef();
   assert(depth <= LIMITS.treeDepthMax, 'DataPicker: render depth limit exceeded');
-  const { open, pages, current, selectedRef, toggle, stepEntry } = state;
+  const { open, pages, current, selectedRef, selectedId, toggle, stepEntry } = state;
   const expandable = !!node.children?.length || node.lazy;
   const isOpen = open.has(node.path);
   // An open list of entries shows one of them, with arrows to choose which;
@@ -490,19 +624,26 @@ function DataRow({ node, depth, showPath, root, state, onPick, onStepItem }: Row
   const shown = page === undefined ? undefined : shownEntryRows(node.path, node.children ?? [], page);
   const from = root || node;
   const isCurrent = node.path === current;
+  const fit = state.fitOf(node);
+  const passage = isPassage(node, fit);
+  if (state.hideBlocked && fit === 'blocked') {
+    return undefined;
+  }
   return (
     <React.Fragment key={node.path}>
       <DataTreeRow
         depth={depth}
+        inset={inset}
         label={showPath ? node.path : node.key}
-        title={`${node.path} — ${node.unbindableRef !== undefined ? translateRef(node.unbindableRef) : (node.unbindable ?? treeKindLabel(node.kind, translate))}`}
-        detail={node.detail}
+        title={`${node.path} — ${rowReason(node, fit, state.acceptsReason, translate, translateRef)}`}
+        detail={node.detailRef !== undefined ? translateRef(node.detailRef) : node.detail}
         expandable={expandable === true}
         open={isOpen}
         selected={isCurrent}
-        tone={node.missing ? 'missing' : node.unbindable !== undefined ? 'disabled' : node.pickable === false ? 'path-only' : 'plain'}
+        tone={rowTone(node, fit)}
         check="selected-only"
         rowRef={isCurrent ? selectedRef : undefined}
+        id={isCurrent && !showPath ? selectedId : undefined}
         lead={<DataRowLead node={node} depth={depth} />}
         // A loop hands its item one entry of a list, and the list has more
         // than one. These say which one is being read, and move it — so the
@@ -514,9 +655,16 @@ function DataRow({ node, depth, showPath, root, state, onPick, onStepItem }: Row
           node.nav && onStepItem ? (
             <ItemNavigation path={node.path} nav={node.nav} onStepItem={onStepItem} />
           ) : page !== undefined ? (
-            <ItemNavigation path={node.path} nav={page} onStepItem={(_path, step) => stepEntry(node, step)} />
+            <ItemNavigation
+              path={node.path}
+              nav={page}
+              label={shown === undefined ? undefined : itemLabelOf(shown.rows, entryPath(node.path, page.index))}
+              onStepItem={(_path, step) => stepEntry(node, step)}
+            />
           ) : node.note !== undefined ? (
             <span className="dp-val kind">{node.noteRef !== undefined ? translateRef(node.noteRef) : node.note}</span>
+          ) : chipValueOfNode(node).kind === 'markup' ? (
+            <MarkupValue preview={node.preview} />
           ) : (
             <PreviewValue preview={previewText(node, translate)} kind={treeKindLabel(node.kind, translate)} image={node.image} />
           )
@@ -527,52 +675,230 @@ function DataRow({ node, depth, showPath, root, state, onPick, onStepItem }: Row
         // anything — a collection the page doesn't read yet needs its query
         // written first. A row kept only so a list beneath it can be reached
         // opens instead of being chosen — there is no looping over an object.
-        onPick={() => (node.pickable === false ? toggle(node) : onPick(node.path, needOf(from)))}
+        onPick={() => (passage ? toggle(node) : onPick(node.path, needOf(from)))}
       />
       {isOpen &&
         (shown !== undefined ? (
           <>
-            {shown.rows.map((child) => (
-              <DataRow key={child.path} node={child} depth={depth + 1} showPath={false} root={from} state={state} onPick={onPick} onStepItem={onStepItem} />
+            {/* The pager chooses the item; its fields sit right under the list, with no row for the item between them. */}
+            {pagedRows(shown.rows, page === undefined ? undefined : entryPath(node.path, page.index)).map((child) => (
+              <DataRow
+                key={child.path}
+                node={child}
+                depth={depth + 1}
+                inset={inset}
+                showPath={false}
+                root={from}
+                state={state}
+                onPick={onPick}
+                onStepItem={onStepItem}
+              />
             ))}
             {shown.unread && (
-              <div className="dp-loading" style={{ paddingInlineStart: dataRowIndentPx(depth + 1) }}>
+              <div className="dp-loading" style={{ paddingInlineStart: dataRowIndentPx(depth + 1) + inset }}>
                 {translate('props.dataPicker.reading')}
               </div>
             )}
           </>
         ) : node.children?.length ? (
           node.children.map((child) => (
-            <DataRow key={child.path} node={child} depth={depth + 1} showPath={false} root={from} state={state} onPick={onPick} onStepItem={onStepItem} />
+            <DataRow
+              key={child.path}
+              node={child}
+              depth={depth + 1}
+              inset={inset}
+              showPath={false}
+              root={from}
+              state={state}
+              onPick={onPick}
+              onStepItem={onStepItem}
+            />
           ))
         ) : node.lazy ? (
-          <div className="dp-loading" style={{ paddingInlineStart: dataRowIndentPx(depth + 1) }}>
+          <div className="dp-loading" style={{ paddingInlineStart: dataRowIndentPx(depth + 1) + inset }}>
             {translate('props.dataPicker.reading')}
           </div>
         ) : undefined)}
     </React.Fragment>
   );
 }
-// What a root row leads with: a prop's kind, or the CMS mark on a collection —
-// a collection is a CMS collection to the person reading the list, as in the
-// left rail. Its section heading carries Astro's.
-function DataRowLead({ node, depth }: { readonly node: PickerNode; readonly depth: number }) {
-  const translate = useTranslate();
-  if (depth > 0) {
+/**
+ * The rows under a paged list: the chosen item's own fields in the item's place, so the list opens straight onto them (the
+ * pager chooses the item, and every field's path still names it: `species[2].name`). An item with no fields (a word in a
+ * list of words) is its own row. Rows kept for a binding the data lacks stay as they are.
+ */
+export function pagedRows<Row extends { readonly path: string; readonly children?: readonly Row[] | undefined }>(
+  rows: readonly Row[],
+  chosen: string | undefined,
+): readonly Row[] {
+  const out = rows.flatMap((row) => (row.path === chosen && row.children !== undefined && row.children.length > 0 ? row.children : [row]));
+  assert(out.length >= rows.length - 1, 'pagedRows: only the chosen item gives way to its fields');
+  return out;
+}
+
+// The words that name the chosen item beside the pager ("Dogs"), read from its label (dataSample.ts); none for an item
+// read by its count.
+function itemLabelOf(rows: readonly PickerNode[], chosen: string): string | undefined {
+  const item = rows.find((row) => row.path === chosen);
+  const preview = item?.preview ?? '';
+  const quoted = /^"([\s\S]*)"$/.exec(preview);
+  if (quoted === null) {
     return undefined;
   }
-  if (node.section === 'props') {
-    return <PropKindIcon kind={node.kind} />;
+  return quoted[1] === '' ? undefined : quoted[1];
+}
+
+// Whether the picker shows only the rows its field can take, for this session: on unless the person turned it off.
+const ONLY_MATCHING_KEY = 'stacki.dataPicker.onlyMatching';
+
+function readOnlyMatching(): boolean {
+  try {
+    return globalThis.sessionStorage?.getItem(ONLY_MATCHING_KEY) !== 'off';
+  } catch {
+    return true; // Storage refused (a sandboxed view): the default, on.
   }
-  if (node.section === 'collections') {
+}
+
+/** Whether the picker shows only the rows its field can take. */
+type OnlyMatching = 'on' | 'off';
+
+function writeOnlyMatching(choice: OnlyMatching): void {
+  try {
+    globalThis.sessionStorage?.setItem(ONLY_MATCHING_KEY, choice);
+  } catch {
+    // Storage refused: the choice holds for this picker only.
+  }
+}
+
+// "Only matching" at the end of the search row: a switch, its words beside it, the whole of it one target.
+function OnlyMatchingSwitch({ on, onToggle }: { readonly on: boolean; readonly onToggle: () => void }) {
+  const translate = useTranslate();
+  const label = translate('props.dataPicker.onlyMatching');
+  return (
+    <span className="dp-only-matching" data-tooltip={translate('props.dataPicker.onlyMatchingHint')} onMouseDown={(event) => event.preventDefault()}>
+      <span className="dp-only-matching-label" aria-hidden="true" onClick={onToggle}>
+        {label}
+      </span>
+      <Switch label={label} checked={on} onToggle={onToggle} />
+    </span>
+  );
+}
+
+// How a row is drawn: a binding the data does not hold, a choice that cannot
+// work here (an imported function, a value of a kind the field does not take),
+// a row kept only for the way down, or a plain choice.
+function rowTone(node: PickerNode, fit: RowFit): DataRowTone {
+  if (node.missing === true) {
+    return 'missing';
+  }
+  if (node.unbindable !== undefined) {
+    return 'disabled';
+  }
+  if (fit === 'blocked') {
+    return 'disabled';
+  }
+  // A row kept open to reach one that fits stays as bright as a choice: it is the way to one.
+  return node.pickable === false ? 'path-only' : 'plain';
+}
+
+// Kept only so a row beneath it can be reached: a click opens it rather than choosing it.
+function isPassage(node: PickerNode, fit: RowFit): boolean {
+  if (node.pickable === false) {
+    return true;
+  }
+  return fit === 'reach';
+}
+
+// What a row's tooltip says after its path: why it cannot be picked, else what kind of value it holds.
+function rowReason(
+  node: PickerNode,
+  fit: RowFit,
+  acceptsReason: MessageKey | undefined,
+  translate: Translator,
+  translateRef: (ref: TypedMessageRef) => string,
+): string {
+  if (node.unbindableRef !== undefined) {
+    return translateRef(node.unbindableRef);
+  }
+  if (node.unbindable !== undefined) {
+    return node.unbindable;
+  }
+  if (fit !== 'pick' && acceptsReason !== undefined) {
+    return translate(acceptsReason);
+  }
+  return rowValueWords(node, translate, translateRef);
+}
+
+// What a row holds, in words for its tooltip: `buttons[0].href — /book`. Code the
+// picker cannot run is shown as written; a row with no value says why (not set) or,
+// last, what kind of value it is.
+function rowValueWords(node: PickerNode, translate: Translator, translateRef: (ref: TypedMessageRef) => string): string {
+  if (node.code !== undefined) {
+    return node.code;
+  }
+  if (node.note !== undefined) {
+    return node.noteRef === undefined ? node.note : translateRef(node.noteRef);
+  }
+  const preview = previewText(node, translate);
+  assert(preview.length <= LIMITS.attrCharsMax, 'rowValueWords: a preview is bounded');
+  if (preview === '') {
+    return treeKindLabel(node.kind, translate);
+  }
+  // Words are shown quoted in the value column; the tooltip says them plainly.
+  const quoted = /^"([\s\S]*)"$/.exec(preview);
+  return quoted === null ? preview : (quoted[1] ?? '');
+}
+
+// Markup (an SVG, a piece of HTML) is code to the person reading it: its start, highlighted, in the value column.
+function MarkupValue({ preview }: { readonly preview: string }) {
+  // The preview is quoted, and clipped with an ellipsis after the quote is lost.
+  const text = preview.replace(/^"/, '').replace(/"$/, '');
+  assert(text.length <= LIMITS.attrCharsMax, 'MarkupValue: a preview is bounded');
+  return (
+    <span className="dp-val dp-markup">
+      <CodeInline text={text} language="html" />
+    </span>
+  );
+}
+
+// What every row leads with, at every depth: a prop's kind on a prop, the CMS
+// mark on a collection — a collection is a CMS collection to the person reading
+// the list, as in the left rail, and its section heading carries Astro's — and
+// a value's kind everywhere else, so `data`, `id` and `imageImports` inside an
+// entry wear braces, quotes and brackets as a chip bound to them does.
+function DataRowLead({ node, depth }: { readonly node: PickerNode; readonly depth: number }) {
+  const translate = useTranslate();
+  assert(depth >= 0, 'DataRowLead: depth is not negative');
+  // A prop holding markup wears the markup icon its value earns, not its declared type's quotation marks.
+  if (depth === 0 && node.section === 'props' && PROP_KIND_ICONS.has(node.kind) && chipValueOfNode(node).kind !== 'markup') {
+    return <PropKindIcon node={node} />;
+  }
+  if (depth === 0 && node.section === 'collections') {
     return (
-      <span className="dp-kind-icon" title={translate('props.dataPicker.contentCollection')}>
+      <span
+        className="dp-kind-icon"
+        data-tooltip={translate('props.dataPicker.contentCollection')}
+        aria-label={translate('props.dataPicker.contentCollection')}
+      >
         <CmsIcon size={12} />
       </span>
     );
   }
-  return undefined;
+  return <ValueKindIcon node={node} />;
 }
+
+// An image import's row leads with its picture, the image icon standing in until it has loaded.
+function ImportRowIcon({ node, icon }: { readonly node: PickerNode; readonly icon: ReactNode }) {
+  const allowed = useContext(ImportPicturePaths);
+  const site = useContext(ImportedImageContext);
+  const spec =
+    node.importSpec ??
+    (node.imageAddress === undefined ? undefined : imageAddressSpec(node.imageAddress, { projectPath: site.projectPath, fromFile: site.filePath }));
+  return <ImportedThumb spec={spec} wanted={allowed.has(node.path)} icon={icon} />;
+}
+
+// Whether a row draws a picture in its icon's place: an image import, or an image the dev server sampled.
+const drawsPicture = (node: PickerNode): boolean => node.importSpec !== undefined || node.imageAddress !== undefined;
 
 // The end of every row of a picker that can open settings, filled only on a
 // prop's: the slot is there either way, so showing the gear moves nothing and
@@ -586,7 +912,7 @@ function PropSettingsSlot({ propKey, onOpen }: { readonly propKey: string | unde
           type="button"
           className="dp-settings"
           aria-label={translate('props.dataPicker.editPropSettings', { name: propKey })}
-          title={translate('props.dataPicker.editSettings')}
+          data-tooltip={translate('props.dataPicker.editSettings')}
           // Pressing it keeps the caret in the field, as pressing the row does.
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => {
@@ -621,13 +947,27 @@ function DataRoots({
 }) {
   const translate = useTranslate();
   let section: string | undefined;
+  let group: string | undefined;
+  let part: string | undefined;
   return (nodes || []).map((node) => {
-    const heads = node.section && node.section !== section ? sectionHeads(node.section, section, origin, translate) : [];
+    const slot = slotOf(node);
+    const previousSection = section;
+    const sectionChanged = node.section !== undefined && node.section !== section;
     section = node.section || section;
-    const folds = folding === 'folded' && isSourceSection(section);
+    // A group's heading is drawn where the group starts. Every project data file shares one group.
+    const groupChanged = slot.group !== undefined && slot.group !== group;
+    const heads = groupChanged ? groupHeads(node, previousSection, origin, translate) : [];
+    if (sectionChanged || groupChanged) {
+      part = undefined;
+    }
+    group = slot.group ?? group;
+    const keys = foldKeysOf(node, folding);
     // A folded group's rows are not drawn at all, so nothing in it can be reached until it is opened.
-    const shown = !folds || (section !== undefined && state.sections.has(section));
-    const key = section;
+    const groupShown = keys.group === undefined || state.sections.has(keys.group);
+    const partChanged = slot.part !== undefined && slot.part !== part;
+    part = slot.part;
+    const partShown = keys.part === undefined || state.sections.has(keys.part);
+    const shown = groupShown && partShown;
     return (
       <React.Fragment key={`s:${node.path}`}>
         {heads.map((head) =>
@@ -639,34 +979,70 @@ function DataRoots({
               heading={head.heading}
               tone={isComponentSection(head.section, origin) ? 'component' : 'source'}
               icon={<SectionIcon section={head.section} />}
-              collapse={folds && key !== undefined ? { open: shown, onToggle: () => state.toggleSection(key) } : undefined}
+              collapse={keys.group === undefined ? undefined : { open: groupShown, onToggle: () => state.toggleSection(keys.group ?? '') }}
+              count={slot.group === PROJECT_FILES_GROUP ? rootCountOf(state.tree, PROJECT_FILES_GROUP) : undefined}
+              title={slot.group === PROJECT_FILES_GROUP ? translate('props.dataPicker.section.projectFilesHint') : undefined}
             />
           ),
         )}
-        {shown && <DataRow node={node} depth={0} showPath={false} root={undefined} state={state} onPick={onPick} onStepItem={onStepItem} />}
+        {groupShown && partChanged && slot.part !== undefined && (
+          <DataSection
+            key={`p:${slot.part}`}
+            nested
+            heading={partHeading(node, translate) ?? slot.part}
+            tone="source"
+            icon={slot.partKind === 'file' ? <FileIcon size={11} className="dp-section-icon" /> : undefined}
+            collapse={keys.part === undefined ? undefined : { open: partShown, onToggle: () => state.toggleSection(keys.part ?? '') }}
+            count={rootCountOf(state.tree, slot.part)}
+          />
+        )}
+        {shown && (
+          <DataRow
+            node={node}
+            depth={0}
+            inset={slot.part === undefined ? 0 : NESTED_INSET_PX}
+            showPath={false}
+            root={undefined}
+            state={state}
+            onPick={onPick}
+            onStepItem={onStepItem}
+          />
+        )}
       </React.Fragment>
     );
   });
 }
 
-/** Whether a group holds data the file does not read yet: a project data file, or the content collections. */
-export function isSourceSection(section: string | undefined): boolean {
-  if (section === 'collections') {
-    return true;
+/** How far a root inside a nested part steps in from the group's own rows. */
+const NESTED_INSET_PX = 10;
+
+// The headings a group starts with. The project's unimported data files are one group under their own label,
+// whichever file a root is in; every other group is headed by where its data lives (dataPickerModel.ts).
+function groupHeads(node: PickerNode, section: string | undefined, origin: DataOrigin | undefined, translate: Translator): ReturnType<typeof sectionHeads> {
+  if (slotOf(node).group === PROJECT_FILES_GROUP) {
+    return [{ kind: 'group', heading: translate('props.dataPicker.section.projectFiles'), section: PROJECT_FILES_GROUP }];
   }
-  return dataFileOfSection(section) !== undefined;
+  return node.section === undefined ? [] : sectionHeads(node.section, section, origin, translate);
 }
 
-// The source groups that hold the binding the picker opens on: its root's group.
+export { isSourceSection } from './dataPickerModel';
+
+// The groups and parts that hold the binding the picker opens on start open, and the frontmatter's imported
+// files start open because the page reads them already (dataPickerParts.ts).
 function sectionsHolding(tree: readonly PickerNode[], current: string | undefined): ReadonlySet<string> {
   const steps = current === undefined ? [] : [...ancestorsOf(current), current];
-  const sections = new Set<string>();
+  const sections = new Set<string>(startOpenKeys(tree));
   for (const node of tree) {
-    if (node.section !== undefined && isSourceSection(node.section) && steps.includes(node.path)) {
-      sections.add(node.section);
+    if (steps.includes(node.path)) {
+      const keys = foldKeysOf(node, 'folded');
+      for (const key of [keys.group, keys.part]) {
+        if (key !== undefined) {
+          sections.add(key);
+        }
+      }
     }
   }
-  assert(sections.size <= tree.length, 'sectionsHolding: one group per root at most');
+  assert(sections.size <= tree.length * 2 + 1, 'sectionsHolding: a group and a part per root at most');
   return sections;
 }
 
@@ -678,9 +1054,13 @@ function SectionIcon({ section }: { readonly section: string | undefined }) {
     return <ElementComponentIcon size={11} className="dp-section-icon" />;
   }
   if (section === 'collections') {
-    return <AstroIcon size={11} className="dp-section-icon" />;
+    return <ContentCollectionIcon size={11} className="dp-section-icon" />;
   }
-  if (section === PROJECT_DATA_SECTION) {
+  // The page's own frontmatter variables wear the Frontmatter manager's Variables mark, never the CSS variables' one.
+  if (section === 'frontmatter') {
+    return <FrontmatterVariableIcon size={11} className="dp-section-icon" />;
+  }
+  if (section === PROJECT_DATA_SECTION || section === PROJECT_FILES_GROUP) {
     return <FileIcon size={11} className="dp-section-icon" />;
   }
   // A project data file is a file, marked as the Pages panel marks one; the
@@ -698,13 +1078,14 @@ function EntryNavigation({ entries }: { readonly entries: Entries }) {
       <button
         type="button"
         className="dp-step"
-        title={translate('props.dataPicker.previousEntry')}
+        data-tooltip={translate('props.dataPicker.previousEntry')}
+        aria-label={translate('props.dataPicker.previousEntry')}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => entries.onStep(-1)}
       >
         <ChevronLeftIcon size={12} />
       </button>
-      <span className="dp-entry-label" title={entries.label}>
+      <span className="dp-entry-label" data-tooltip={entries.label}>
         {entries.label}
       </span>
       <span className="dp-entry-count">
@@ -713,7 +1094,8 @@ function EntryNavigation({ entries }: { readonly entries: Entries }) {
       <button
         type="button"
         className="dp-step"
-        title={translate('props.dataPicker.nextEntry')}
+        data-tooltip={translate('props.dataPicker.nextEntry')}
+        aria-label={translate('props.dataPicker.nextEntry')}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => entries.onStep(1)}
       >
@@ -725,50 +1107,64 @@ function EntryNavigation({ entries }: { readonly entries: Entries }) {
 
 // What a component prop holds, as the icon its row leads with: words, a
 // number, a switch, attributes, an image or a list of items. Other kinds have
-// no icon of their own.
-function PropKindIcon({ kind }: { readonly kind: string }) {
+// no icon of their own. The icons are the chips' own (src/ui/chipKind/chipIcons.tsx),
+// so a prop's row and a chip bound to it wear the same one.
+const PROP_KIND_ICONS: ReadonlyMap<string, { readonly kind: ChipKind; readonly title: MessageKey }> = new Map([
+  ['string', { kind: 'text', title: 'props.dataPicker.kind.text' }],
+  ['text', { kind: 'text', title: 'props.dataPicker.kind.text' }],
+  ['enum', { kind: 'text', title: 'props.dataPicker.kind.text' }],
+  ['number', { kind: 'number', title: 'props.dataPicker.kind.number' }],
+  ['boolean', { kind: 'boolean', title: 'props.dataPicker.kind.switch' }],
+  ['rest props', { kind: 'object', title: 'props.dataPicker.kind.attributes' }],
+  ['image', { kind: 'image', title: 'props.dataPicker.kind.image' }],
+  ['image url', { kind: 'image', title: 'props.dataPicker.kind.image' }],
+  ['list', { kind: 'list', title: 'props.dataPicker.kind.list' }],
+] as const);
+
+function PropKindIcon({ node }: { readonly node: PickerNode }) {
   const translate = useTranslate();
-  switch (kind) {
-    case 'string':
-    case 'text':
-    case 'enum':
-      return (
-        <span className="dp-kind-icon" title={translate('props.dataPicker.kind.text')}>
-          <TextIcon size={11} />
-        </span>
-      );
-    case 'number':
-      return (
-        <span className="dp-kind-icon" title={translate('props.dataPicker.kind.number')}>
-          <FieldNumberIcon size={11} />
-        </span>
-      );
-    case 'boolean':
-      return (
-        <span className="dp-kind-icon" title={translate('props.dataPicker.kind.switch')}>
-          <FieldSwitchIcon size={11} />
-        </span>
-      );
-    case 'rest props':
-      return (
-        <span className="dp-kind-icon" title={translate('props.dataPicker.kind.attributes')}>
-          <BracesIcon size={11} />
-        </span>
-      );
-    case 'image':
-    case 'image url':
-      return (
-        <span className="dp-kind-icon" title={translate('props.dataPicker.kind.image')}>
-          <ElementImageIcon size={11} />
-        </span>
-      );
-    case 'list':
-      return (
-        <span className="dp-kind-icon" title={translate('props.dataPicker.kind.list')}>
-          <RepeatIcon size={11} />
-        </span>
-      );
-    default:
-      return undefined;
+  const shown = PROP_KIND_ICONS.get(node.kind);
+  if (shown === undefined) {
+    return undefined;
   }
+  const Icon = CHIP_KIND_ICONS[shown.kind];
+  const icon = <Icon size={11} />;
+  // An image this instance passes is drawn as itself, the image icon standing in until it loads.
+  return (
+    <span className="dp-kind-icon" data-tooltip={translate(shown.title)} aria-label={translate(shown.title)} data-chip-kind={shown.kind}>
+      {drawsPicture(node) ? <ImportRowIcon node={node} icon={icon} /> : icon}
+    </span>
+  );
+}
+
+// A value of the file or a loop's item, as the icon a chip bound to it shows: a
+// list, an image, an object. A row whose kind is not known wears the neutral
+// dashed mark, which claims nothing, so every name still starts in one column.
+function ValueKindIcon({ node }: { readonly node: PickerNode }) {
+  const translate = useTranslate();
+  const found = chipValueOfNode(node);
+  const value = isDecisive(found.kind) ? found : { kind: 'unknown' as const };
+  const Icon = CHIP_KIND_ICONS[value.kind];
+  const icon = <Icon size={11} />;
+  return (
+    <span className="dp-kind-icon" data-tooltip={chipKindWords(value, translate)} data-chip-kind={value.kind}>
+      {drawsPicture(node) ? <ImportRowIcon node={node} icon={icon} /> : icon}
+    </span>
+  );
+}
+
+/**
+ * The scroll position that centres `row` in `list`, or the current one when the
+ * row is already in full view. Clamped to the list's own range.
+ */
+export function revealScrollTop(list: HTMLElement, row: HTMLElement): number {
+  const listBox = list.getBoundingClientRect();
+  const rowBox = row.getBoundingClientRect();
+  if (rowBox.top >= listBox.top && rowBox.bottom <= listBox.bottom) {
+    return list.scrollTop;
+  }
+  const centred = list.scrollTop + rowBox.top - listBox.top - Math.round((listBox.height - rowBox.height) / 2);
+  const top = Math.min(Math.max(centred, 0), Math.max(list.scrollHeight - list.clientHeight, 0));
+  assert(top >= 0, 'revealScrollTop: never above the list');
+  return top;
 }

@@ -4,6 +4,11 @@ name: Candidate
 # (`npm run release:ship` bumped it and no vX.Y.Z tag exists yet), every push
 # to main builds, signs, notarizes and smoke-tests every installer here, in
 # parallel with check.yml, and keeps the files as this run's artifacts. The
+# smoke tests start the real packaged app on macOS, Windows and Linux and
+# prove its renderer, preload, project IPC and native terminal work
+# (scripts/release/packagedSmoke.ts). No test suite runs here: since 1.4.25 the
+# full suite runs locally before release and nightly on GitHub (suite.yml,
+# nightly.yml), and never blocks a release. The
 # release tag is created only when this run and Check are green on the same
 # SHA, and release.yml then publishes exactly these files: nothing is rebuilt
 # or retested after a tag exists, so a release can no longer fail for a test
@@ -33,6 +38,12 @@ concurrency:
 
 permissions:
   contents: read
+
+# onnxruntime-node (through @huggingface/transformers) downloads its CUDA 12 providers from NuGet on every Linux x64
+# install. Stacki runs the speech model on onnxruntime-web and loads none of them; the download made every install
+# depend on a host outside the npm registry, and one timeout failed a whole Check job (run 47051254279).
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
 
 jobs:
   plan:
@@ -100,6 +111,9 @@ jobs:
       # honors this field, so incompatible Macs keep their working installation.
       - name: Set the macOS update requirement
         run: node dist/scripts/release/macUpdateMetadata.js
+      # The signed, notarized app for this runner's architecture starts and works (packagedSmoke.ts).
+      - name: Start the packaged app
+        run: node dist/scripts/release/packagedSmoke.js "release/mac-arm64/Stacki.app/Contents/MacOS/Stacki"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: candidate-mac
@@ -141,6 +155,18 @@ jobs:
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
       # "Stacki Setup X.Y.Z.exe" becomes "Stacki-Setup-X.Y.Z.exe", the name latest.yml gives it.
       - run: node --experimental-strip-types scripts/release/candidate.mts --stage=normalize --directory=release
+      # The installer installs silently into a known folder, and the installed app starts and works
+      # (packagedSmoke.ts). /D must be the last argument and unquoted (NSIS).
+      - name: Install and start the packaged app
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem release -Filter 'Stacki-Setup-*.exe' | Select-Object -First 1
+          if ($null -eq $installer) { throw 'no installer in release/' }
+          $target = Join-Path $env:RUNNER_TEMP 'StackiSmoke'
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S', "/D=$target" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "the installer exited $($process.ExitCode)" }
+          node dist/scripts/release/packagedSmoke.js (Join-Path $target 'Stacki.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: candidate-windows
@@ -219,6 +245,7 @@ jobs:
           path: |
             release/*.deb
             dist/scripts/release/linuxSmoke.js
+            dist/scripts/release/packagedSmoke.js
           retention-days: 3
 
   test-linux-install:
@@ -285,9 +312,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The one job promote.mts reads: it runs only when every build and install
-  # test passed, and it proves the merged files are a complete release whose
-  # update feeds name exactly those files at their real sizes.
+  # The one job promote.mts reads: it runs only when every build, smoke test
+  # and install test passed, and it proves the merged files are a complete
+  # release whose update feeds name exactly those files at their real sizes.
   candidate:
     needs: [plan, build-mac, build-windows, build-linux, test-linux-install, build-studio]
     runs-on: ubuntu-latest

@@ -5,8 +5,17 @@ import type { MessageKey } from '../en/workspace';
 export const messages = {
   'workspace.code.addToChat': 'Zum Chat hinzufügen',
   'workspace.code.close': 'Schließen (Änderungen werden sofort gespeichert)',
+  'workspace.code.placeNext': 'Nächste Stelle in dieser Datei',
+  'workspace.code.placePosition': '{index} von {count}',
+  'workspace.code.placePrevious': 'Vorherige Stelle in dieser Datei',
   'workspace.code.title': 'Code', // same
   'workspace.files.cancel': 'Abbrechen',
+  'workspace.files.changes.close': 'Schließen',
+  'workspace.files.changes.next': 'Nächste Änderung',
+  'workspace.files.changes.position': 'Änderung {index} von {count}',
+  'workspace.files.changes.previous': 'Vorherige Änderung',
+  'workspace.files.changes.revert': 'Diese Änderung zurücknehmen',
+  'workspace.files.changes.title': 'Änderungen seit dem letzten Commit',
   'workspace.files.collapseAll': 'Ordner zuklappen',
   'workspace.files.collision.body': 'Bereits vorhanden: {names}',
   'workspace.files.collision.keepBoth': 'Beide behalten',
@@ -32,6 +41,17 @@ export const messages = {
   'workspace.files.editor.conflict.theirsHint': 'Verwirft deine ungespeicherten Änderungen',
   'workspace.files.editor.conflict.title': '{name} wurde auf dem Datenträger geändert',
   'workspace.files.editor.deleted': '{name} wurde außerhalb des Editors gelöscht',
+  'workspace.files.editor.format': 'Formatieren',
+  'workspace.files.editor.format.failed': 'Prettier konnte {name} nicht formatieren: {message}',
+  'workspace.files.editor.format.hint': 'Mit dem Prettier des Projekts formatieren',
+  'workspace.files.editor.format.ignored': '{name} wird von .prettierignore ignoriert',
+  'workspace.files.editor.format.noPrettier':
+    'Dieses Projekt hat keinen Formatierer. Füge Prettier zu seinen Entwicklungsabhängigkeiten hinzu, um Code hier und beim Speichern zu formatieren.',
+  'workspace.files.editor.format.savedAsWritten': 'Unverändert gespeichert. {reason}',
+  'workspace.files.editor.format.syntax': 'Prettier konnte {name} nicht lesen, Zeile {line}',
+  'workspace.files.editor.format.syntaxNoLine': 'Prettier konnte {name} nicht lesen',
+  'workspace.files.editor.format.unchanged': 'Bereits formatiert',
+  'workspace.files.editor.format.unsupported': 'Prettier kann diese Art von Datei nicht formatieren. Das Projekt braucht dafür vielleicht ein Prettier-Plugin.',
   'workspace.files.editor.media': 'Vorschau von {name}',
   'workspace.files.editor.recreate.body': 'Die Datei wurde gelöscht. Beim Speichern wird sie mit deinem Text neu erstellt.',
   'workspace.files.editor.recreate.confirm': 'Neu erstellen',
@@ -97,10 +117,6 @@ export const messages = {
   'workspace.files.git.tooMany':
     'Mehr als {limit} Dateien wurden geändert, daher zeigt „Dateien“ keine Git-Markierungen. Füge generierte Ordner zu .gitignore hinzu.',
   'workspace.files.git.untracked': 'Nicht verfolgt: eine neue Datei, die Git noch nicht verfolgt',
-  'workspace.files.more': {
-    one: '{count} weiteres Element nicht angezeigt',
-    other: '{count} weitere Elemente nicht angezeigt',
-  },
   'workspace.files.name': 'Name', // same
   'workspace.files.nameProblem.control': 'Ein Name darf keine Steuerzeichen enthalten',
   'workspace.files.nameProblem.empty': 'Gib einen Namen ein',

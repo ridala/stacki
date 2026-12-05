@@ -206,11 +206,13 @@ test('blocks added, removed and moved leave the others byte-identical', () => {
   assert.match(write(editor), /\* one\n\* two\n\* three\n/);
 });
 
-test('MDX imports, components and HTML blocks are kept as their own blocks', () => {
+test('MDX imports and components are kept as their own blocks; an HTML block is an HTML block', () => {
   const body = 'import Card from "../Card.astro";\n\nBefore.\n\n<Card title="Hi" />\n\n<div class="note">\nHTML\n</div>\n\nAfter.\n';
   const editor = open(body);
   const kept = [...editor.host.querySelectorAll('.stacki-markdown-kept')].map((block) => block.textContent);
-  assert.deepEqual(kept, ['import Card from "../Card.astro";', '<Card title="Hi" />', '<div class="note">\nHTML\n</div>']);
+  assert.deepEqual(kept, ['import Card from "../Card.astro";', '<Card title="Hi" />']);
+  const html = [...editor.host.querySelectorAll('.stacki-markdown-html')].map((block) => block.textContent);
+  assert.deepEqual(html, ['<div class="note">\nHTML\n</div>']);
   assert.equal(editor.projection.restricted, false);
   editor.host.querySelectorAll('p')[1].textContent = 'After, edited.';
   assert.equal(write(editor), body.replace('After.', 'After, edited.'));
@@ -265,6 +267,9 @@ function softBreaksAsSpaces(html) {
       node.data = node.data.replace(/\s*\n\s*/g, ' ');
     }
   }
+  // An indented block is printed fenced, so it reads back carrying the fence it was printed with; the fence is how a
+  // block is written, not what the editor shows.
+  template.content.querySelectorAll('pre[data-fence]').forEach((pre) => pre.removeAttribute('data-fence'));
   return template.innerHTML;
 }
 
@@ -283,5 +288,22 @@ test('every page written fresh from the editor’s HTML reads back as the same f
     const fresh = markdown.markdownFromHTML(editor.projection.html, { ...editor.parsed, lead: '', blocks: [], trail: '' }, document);
     const again = softBreaksAsSpaces(markdown.markdownHTML(markdown.parseMarkdown(fresh)));
     assert.equal(again, softBreaksAsSpaces(editor.projection.html), `${name}: printing keeps what the editor showed`);
+  }
+});
+
+test('a backslash typed just before formatting stays a backslash and the formatting stays', () => {
+  const cases = [
+    ['bold', 'a\\<strong>bold</strong>', 'a\\\\**bold**\n'],
+    ['a link', 'a\\<a href="/x">link</a>', 'a\\\\[link](/x)\n'],
+    ['the end of link text', '<a href="/x">end\\</a> after', '[end\\\\](/x) after\n'],
+    ['the end of bold', '<strong>end\\</strong> after', '**end\\\\** after\n'],
+    ['a hard break', 'one\\<br>two', 'one\\\\\\\ntwo\n'],
+  ];
+  for (const [name, html, expected] of cases) {
+    const editor = open('Old.\n');
+    editor.host.querySelector('p').innerHTML = html;
+    const written = write(editor);
+    assert.equal(written, expected, name);
+    assert.equal(write(open(written)), written, `${name}: reads back the same`);
   }
 });

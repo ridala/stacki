@@ -130,7 +130,7 @@ function VariableFileRow({ file, selected, onOpen, onSelect }: FileRowProps) {
   return (
     <div
       className={`cms-collection ${file.error ? 'broken' : ''} ${onlyGroup(file) && selected?.file === file.rel ? 'on' : ''}`}
-      title={file.rel}
+      data-tooltip={file.rel}
       onClick={() => {
         if (!file.groups.length) {
           return;
@@ -166,7 +166,7 @@ function VariableGroupRow({ group, file, index, selected, onSelect }: GroupRowPr
   return (
     <div
       className={`cms-collection ${selected && selected.file === file && selected.index === index ? 'on' : ''}`}
-      title={group.columns.map((column) => column.selector).join(',\n')}
+      data-tooltip={group.columns.map((column) => column.selector).join(',\n')}
       onClick={() => onSelect({ file, index })}
     >
       <VariableIcon size={14} />
@@ -202,7 +202,7 @@ function VariableSourceBadge({ kind }: { readonly kind: 'workspace' | 'library' 
   const label = kind === 'library' ? translate('variables.source.library') : translate('variables.source.workspace');
   const detail = kind === 'library' ? translate('variables.source.libraryDetail') : translate('variables.source.workspaceDetail');
   return (
-    <span className="vars-scope" title={detail}>
+    <span className="vars-scope" data-tooltip={detail}>
       {label}
     </span>
   );

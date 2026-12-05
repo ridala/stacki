@@ -11,7 +11,7 @@ import {
   type PreviewPriority,
   type PreviewQueue,
 } from '../../../shared/properties/previewQueue';
-import { PREVIEW_SNAPSHOT_LIMITS, type PreviewSnapshotMessage } from '../../../shared/properties/previewSnapshot';
+import { PREVIEW_SNAPSHOT_LIMITS, type PreviewSnapshotMessage, type SnapshotBox, type SnapshotPaint } from '../../../shared/properties/previewSnapshot';
 import { nextTileState, readPageReason, TILE_IDLE, type TileEvent, type TileState, type TileUnavailable } from '../../../shared/properties/previewTile';
 import { NO_PERSISTENCE, type HeldSnapshot, type SnapshotPersistence } from './snapshotPersistence';
 
@@ -44,7 +44,8 @@ export type ProduceOutcome =
   | { readonly kind: 'unchanged'; readonly key: string }
   | { readonly kind: 'empty'; readonly reason: string }
   | { readonly kind: 'timeout' }
-  | { readonly kind: 'unresolved' };
+  | { readonly kind: 'unresolved' }
+  | { readonly kind: 'abandoned' };
 
 /** Renders one tile. `knownKey` is the key already held: the route answers `unchanged` without drawing when it still matches. */
 export type Producer = (source: TileSource, knownKey: string | undefined) => Promise<ProduceOutcome>;
@@ -56,10 +57,26 @@ export interface TileRequest {
   readonly order: number;
 }
 
+/**
+ * Where a card's live frame sits and how its card is painted: taken from the frame's first answer and kept for as long
+ * as that frame lives. A later snapshot (its page settled again, or a hover changed it) is stored for the next opening
+ * but never moves or rescales the component on screen.
+ */
+export interface LivePlacement {
+  readonly box: SnapshotBox;
+  readonly paint: SnapshotPaint;
+}
+
 export interface StoreOptions {
   readonly persistence?: SnapshotPersistence;
   readonly now?: () => number;
   readonly concurrency?: number;
+  /**
+   * Whether a tile's card holds its live frame. With it, the store renders only tiles asked for as visible, each once
+   * per card (a card that has its live frame is never rendered again while it stays), and a stored picture is what a
+   * card shows until its live frame answers.
+   */
+  readonly live?: (id: string) => boolean;
 }
 
 export class PreviewSnapshotStore {
@@ -71,12 +88,19 @@ export class PreviewSnapshotStore {
   private readonly reading = new Set<string>();
   // Tiles a person asked to try again: their next render skips the project's own instance and uses sample data.
   private readonly sampleOnly = new Set<string>();
+  // The people waiting on a retry's outcome, by tile: told the reason when it fails again, nothing when it draws.
+  private readonly retryWaiters = new Map<string, (reason: TileUnavailable | undefined) => void>();
+  // Each tile's placement from its last render's first answer; bounded by the tiles of the project.
+  private readonly placements = new Map<string, LivePlacement>();
+  // Tiles whose last render failed while a stored picture was kept: their card shows that picture, as nothing live comes.
+  private readonly fellBackTiles = new Set<string>();
   private queue: PreviewQueue = EMPTY_PREVIEW_QUEUE;
   private version = 0;
   private closed = false;
   private readonly persistence: SnapshotPersistence;
   private readonly now: () => number;
   private readonly concurrency: number;
+  private readonly live: ((id: string) => boolean) | undefined;
 
   constructor(
     private readonly projectKey: string,
@@ -86,6 +110,7 @@ export class PreviewSnapshotStore {
     this.persistence = options.persistence ?? NO_PERSISTENCE;
     this.now = options.now ?? Date.now;
     this.concurrency = options.concurrency ?? PREVIEW_QUEUE_LIMITS.concurrencyMax;
+    this.live = options.live;
     assert(this.concurrency >= 1, 'The store renders at least one at a time');
     assert(this.concurrency <= PREVIEW_QUEUE_LIMITS.concurrencyMax, 'The store renders within the queue bound');
   }
@@ -110,6 +135,41 @@ export class PreviewSnapshotStore {
     return this.held.peek(id);
   }
 
+  /** Where the tile's live frame sits: fixed by the frame's first answer, else the stored picture's, else unknown. */
+  placement(id: string): LivePlacement | undefined {
+    const placed = this.placements.get(id);
+    if (placed !== undefined) {
+      return placed;
+    }
+    const held = this.held.peek(id);
+    return held === undefined ? undefined : { box: held.box, paint: held.paint };
+  }
+
+  /** Whether the tile's render failed and its stored picture is all it will show. */
+  fellBack(id: string): boolean {
+    return this.fellBackTiles.has(id);
+  }
+
+  /**
+   * The fill most of the project's cards have: its pages' background. A card whose own is not known yet is painted with
+   * it, so a card's background is the same before its component arrives as after.
+   */
+  commonFill(): string | undefined {
+    const counts = new Map<string, number>();
+    for (const placed of this.placements.values()) {
+      counts.set(placed.paint.fill, (counts.get(placed.paint.fill) ?? 0) + 1);
+    }
+    let best: string | undefined;
+    let bestCount = 0;
+    for (const [fill, count] of counts) {
+      if (count > bestCount) {
+        best = fill;
+        bestCount = count;
+      }
+    }
+    return best === 'transparent' ? undefined : best;
+  }
+
   /** Marks tiles as wanted, in the order and priority given; a tile with a picture is checked, never blanked. */
   request(requests: readonly TileRequest[]): void {
     if (this.closed) {
@@ -124,6 +184,10 @@ export class PreviewSnapshotStore {
       if (state.kind === 'idle' || (state.kind === 'ready' && this.held.peek(source.id) === undefined)) {
         // Idle: a stored picture may exist. Ready without its picture in memory: it was evicted, bring it back.
         this.load(source.id);
+      }
+      if (this.live !== undefined && priority !== 'visible') {
+        // Live cards load what is on screen and nothing else: the rest show their stored picture until scrolled to.
+        continue;
       }
       if (this.needsRender(source.id)) {
         const before = this.queue;
@@ -141,17 +205,29 @@ export class PreviewSnapshotStore {
     this.queue = reprioritize(this.queue, priorities);
   }
 
-  /** A person asked again for a tile that failed. */
-  retry(id: string): void {
+  /**
+   * A person asked again for a tile that failed: it renders with sample data. Resolves with the reason when that
+   * fails too (the caller says why, so the button never does nothing), and with undefined once it draws.
+   */
+  retry(id: string): Promise<TileUnavailable | undefined> {
     const state = this.tile(id);
     const source = this.sources.get(id);
-    if (state.kind !== 'unavailable' || source === undefined) {
-      return;
+    if (state.kind !== 'unavailable') {
+      return Promise.resolve(undefined);
+    }
+    if (source === undefined) {
+      return Promise.resolve(state.reason);
     }
     this.sampleOnly.add(id);
     this.dispatch(id, { kind: 'retry' });
+    assert(this.tile(id).kind === 'queued', 'A retried tile waits for its render');
     this.queue = enqueue(this.queue, { id, priority: 'visible', order: -1 });
+    const outcome = new Promise<TileUnavailable | undefined>((resolve) => {
+      this.retryWaiters.get(id)?.(undefined);
+      this.retryWaiters.set(id, resolve);
+    });
     this.pump();
+    return outcome;
   }
 
   /** Forgets what is waiting, for a project that closed or a dev server that restarted; pictures are kept. */
@@ -168,6 +244,7 @@ export class PreviewSnapshotStore {
   /** The dev server moved: every kept picture is checked again on its next request, and failures may be retried. */
   invalidateChecks(): void {
     this.checkedAtMs.clear();
+    this.fellBackTiles.clear();
     for (const [id, state] of this.states) {
       if (state.kind === 'unavailable') {
         this.states.set(id, TILE_IDLE);
@@ -179,6 +256,10 @@ export class PreviewSnapshotStore {
   close(): void {
     this.closed = true;
     this.queue = cancelAll(this.queue);
+    for (const waiter of this.retryWaiters.values()) {
+      waiter(undefined);
+    }
+    this.retryWaiters.clear();
     this.listeners.clear();
   }
 
@@ -189,6 +270,13 @@ export class PreviewSnapshotStore {
     }
     if (state.kind === 'ready' && state.refreshing) {
       return false;
+    }
+    if (this.live !== undefined) {
+      // A tile that failed and fell back to its picture is not tried again on every scroll: a retry or a new server does.
+      if (this.fellBackTiles.has(id)) {
+        return false;
+      }
+      return !this.live(id);
     }
     const checked = this.checkedAtMs.get(id);
     return checked === undefined || this.now() - checked > REVALIDATE_AFTER_MS;
@@ -212,6 +300,9 @@ export class PreviewSnapshotStore {
       }
       if (this.held.peek(id) === undefined) {
         this.held.set(id, stored, stored.bytes);
+      }
+      if (!this.placements.has(id)) {
+        this.placements.set(id, { box: stored.box, paint: stored.paint });
       }
       if (this.tile(id).kind !== 'ready') {
         this.dispatch(id, { kind: 'rendered', key: stored.key, attempt: stored.attempt });
@@ -242,17 +333,50 @@ export class PreviewSnapshotStore {
     this.queue = finish(this.queue, id);
     if (!this.closed) {
       this.settle(id, outcome);
+      this.answerRetry(id);
       this.pump();
     }
   }
 
+  private answerRetry(id: string): void {
+    const waiter = this.retryWaiters.get(id);
+    if (waiter === undefined) {
+      return;
+    }
+    this.retryWaiters.delete(id);
+    const state = this.tile(id);
+    assert(state.kind !== 'rendering', 'A settled tile is no longer rendering');
+    waiter(state.kind === 'unavailable' ? state.reason : undefined);
+  }
+
   private settle(id: string, outcome: ProduceOutcome): void {
+    if (outcome.kind === 'snapshot') {
+      // A render's first answer places its frame; later ones (accept) only update what is stored.
+      this.placements.set(id, { box: outcome.message.box, paint: outcome.message.paint });
+    }
+    this.store(id, outcome);
+  }
+
+  private store(id: string, outcome: ProduceOutcome): void {
+    this.fellBackTiles.delete(id);
     switch (outcome.kind) {
       case 'snapshot': {
         const message = outcome.message;
-        const held: HeldSnapshot = { key: message.key, html: message.html, box: message.box, attempt: message.attempt, bytes: message.html.length };
+        const held: HeldSnapshot = {
+          key: message.key,
+          html: message.html,
+          box: message.box,
+          attempt: message.attempt,
+          paint: message.paint,
+          bytes: message.html.length,
+        };
         assert(held.bytes <= PREVIEW_SNAPSHOT_LIMITS.htmlCharsMax, 'A parsed snapshot is within its bound');
         if (!this.held.set(id, held, held.bytes)) {
+          if (this.live?.(id) === true) {
+            // Too large to keep as a still picture, but its live frame draws it: the card shows the frame.
+            this.dispatch(id, { kind: 'rendered', key: held.key, attempt: held.attempt });
+            return;
+          }
           this.dispatch(id, { kind: 'failed', reason: { kind: 'too-large' } });
           return;
         }
@@ -266,19 +390,44 @@ export class PreviewSnapshotStore {
         this.dispatch(id, { kind: 'unchanged' });
         return;
       case 'empty':
-        this.dispatch(id, { kind: 'failed', reason: readPageReason(outcome.reason) });
+        this.fail(id, outcome);
         return;
       case 'timeout':
-        this.dispatch(id, { kind: 'failed', reason: { kind: 'timeout' } });
+        this.fail(id, outcome);
         return;
       case 'unresolved':
-        this.dispatch(id, { kind: 'failed', reason: { kind: 'no-server' } });
+        this.fail(id, outcome);
+        return;
+      case 'abandoned':
+        // Nobody was looking: the tile waits to be asked again, keeping any picture it has.
+        if (this.tile(id).kind === 'rendering') {
+          this.states.set(id, this.held.peek(id) === undefined ? TILE_IDLE : this.tile(id));
+          this.changed();
+        }
         return;
       default: {
         const exhaustive: never = outcome;
         return exhaustive;
       }
     }
+  }
+
+  /** A render failed: a tile with a stored picture keeps it and shows it from now on; one without says why. */
+  private fail(id: string, outcome: Extract<ProduceOutcome, { readonly kind: 'empty' | 'timeout' | 'unresolved' }>): void {
+    const reason: TileUnavailable =
+      outcome.kind === 'empty' ? readPageReason(outcome.reason) : outcome.kind === 'timeout' ? { kind: 'timeout' } : { kind: 'no-server' };
+    if (this.tile(id).kind === 'ready') {
+      this.fellBackTiles.add(id);
+    }
+    this.dispatch(id, { kind: 'failed', reason });
+  }
+
+  /** A later snapshot from a tile's live frame: its page settled again (a font, a picture, a script). */
+  accept(id: string, message: PreviewSnapshotMessage): void {
+    if (this.closed || this.tile(id).kind !== 'ready') {
+      return;
+    }
+    this.store(id, { kind: 'snapshot', message });
   }
 
   /** Marks a tile unavailable at once, for a reason known before any render (no server, no file). */

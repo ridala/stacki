@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# onnxruntime-node (through @huggingface/transformers) downloads its CUDA 12 providers from NuGet on every Linux x64
+# install. Stacki runs the speech model on onnxruntime-web and loads none of them; the download made every install
+# depend on a host outside the npm registry, and one timeout failed a whole Check job (run 47051254279).
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+
 jobs:
   preflight:
     runs-on: ubuntu-latest
@@ -61,6 +67,9 @@ jobs:
       - run: npm install --global npm@11.21.2
       - run: npm ci
       - run: npm --prefix studio ci
+      # The bake tests' fixture site, outside the Studio verify's time-limited test batches (check.yml says why).
+      - if: steps.plan.outputs.run_tests == 'true'
+        run: npm --prefix studio/test/fixtures/site ci --ignore-scripts --no-audit --no-fund
       - if: steps.plan.outputs.run_tests == 'true'
         run: |
           sudo chown root:root node_modules/electron/dist/chrome-sandbox

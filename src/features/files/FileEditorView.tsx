@@ -5,20 +5,29 @@
 //
 // A file that is the one open on the canvas is not edited here: the page editor already writes it (single writer),
 // so the host passes that editor in (`liveEditor`) and it is shown in this frame instead.
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { Extension } from '@codemirror/state';
 import { FILE_EXPLORER_LIMITS, baseName, type ExplorerPath } from '../../../shared/ipc/fileExplorer';
+import { readPreferences } from '../../ipc/preferencesBridge';
+import { formatShortcutLabel, useCodeFormat } from '../../ui/useCodeFormat';
+import { PointerMenu, type PointerMenuPoint } from '../../ui/PointerMenu';
+import { currentDesktopPlatform } from '../../lib/shortcutLabel';
 import { useFormat, useTranslate } from '../../lib/i18n/useTranslate';
-import CodeEditor from '../../ui/CodeEditor';
+import CodeEditor, { type CodeEditorHandle } from '../../ui/CodeEditor';
 import { choiceDialog, confirmDialog } from '../../ui/ConfirmDialog';
 import { EmptyState } from '../../ui/EmptyState';
-import { CloseIcon, WarningTriangleIcon } from '../../ui/Icons';
+import { CanvasIcon, CloseIcon, WarningTriangleIcon } from '../../ui/Icons';
 import { sourceCandidates } from '../../ui/AssetThumb';
+import { tooltipAnchor, tooltipHost, useDelayedPlacement, type TooltipAnchor } from '../../ui/delayedTooltip';
+import FittedTooltip from '../../ui/FittedTooltip';
 import { codeIndentStyleFor } from '../../ui/codeIndentStyle';
 import { explorerErrorText } from './filesActions';
 import { allowClose, guardClose, onCloseRequested } from './filesBridge';
-import { closeEditor, noteEditorDirty, registerEditorSettler, settleOpenEditor, type Settled } from './fileEditorControl';
-import type { FilesToastKind } from './filesHost';
+import { FileChangePanelPortal } from './FileChangePanel';
+import { useFileChanges } from './useFileChanges';
+import { closeEditor, noteEditorDirty, openInCanvas, registerEditorSaver, registerEditorSettler, settleOpenEditor, type Settled } from './fileEditorControl';
+import type { CanvasOpener, FilesToastKind } from './filesHost';
 import { gitMarksOf, updateFilesView, useFilesView } from './filesState';
 import { editorLanguageFor } from './fileLanguage';
 import { GitStatusBadge, gitTone } from '../../ui/GitStatus';
@@ -38,6 +47,8 @@ export interface FileEditorViewProps {
   readonly codeExtensions?: Extension | undefined;
   /** The page editor, when this file is the one open on the canvas. */
   readonly liveEditor: ReactNode;
+  /** Opens an `.astro` file on the canvas (filesHost.ts); absent where there is no canvas, and the button is left out. */
+  readonly canvasOpener?: CanvasOpener | undefined;
 }
 
 export default function FileEditorView(props: FileEditorViewProps) {
@@ -63,7 +74,7 @@ function LiveFrame(props: FileEditorViewProps & { readonly name: string }) {
         status={translate('workspace.files.editor.canvas')}
         onClose={() => void closeEditor(props.projectPath)}
       >
-        {undefined}
+        <OpenInCanvasButton projectPath={props.projectPath} path={props.path} canvasOpener={props.canvasOpener} />
       </EditorHead>
       <div className="files-editor-body files-editor-live">{props.liveEditor}</div>
     </div>
@@ -80,6 +91,18 @@ function TextOrMedia(props: FileEditorViewProps & { readonly name: string; reado
   }, [projectPath, path, name, showToast, translate]);
   const document = useFileDocument(projectPath, path, deleted);
   const save = useSave(props, document);
+  const editorHandle = useRef<CodeEditorHandle | undefined>(undefined);
+  const draft = document.text?.session.draft;
+  const format = useCodeFormat({ projectPath, path, name, readText: () => draft, handle: editorHandle, notify: showToast });
+  // Cmd+S and the Save button: formatted first when the person turned Format on save on. A close or a switch
+  // (useSettler) saves the text as written, so leaving a file never waits on Prettier.
+  const saveFormatted = useCallback(async (): Promise<boolean> => {
+    const preferences = await readPreferences().catch(() => undefined);
+    if (preferences?.formatOnSave === true) {
+      await format.run('save');
+    }
+    return save();
+  }, [format, save]);
   useDirtyReport(projectPath, path, { dirty: document.dirty });
   useSettler(name, document, save);
   const { load, text } = document;
@@ -97,7 +120,7 @@ function TextOrMedia(props: FileEditorViewProps & { readonly name: string; reado
       onKeyDown={(event) => {
         if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 's') {
           event.preventDefault();
-          void save();
+          void saveFormatted();
         }
       }}
     >
@@ -108,22 +131,26 @@ function TextOrMedia(props: FileEditorViewProps & { readonly name: string; reado
             {translate('workspace.files.editor.changedOnDisk')}
           </button>
         )}
+        {load.kind === 'text' && <OpenInCanvasButton projectPath={projectPath} path={path} canvasOpener={props.canvasOpener} />}
+        {load.kind === 'text' && <FormatButton platform={props.platform} busy={format.busy || document.saving} onFormat={() => void format.run('manual')} />}
         {load.kind === 'text' && (
-          <button type="button" className="primary files-editor-save" disabled={!document.dirty || document.saving} onClick={() => void save()}>
+          <button type="button" className="primary files-editor-save" disabled={!document.dirty || document.saving} onClick={() => void saveFormatted()}>
             {translate('workspace.files.editor.save')}
           </button>
         )}
       </EditorHead>
       <div className="files-editor-body">
         {load.kind === 'text' && text !== undefined && (
-          <CodeEditor
+          <TextEditor
             key={path}
-            language={editorLanguageFor(name)}
-            {...(codeIndentStyleFor(path) === 'spaces' ? { indentation: 'spaces' as const } : {})}
-            stickyHeaders={false}
-            extensions={props.codeExtensions}
-            value={text.session.draft}
-            onChange={(draft: string) => document.edit(draft)}
+            projectPath={projectPath}
+            path={path}
+            name={name}
+            draft={text.session.draft}
+            codeExtensions={props.codeExtensions}
+            handle={editorHandle}
+            onEdit={(edited) => document.edit(edited)}
+            onFormat={() => void format.run('manual')}
           />
         )}
         {load.kind === 'other' && load.content.kind === 'media' && (
@@ -153,6 +180,70 @@ function TextOrMedia(props: FileEditorViewProps & { readonly name: string; reado
         )}
       </div>
     </div>
+  );
+}
+
+// One file's text editor with its change markers, mounted again for each file (keyed by path), so the markers'
+// bridge belongs to exactly one editor and never carries one file's committed text into another's.
+function TextEditor(props: {
+  readonly projectPath: string;
+  readonly path: ExplorerPath;
+  readonly name: string;
+  readonly draft: string;
+  readonly codeExtensions: Extension | undefined;
+  /** Set while the editor is mounted: Format replaces the text through it, as an edit that can be undone. */
+  readonly handle: MutableRefObject<CodeEditorHandle | undefined>;
+  readonly onEdit: (draft: string) => void;
+  /** ⇧⌥F while the editor has the cursor, and Format in its right-click menu. */
+  readonly onFormat: () => void;
+}) {
+  const translate = useTranslate();
+  const { projectPath, path, codeExtensions } = props;
+  const language = editorLanguageFor(props.name);
+  const indentation = codeIndentStyleFor(path) === 'spaces' ? ('spaces' as const) : undefined;
+  const changes = useFileChanges(projectPath, path, { language, indentation });
+  // Read when the editor is made, as CodeEditor reads every extension.
+  const extensions = useMemo(() => [codeExtensions ?? [], changes.extension], [codeExtensions, changes]);
+  // Lines asked for by whoever opened the file (an import's declaration): centred and banded once per ask.
+  const editor = useFilesView(projectPath).editor;
+  const reveal = editor?.path === path ? editor.reveal : undefined;
+  const [menuAt, setMenuAt] = useState<PointerMenuPoint | undefined>(undefined);
+  const formatLabel = translate('workspace.files.editor.format');
+  return (
+    <>
+      {/* `display: contents` keeps the editor's own layout; the wrapper only hears the right click. */}
+      <div
+        className="files-editor-menu-area"
+        style={{ display: 'contents' }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setMenuAt({ left: event.clientX, top: event.clientY });
+        }}
+      >
+        <CodeEditor
+          language={language}
+          {...(indentation === undefined ? {} : { indentation })}
+          stickyHeaders={false}
+          extensions={extensions}
+          value={props.draft}
+          handle={props.handle}
+          onChange={props.onEdit}
+          onFormat={props.onFormat}
+          revealLine={reveal?.line}
+          revealLineLast={reveal?.lineLast}
+          revealSerial={reveal?.serial}
+        />
+      </div>
+      {menuAt !== undefined && (
+        <PointerMenu
+          at={menuAt}
+          label={formatLabel}
+          onClose={() => setMenuAt(undefined)}
+          entries={[{ kind: 'item', id: 'format', label: formatLabel, shortcut: formatShortcutLabel(currentDesktopPlatform()), onSelect: props.onFormat }]}
+        />
+      )}
+      <FileChangePanelPortal bridge={changes} path={path} />
+    </>
   );
 }
 
@@ -197,6 +288,59 @@ function EditorHead(props: {
       </span>
     </div>
   );
+}
+
+// Open in canvas, beside Save and quieter than it: the plain (secondary) button, so Save stays the one blue action. Shown
+// only for a file the canvas has a place for; the open saves the file's unsaved text first (fileEditorControl.ts). In a
+// narrow header the label gives way to the icon (files.css), and the app's tooltip names it then, never a native title.
+function OpenInCanvasButton(props: { readonly projectPath: string; readonly path: ExplorerPath; readonly canvasOpener: CanvasOpener | undefined }) {
+  const translate = useTranslate();
+  const placement = useDelayedPlacement(placeTip);
+  const open = props.canvasOpener?.(props.path);
+  if (open === undefined) {
+    return undefined;
+  }
+  const label = translate('componentCanvas.menu.open');
+  const shown = placement.value;
+  // The tooltip only stands in for a hidden label: a label on screen already says it.
+  const showTip = (button: HTMLElement): void => {
+    const words = button.querySelector('.files-editor-canvas-label');
+    if (words instanceof HTMLElement && words.offsetWidth === 0) {
+      placement.show(button);
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="files-editor-canvas"
+        aria-label={label}
+        onMouseEnter={(event) => showTip(event.currentTarget)}
+        onMouseLeave={placement.hide}
+        onFocus={(event) => showTip(event.currentTarget)}
+        onBlur={placement.hide}
+        onClick={() => {
+          placement.hide();
+          void openInCanvas(props.projectPath, props.path, open);
+        }}
+      >
+        <CanvasIcon size={12} />
+        <span className="files-editor-canvas-label">{label}</span>
+      </button>
+      {shown === undefined
+        ? undefined
+        : createPortal(
+            <FittedTooltip role="tooltip" hidden anchor={shown.anchor}>
+              {label}
+            </FittedTooltip>,
+            shown.host,
+          )}
+    </>
+  );
+}
+
+function placeTip(element: HTMLElement): { readonly anchor: TooltipAnchor; readonly host: HTMLElement } {
+  return { anchor: tooltipAnchor(element.getBoundingClientRect()), host: tooltipHost(element) };
 }
 
 function MediaPreview(props: { readonly kind: 'image' | 'video' | 'audio'; readonly source: string; readonly name: string }) {
@@ -250,6 +394,16 @@ function useSave(props: FileEditorViewProps & { readonly name: string }, documen
       }
     }
   }, [document, name, showToast, translate]);
+}
+
+function FormatButton(props: { readonly platform: string; readonly busy: boolean; readonly onFormat: () => void }) {
+  const translate = useTranslate();
+  const shortcut = formatShortcutLabel(props.platform);
+  return (
+    <FilesTipButton label={`${translate('workspace.files.editor.format.hint')} (${shortcut})`} disabled={props.busy} onClick={props.onFormat}>
+      {translate('workspace.files.editor.format')}
+    </FilesTipButton>
+  );
 }
 
 async function askConflict(name: string, document: FileDocument, translate: Translate): Promise<void> {
@@ -320,6 +474,15 @@ function useSettler(name: string, document: FileDocument, save: () => Promise<bo
         return 'cancel';
       }),
     [translate],
+  );
+  // Open in canvas saves through here: true once the disk holds the text, whether or not there was anything to write.
+  useEffect(
+    () =>
+      registerEditorSaver(async (): Promise<boolean> => {
+        const { document: current, save: saveNow } = latest.current;
+        return current.dirty ? saveNow() : true;
+      }),
+    [],
   );
   useEffect(
     () =>

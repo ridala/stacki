@@ -12,10 +12,10 @@ export const messages = {
   'cmsBackend.config.notListed': '{collection} non è tra le collezioni della configurazione dei contenuti.',
   'cmsBackend.config.tooLarge': 'La configurazione dei contenuti è troppo grande per essere modificata qui.',
   'cmsBackend.connection.cannotTest': 'Questa connessione non può essere testata.',
+  'cmsBackend.content.installing': 'Installazione delle dipendenze… Le collezioni di contenuti si caricano al termine.',
   'cmsBackend.content.unreadable': 'Impossibile leggere la collezione di contenuti.',
   'cmsBackend.data.parseFailed': 'Impossibile analizzare {file} — {detail}',
   'cmsBackend.data.readFailed': 'Impossibile leggere {file} — {detail}',
-  'cmsBackend.data.tooLarge': '{file} è troppo grande per essere modificato qui.',
   'cmsBackend.data.unreadableFormat': 'Stacki non sa ancora leggere i file di dati {extension}.',
   'cmsBackend.entries.customLoader':
     '{collection} è generata da un loader di questo progetto, non è archiviata in un file. Le sue voci vengono ricostruite da zero a ogni sincronizzazione, quindi qualsiasi modifica scritta qui verrebbe sovrascritta.',

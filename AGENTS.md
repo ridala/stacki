@@ -19,6 +19,17 @@ rationale, write the rationale — in this document, in comments, in commit
 messages. A stated reason lets the reader evaluate the decision, not just obey
 it.
 
+**Small, compartmentalized vertical features.** This is the owner's goal for the
+structure of the app. Each product feature lives in its own folder and owns its
+panel, state, bridge, styles and tests, so a change inside one feature cannot
+break another. Features meet only through lower layers (`shared/`, `src/ui`,
+`src/lib`, `src/ipc`, `src/editor`) or through an entry file the boundary rule
+names. A file that mixes unrelated jobs is split by job. Structure is judged by
+what changes together, never by counts: no check limits lines per file or
+function, files per folder, or modules in a graph, because every such quota we
+had was met by cramming or splitting code to fit the number instead of by better
+structure (§16, and `docs/engineering-plan.md` for the boundary work).
+
 ## Non-negotiables
 
 1. **No `any`.** Use `unknown` and narrow.
@@ -36,9 +47,19 @@ it.
    (`Result`); programmer errors are assertions that crash (§9).
 9. **Put a limit on everything.** Every loop, queue, retry, and collection has
    a stated upper bound (§10).
-10. **Assert invariants.** Preconditions, postconditions, and invariants are
-    checked at runtime; core logic averages at least two assertions per
-    function (§9).
+10. **Assert invariants.** Preconditions, postconditions, and invariants that
+    types cannot express are checked at runtime (§9).
+11. **No limit on user content — this rule overrides every other rule here,
+    including 9 and §10.** Stacki works with any size page, project, file,
+    collection, tree or stylesheet a user has. Code never rejects, truncates,
+    refuses to render, or asserts on user content because it exceeds a fixed
+    count or size. Loops over user content are still bounded, but the bound is
+    derived from the input itself (a walk visits at most the nodes it was
+    given), never a fixed constant. Fixed limits are allowed only where the
+    outside world imposes them: platform maximums, data from third-party
+    services, and untrusted input from outside the user's project. Where a huge
+    input would be slow, make it fast (batch, virtualize, work incrementally);
+    never cap it.
 
 ## tsconfig (required flags)
 
@@ -308,10 +329,18 @@ Because of `asserts condition`, each assertion also narrows for the compiler —
 runtime check and type information from one statement.
 
 Rules:
-- **Assert preconditions, postconditions, and invariants.** Core logic averages
-  a minimum of two assertions per function. Boundary parsers already validate
-  input, so internal assertions target *internal* invariants — the assumptions
-  your own code makes.
+- **Assert preconditions, postconditions, and invariants** that the types do not
+  already prove. Boundary parsers already validate input, so internal assertions
+  target *internal* invariants — the assumptions your own code makes. There is
+  no per-function quota to meet: a count rewards restating what a parser or a
+  type already proved (`assert(path.length > 0)` after a parser that refuses an
+  empty path), and between September and November 2026 about a dozen commits
+  added assertions only to lift an average. One assertion that can fail is worth
+  more than three that cannot.
+- **No machine counts assertions.** The policy scan's floor on `shared/`'s
+  average (0.57 per function) was removed on 2026-12-01 by the owner's decision
+  (D1, `docs/engineering-plan.md`). What a machine holds is the shape
+  (`stacki/no-compound-assert`); whether an assertion can fail is review.
 - **Pair assertions.** For every property you enforce, find at least two code
   paths that check it: assert before writing to disk *and* after reading back;
   assert at the producer *and* the consumer.
@@ -330,18 +359,32 @@ Rules:
 
 ### 10. Bounds — put a limit on everything
 
+Bounds on user content follow Non-negotiable 11: derived from the input, never
+a fixed cap.
+
 In reality, everything has a limit; code that doesn't state its limits will find
 them in production, as a tail-latency spike or an OOM. Violations must fail
 fast, near their cause.
 
 - **Every loop has a provable upper bound.** `while (true)` is reserved for
   event loops, and those must assert progress or an explicit iteration cap.
-- **Queues, retries, batches, pages, and caches are capped** — the constants
-  live in `LIMITS` (§5), enforcement lives at the boundary or the point of
-  accumulation. Hit the limit → backpressure or fail fast, never silent growth.
+- **Queues, retries, batches, caches, and data from outside the user's project
+  are capped** — the constants live in `LIMITS` (§5), enforcement lives at the
+  boundary or the point of accumulation. Hit the limit → backpressure or fail
+  fast, never silent growth. User content (pages, trees, files, entries, rules)
+  is never capped by a constant; its loops are bounded by the input's own size.
 - **Parsers enforce maximum lengths** on strings and arrays (§2).
 - **Prefer iteration to recursion.** Recursion needs a justified, asserted depth
   bound; an unbounded stack is an unbounded loop by another name.
+- **A bound and a budget are different things.** A bound in tooling or a test
+  that only makes a walk end (files scanned, modules visited, suites found) is a
+  runaway guard: set it ten times above today's size or more, say so in its
+  comment, and never pin it to the current size. A budget, a number the code
+  must stay under, belongs only where a real limit exists (a host's upload
+  limit, a size that installed clients refuse) or where a user feels the cost,
+  and it measures that cost directly (the startup bundle's contents, not a
+  module count). A budget raised again and again to admit the next feature is
+  measuring the wrong thing: replace it.
 
 ### 11. Function shape and control flow
 
@@ -474,6 +517,25 @@ A file is read top-down on first read, so put important things near the top.
 - When no better order exists, sort alphabetically — big-endian naming (§12)
   makes related items adjacent.
 
+**Features are vertical slices.** A feature folder (`src/features/<feature>/`,
+`studio/src/features/<feature>/`) holds everything the feature needs, and its
+tests mirror it (`test/renderer/<feature>/`). Put a new capability in its own
+feature folder rather than growing a neighbour. Code two features need moves
+down a layer (a widget to `src/ui`, a contract to `shared/`); it is not imported
+sideways. One file, one job: a module that holds a parser, its UI and its
+storage is three modules.
+
+What holds this today, and what does not yet:
+
+- `stacki/source-layers` (`eslint.config.mjs`) holds Desktop's renderer layers
+  (`lib → ipc → editor → ui → features → app`), feature-to-feature imports
+  (only along the listed `featureEdges`), and the Electron and `shared/` areas.
+- Not yet held: `src/app` may import any file inside any feature, a feature's
+  internals are not separated from its entry files, Studio
+  (`studio/eslint.config.ts`) has no layer or feature rule, and nothing checks
+  for import cycles. `docs/engineering-plan.md` stages a check for each, with a
+  baseline that may only shrink.
+
 ### 17. Dependencies and tooling — a small, sharp toolbox
 
 Dependencies bring supply-chain risk, safety and performance unknowns, and slow
@@ -515,6 +577,7 @@ installs; their cost is amplified through everything built on them.
 | non-null assertion `x!` | handle `undefined` explicitly; restructure so it's unneeded |
 | `null` and `undefined` both used | `undefined` for absence, consistently |
 | unbounded `while` / growing queue | stated limit in `LIMITS`; fail fast at the bound |
+| fixed count/size cap on user content (page nodes, files, entries, CSS rules) | a bound derived from the input; make large inputs fast, never reject them |
 | unbounded recursion | iteration, or a justified asserted depth bound |
 | `assert(a && b)` | `assert(a); assert(b);` |
 | `if (!(index >= count))` | positive form: `if (index < count) … else …` |
@@ -537,8 +600,10 @@ boundary parser accepts them. GitHub Actions runs the equivalent of
 `env -u ELECTRON_RUN_AS_NODE npm test`, which includes strict TypeScript,
 ESLint, production builds, contract tests, and the complete regression suite.
 
-- Type-level behavior is tested too: `expectTypeOf` (vitest) or `tsd` for
-  public API types, exhaustiveness helpers, and brand separation.
+- Type-level behavior is tested too, in a `.ts` suite that the compiler checks:
+  a line that must not compile carries `// @ts-expect-error` with its reason
+  (brand separation, exhaustiveness helpers, readonly contracts). The repository
+  has no vitest or tsd; Desktop suites run under `node:test`.
 - One parse-test per contract: known-good passes; each known-bad shape fails.
 - **Test the negative space exhaustively** — not only valid data but invalid
   data, and valid data as it becomes invalid. Bugs live on that boundary (§9).
@@ -546,9 +611,26 @@ ESLint, production builds, contract tests, and the complete regression suite.
   message.
 - Runtime tests target the pure, `Result`-returning core; boundary code is thin
   enough to need only smoke tests.
-- Where a state machine exists, property-based tests (e.g. fast-check) hunt the
-  transitions you didn't think of. A fuzzer proves the presence of bugs, never
-  their absence — the mental model and its assertions come first.
+- Where a state machine exists, seeded random runs hunt the transitions you
+  didn't think of (the simulator in `test/simulator/` is the model: a fixed seed
+  reproduces a failure). The repository has no fast-check. A fuzzer proves the
+  presence of bugs, never their absence — the mental model and its assertions
+  come first.
+- **Test behaviour, not spelling.** Drive the module through its public entry and
+  check what it does. Avoid tests that read a source file and match it with a
+  regular expression (they break on a harmless rename and pass on a real bug),
+  tests that pin a count which grows with every feature (`handlers.size === 349`),
+  and fixed pauses (the timing scan, `scripts/gate/testTimingScan.ts`, refuses new
+  ones; wait on the state you read instead). Where a source scan is the only way
+  to hold a rule (no native `<select>`, a stable scrollbar gutter), make it a lint
+  rule or one named scanner with an allowlist, not a regex in a feature's suite.
+- **Pick the tests that prove your change.** While working, run the suites for
+  the folders you touched: `env -u ELECTRON_RUN_AS_NODE npm test -- <folder>/`.
+  Endurance suites prove the app survives a long session, not your change:
+  they carry `tier: 'nightly'` in `scripts/gate/testSuites.ts`, leave the full
+  gate, the shards and the push, and run every night and on every release
+  candidate (`npm test -- --tier=nightly`). A new soak goes in that tier;
+  `test/scripts/gate/testTiers.test.ts` proves every suite still runs somewhere.
 - When a GitHub release or publishing workflow fails, use the GitHub logs to
   identify the cause and add or improve a regression test where possible.
   Verify the fix on GitHub. Follow [publishing failure handling](docs/releases.md).
@@ -563,8 +645,10 @@ ESLint, production builds, contract tests, and the complete regression suite.
 - [ ] Public API signatures are honest (failure and absence in the type)
 - [ ] Expected failures return `Result`; programmer errors assert and crash —
       the channels are never mixed
-- [ ] Invariants are asserted: preconditions, postconditions, pairs on both
-      sides of storage; ~2 assertions per function in core logic
+- [ ] Invariants the types cannot express are asserted: preconditions,
+      postconditions, pairs on both sides of storage
+- [ ] New capability sits in its own feature folder; nothing imports another
+      feature's internals
 - [ ] Every loop, queue, retry, and collection has a stated upper bound
 - [ ] Control flow is centralized, helpers pure
 - [ ] Conditions are simple and positive; every `if` has its `else` handled or
@@ -588,6 +672,15 @@ never a native `<select>`, in Desktop, Studio and the demo alike. Why: a native 
 the operating system's menu, which cannot be styled or themed, so it looks and behaves unlike
 every other menu; one component keeps the look, the keyboard and the check at the end of the
 row the same everywhere. `stacki/no-native-select` rejects `<select>` and `createElement('select')`.
+
+## Tooltips
+
+Hover text is always the app's own tip: put `data-tooltip="…"` on the element (drawn by
+`GlobalTooltip`, `src/ui/GlobalTooltip.tsx`), never `title`, in Desktop, Studio and the demo alike;
+an icon-only control also keeps an `aria-label`. Why: the browser's tooltip is drawn by the operating
+system, cannot be styled or themed, waits its own long delay and covers the app's own tips.
+`stacki/no-native-title` and `test/renderer/ui/nativeTitleCollision.test.ts` reject a `title`
+(an iframe's `title`, its accessible name, is the one exception).
 
 ## Scroll containers
 

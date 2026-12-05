@@ -12,6 +12,9 @@ export const messages = {
   'publish.account.deviceCode.intro': 'أدخل هذا الرمز لمرة واحدة على GitHub لربط حسابك.',
   'publish.account.deviceCode.label': 'رمز لمرة واحدة',
   'publish.account.deviceCode.openFailed': 'تعذّر فتح المتصفح. زر github.com/login/device وأدخل الرمز.',
+  'publish.account.error.githubNoAnswer': 'لم يستجب GitHub. قد يكون GitHub CLI لديك قديمًا أو ينتظر إدخالًا بالفعل. حدّثه وحاول مرة أخرى.',
+  'publish.account.error.githubOutdated':
+    'إصدار GitHub CLI لديك قديم جدًا لإضافة حساب آخر. حدّث GitHub CLI عبر Homebrew أو winget أو مدير الحزم لديك، ثم حاول مرة أخرى.',
   'publish.account.error.inProgress': 'أنهِ تسجيل الدخول الجاري إلى الحساب أو ألغه.',
   'publish.account.error.providerSignInExpired': 'انتهت صلاحية تسجيل الدخول إلى {provider}. حاول مرة أخرى.',
   'publish.account.error.sessionEnded': 'انتهت جلسة تسجيل الدخول هذه. حاول مرة أخرى.',
@@ -371,7 +374,6 @@ export const messages = {
   'publish.site.hint': 'اختياري. يستخدمه سهم فتح الموقع، حتى عند عدم توفر اكتشاف الاستضافة.',
   'publish.site.label': 'عنوان URL للموقع المنشور',
   'publish.site.saveFailed': 'تعذّر حفظ رابط الموقع المنشور. أعد فتح خيارات النشر للمحاولة مرة أخرى.',
-  'publish.status.close': 'إغلاق',
   'publish.status.destinationDone': 'اكتمل النشر على {label}',
   'publish.status.destinationPushed': 'دُفع إلى فرعها فقط',
   'publish.status.githubDone': 'تم دفع التغييرات إلى GitHub',

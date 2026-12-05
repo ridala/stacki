@@ -45,6 +45,7 @@ import type { PreviewProp } from '../connectFieldHelpers';
 import { usePanelLayer } from './editorModel';
 import { type SourceOption, type SelectorSuggestion } from './LayoutRows';
 import { useHighlightInView, queryModes, type QuerySuggestion, type QueryComboProps } from './SelectorPicker';
+import type { SourcePinView } from './usePinnedSource';
 
 export function QueryCombo(props: QueryComboProps) {
   const { draft, setDraft, onSubmit, onCancel, suggestions, ariaLabel } = props;
@@ -459,7 +460,7 @@ export function EditQueryForm({
   return (
     <div className="embed-editor_add-query is-rename">
       <div className="embed-editor_add-query-controls">
-        <span className="embed-editor_add-query-count" title={translate('styleModel.embed.query.blocksIn', { count: uses, source: sourceLabel })}>
+        <span className="embed-editor_add-query-count" data-tooltip={translate('styleModel.embed.query.blocksIn', { count: uses, source: sourceLabel })}>
           {translate('styleModel.embed.query.blocksIn', { count: uses, source: sourceLabel })}
         </span>
         <div className="embed-editor_add-query-actions">
@@ -677,7 +678,7 @@ export function CssCodeHeader({ open, sourceLabel, onToggle }: { readonly open: 
     >
       <span className="embed-editor_css-code-title">{translate('styleModel.embed.query.codeTitle')}</span>
       {sourceLabel ? (
-        <span className="embed-editor_css-code-source" title={sourceLabel}>
+        <span className="embed-editor_css-code-source" data-tooltip={sourceLabel}>
           {sourceLabel}
         </span>
       ) : undefined}
@@ -775,6 +776,8 @@ export type StyleCardProps = {
   sourceValue: string;
   sourceOptions: SourceOption[];
   onSourceChange: (value: string) => void;
+  /** The pinned style location, where the host has one (usePinnedSource.ts); absent draws no pins. */
+  sourcePin?: SourcePinView | undefined;
   sourceNote: string | undefined;
   nativeStyleName: string | undefined;
   /** Still fetching embeds — show a spinner in place of the source picker. */

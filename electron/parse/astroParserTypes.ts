@@ -3,7 +3,7 @@
 // Kind-specific payloads remain a union so serializers cannot invent a node.
 import type { Attr, AttrSpan } from '../../shared/page/pageNode';
 import type { FrontmatterModel } from '../../shared/page/frontmatterSource';
-import type { CodeKind, ComputedDefault, PropFieldUsage, PropItemKind, PropShapeField } from '../../shared/properties/propSchema';
+import type { CodeKind, ComputedDefault, PropFieldUsage, PropItemKind, PropShapeField, PropValueType } from '../../shared/properties/propSchema';
 import type { SchemaFieldType } from '../../shared/properties/propModelSchema';
 
 interface NodeMetadata {
@@ -47,7 +47,10 @@ type NodeFields =
       bare?: boolean;
       /** The body's `<>` / `<Fragment>` wrapper, unwrapped into children (shared MapNode.fragment). */
       fragment?: '<>' | 'Fragment';
+      /** Array steps after the loop call that leave each item as it renders (shared MapNode.tail). */
+      tail?: string | undefined;
     }
+  | { kind: 'function'; parts: readonly string[]; children: ParserNode[] }
   | { kind: 'cond'; op: '?' | '&&'; test: string; children: ParserNode[] }
   | { kind: 'branch'; name: 'then' | 'else'; children: ParserNode[] }
   | { kind: 'chunk-group'; name: string; chunkFile: string; children: ParserNode[] };
@@ -59,6 +62,7 @@ type CompleteVariant<T, Keys extends PropertyKey> = T extends object ? T & { [Ke
 
 export type ParserNode = NodeMetadata & CompleteVariant<NodeFields, UnionKeys<NodeFields>>;
 export type MapNode = Extract<ParserNode, { kind: 'map' }>;
+export type FunctionNode = Extract<ParserNode, { kind: 'function' }>;
 export type CondNode = Extract<ParserNode, { kind: 'cond' }>;
 export type BranchNode = Extract<ParserNode, { kind: 'branch' }>;
 export type ValueNode = Extract<ParserNode, { value: string }>;
@@ -124,8 +128,10 @@ export interface SchemaField extends NumberRules {
   readonly numeric?: boolean | undefined;
   readonly expressionOptions?: readonly string[] | undefined;
   codeKind?: CodeKind | undefined;
-  // The declared type as written, for the code row; only on code-only props.
+  // The declared type as written, for the code row and the "Expects" line; only on props whose value is code.
   typeText?: string | undefined;
+  // A collection's entry, a Date or an imported picture, which a control of its own writes as code.
+  readonly valueType?: PropValueType;
   readonly doc?: string | undefined;
   readonly shape?: readonly PropShapeField[];
   readonly shapeIsList?: boolean;
@@ -134,6 +140,8 @@ export interface SchemaField extends NumberRules {
   // The `@deprecated` notice, and whether the component reads the prop (shared/properties/propSchema.ts).
   readonly deprecated?: string;
   readonly usage?: PropFieldUsage;
+  // The component this prop is handed to and takes its type from (shared/properties/propForwarding.ts).
+  readonly forwardedFrom?: string;
 }
 
 export type RenderTag = { readonly tag: string; readonly prop?: string } | { readonly prop: string } | { readonly options: readonly string[] };

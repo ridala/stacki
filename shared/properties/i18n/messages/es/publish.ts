@@ -12,6 +12,10 @@ export const messages = {
   'publish.account.deviceCode.intro': 'Introduce este código de un solo uso en GitHub para conectar tu cuenta.',
   'publish.account.deviceCode.label': 'Código de un solo uso',
   'publish.account.deviceCode.openFailed': 'No se pudo abrir el navegador. Visita github.com/login/device e introduce el código.',
+  'publish.account.error.githubNoAnswer':
+    'GitHub no respondió. Es posible que tu GitHub CLI esté desactualizado o que ya esté esperando una entrada. Actualízalo e inténtalo de nuevo.',
+  'publish.account.error.githubOutdated':
+    'Tu GitHub CLI es demasiado antiguo para añadir otra cuenta. Actualiza GitHub CLI con Homebrew, winget o tu gestor de paquetes e inténtalo de nuevo.',
   'publish.account.error.inProgress': 'Termina o cancela el inicio de sesión de cuenta que ya está en curso.',
   'publish.account.error.providerSignInExpired': 'El inicio de sesión de {provider} ha caducado. Inténtalo de nuevo.',
   'publish.account.error.sessionEnded': 'Esta sesión de inicio de sesión ha terminado. Inténtalo de nuevo.',
@@ -378,7 +382,6 @@ export const messages = {
   'publish.site.hint': 'Opcional. Lo usa la flecha de abrir sitio, incluso si no se puede detectar el alojamiento.',
   'publish.site.label': 'URL del sitio publicado',
   'publish.site.saveFailed': 'No se pudo guardar el enlace del sitio publicado. Vuelve a abrir las opciones de publicación para reintentar.',
-  'publish.status.close': 'Cerrar',
   'publish.status.destinationDone': 'Despliegue de {label} completado',
   'publish.status.destinationPushed': 'Enviado solo a su rama',
   'publish.status.githubDone': 'Cambios enviados a GitHub',

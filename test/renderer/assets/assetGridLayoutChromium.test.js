@@ -184,6 +184,7 @@ const HOST =
 const PROBE = (directory, shots, pictures) => `
 const { app, BrowserWindow, session, nativeImage } = require('electron');
 const { protocol } = require('electron');
+const { capturePageRetrying } = require(${JSON.stringify(repoPath('test/helpers/capturePage.js'))});
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -219,7 +220,9 @@ app.whenReady().then(async () => {
     }
     fs.writeFileSync(path.join(DIRECTORY, raster.name + '.png'), nativeImage.createFromBitmap(pixels, { width: raster.width, height: raster.height }).toPNG());
   }
-  const win = new BrowserWindow({ show: false, width: 640, height: ${HEIGHT_PX}, useContentSize: true, webPreferences: { contextIsolation: false, backgroundThrottling: false, partition } });
+  // Offscreen: a window that is only hidden gets about one frame a second under Linux's Xvfb, which stretched this probe
+  // to over a minute on CI (test/renderer/lib/probeWindowsOffscreen.test.js has the timings).
+  const win = new BrowserWindow({ show: false, width: 640, height: ${HEIGHT_PX}, useContentSize: true, webPreferences: { contextIsolation: false, backgroundThrottling: false, offscreen: true, partition } });
   const host = (code) => win.webContents.executeJavaScript(code);
   const output = { runs: [], error: undefined };
   try {
@@ -231,7 +234,7 @@ app.whenReady().then(async () => {
           const measure = await host('window.measureAt(' + share + ')');
           output.runs.push({ width, view, share, ready: Boolean(ready), ...measure });
           if (share === 0) {
-            const image = await win.webContents.capturePage({ x: 0, y: 0, width, height: ${HEIGHT_PX} });
+            const image = await capturePageRetrying(win.webContents, { x: 0, y: 0, width, height: ${HEIGHT_PX} });
             fs.writeFileSync(path.join(SHOTS, view + '-' + width + '.png'), image.toPNG());
           }
         }
