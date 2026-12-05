@@ -21,6 +21,8 @@ function fakePreferences({ stored, failSet = false }) {
     aiTrackChanges: true,
     aiReviewChanges,
     codeChips: true,
+    showServerStatus: false,
+    formatOnSave: false,
   });
   window.avb = {
     settings: async () => everything(stored),

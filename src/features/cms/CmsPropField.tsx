@@ -1,36 +1,39 @@
 // A CMS field drawn as a component prop field, so the two read and work alike:
 // the same label (blue once set), the same help `?`, the same text box, number
-// stepper, True/False switch and dropdown, and the same `{}` beside a dropdown
-// to type a value it does not list. Text, numbers, switches and choices go
+// stepper, True/False switch and dropdown. Text, numbers, switches and choices go
 // through the props panel's own PropField; everything else (images, lists,
 // references, rich text, groups) keeps its own control under the same label
 // row (CmsFieldFrame).
 //
-// CMS values are plain data, never code, so code access is off: there is no
-// data-binding handle, and `{}` opens a plain text box rather than the
-// expression editor.
+// CMS values are plain data, never code (Astro does not evaluate expressions in
+// collection data), so code access is off: there is no data-binding handle and
+// no `{}` beside a plain field's name. A colour keeps its `{}`, which opens a
+// plain box for a value the picker cannot show.
 //
 // A prop field holds what fits in a source attribute (LIMITS.attrCharsMax). A
 // CMS text can be far longer (a sermon transcript), so text past that limit
 // gets the same growing box outside PropField instead of breaking it.
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { assert } from '../../../shared/core/assert';
 import { LIMITS } from '../../../shared/core/limits';
 import { REMOTE_SCHEMA_LIMITS } from '../../../shared/properties/cmsRemoteSchema';
 import AutoTextarea from '../../ui/AutoTextarea';
 import type { Attr } from '../../../shared/page/pageNodeTypes';
 import { CodeAccess } from '../../ui/CodeAccess';
-import { BracesIcon, DropletIcon, FieldSwitchIcon, TextIcon } from '../../ui/Icons';
+import { DropletIcon, FieldSwitchIcon, TextIcon } from '../../ui/Icons';
 import { CmsColorInput } from './CmsColorInput';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { CSS_COLOR } from './cmsSchema';
 import PropField from '../props/PropField';
-import PropTip from '../props/PropTip';
+import PropTip from '../../ui/PropTip';
 import { PropHoverPreviewContext, PropValuePolicyContext } from '../props/propValuePolicy';
 import { suggestedOptions } from './cmsSuggestions';
 import { videoLinkOf } from '../../../shared/properties/linkPreview';
 import { VideoLinkCard } from './VideoLinkCard';
 import { CAPTION_LABEL_FOR } from '../../ui/captionLabel';
+import { FieldMarksContext, NO_FIELD_MARKS } from '../../ui/fieldIssue';
+import { FieldIssueMark } from '../../ui/FieldIssueMark';
+import { CodeBraceButton } from '../../ui/CodeBraceButton';
 
 export type CmsScalar = string | number | boolean;
 export type CmsScalarKind = 'string' | 'text' | 'number' | 'boolean';
@@ -183,6 +186,8 @@ export function CmsFieldFrame(props: {
   readonly plain?: {
     readonly on: boolean;
     readonly onToggle: () => void;
+    /** The tooltip while `{}` is off, where it shows something other than a box for any value. */
+    readonly offTitle?: string | undefined;
     /** The tooltip while `{}` is on: what the field's own control is, so it can be switched back to. */
     readonly useTitle: string;
   };
@@ -190,27 +195,23 @@ export function CmsFieldFrame(props: {
 }) {
   const { plain } = props;
   const translate = useTranslate();
+  // Required, and what is wrong now, as the CMS field around this frame states them (RemoteField.tsx).
+  const marks = useContext(FieldMarksContext);
   return (
     <div className="props-field">
       <label htmlFor={CAPTION_LABEL_FOR} onClick={(event) => event.preventDefault()}>
-        <span className={`prop-label${props.set ? ' set' : ''}`}>
+        <span className={`prop-label${props.set ? ' set' : ''}${marks.issue === undefined ? '' : ' has-issue'}`}>
           <span className="prop-label-icon">{props.icon}</span>
           {props.name}
         </span>
         <PropTip {...(props.help ? { text: props.help } : {})} />
         {plain && (
-          <button
-            type="button"
-            className={`prop-expr-toggle${plain.on ? ' on' : ''}`}
-            title={plain.on ? plain.useTitle : translate('cms.prop.typeAny')}
-            aria-pressed={plain.on}
-            onClick={plain.onToggle}
-          >
-            <BracesIcon size={12} />
-          </button>
+          <CodeBraceButton label={plain.on ? plain.useTitle : (plain.offTitle ?? translate('cms.prop.typeAny'))} pressed={plain.on} onClick={plain.onToggle} />
         )}
+        <FieldIssueMark marks={marks} />
       </label>
-      {props.children}
+      {/* The marks are this field's: a list's items or a group's fields inside state their own, or none. */}
+      <FieldMarksContext.Provider value={NO_FIELD_MARKS}>{props.children}</FieldMarksContext.Provider>
     </div>
   );
 }

@@ -16,8 +16,13 @@ import { detectPackageManager } from '../project/packageManager';
 import { configWarnings, dependencyWarning, stepFailedWarning, walkWarnings } from '../project/scanWarnings';
 import type { ScanComponentUse, ScanPage, ScanWarning } from '../../shared/properties/projectScan';
 import { pageTitlesSliced } from '../properties/pageTitles';
+import { projectRenderingAt } from '../project/rendering/renderingSteps';
+import { withPageRendering } from '../project/rendering/scanRendering';
 import { safeSchema } from '../properties/propDefaults';
+import { forwardedSchemas } from '../properties/scanForwarding';
+import type { PropForwards } from '../../shared/properties/propForwarding';
 import type { MainHost } from './mainHost';
+import type { SchemaField } from '../parse/astroParserTypes';
 import { packageComponentFilesSliced, packageComponentImport } from '../lib/componentSources';
 import { runSliced, type SlicedWork } from '../lib/slicedWork';
 import { packageOf } from '../lib/installedPackages';
@@ -76,6 +81,13 @@ function* projectScanSliced(projectPath: string, run: ScanRun) {
   // "layouts/marketing"); components are relative to their component folder,
   // whose own root is the ungrouped case (componentGroup in projectFolders.ts).
   const layoutFiles = yield* run.filesUnder(projectPath, layoutFolders);
+  // Where each entry's props go, by its path; read with its schema, resolved once every entry is read.
+  const links = new Map<string, PropForwards | undefined>();
+  const readSchema = (filePath: string) => {
+    const { forwards, ...read } = safeSchema(filePath, projectPath);
+    links.set(filePath, forwards);
+    return read;
+  };
   const layouts = [];
   for (const filePath of layoutFiles) {
     layouts.push({
@@ -85,7 +97,7 @@ function* projectScanSliced(projectPath: string, run: ScanRun) {
       folder: toPosix(path.relative(sourceDirectory, path.dirname(filePath))),
       instances: 0,
       isLayout: true,
-      ...safeSchema(filePath, projectPath),
+      ...readSchema(filePath),
     });
     yield;
   }
@@ -101,7 +113,7 @@ function* projectScanSliced(projectPath: string, run: ScanRun) {
       name: path.basename(filePath, '.astro'),
       folder: componentGroup(componentFolders, file),
       instances: 0,
-      ...safeSchema(filePath, projectPath),
+      ...readSchema(filePath),
     });
     yield;
   }
@@ -114,7 +126,7 @@ function* projectScanSliced(projectPath: string, run: ScanRun) {
       // Relative to src/components, as a package component always has been.
       folder: toPosix(path.relative(path.join(sourceDirectory, 'components'), path.dirname(filePath))),
       instances: 0,
-      ...safeSchema(filePath, projectPath),
+      ...readSchema(filePath),
       ...scanComponentOrigin(projectPath, filePath),
     });
     yield;
@@ -159,11 +171,17 @@ function* projectScanSliced(projectPath: string, run: ScanRun) {
 
   const existingAstroNames = new Set(components.map((entry) => entry.name.toLowerCase()));
   const frameworkComponents = run.step('framework components', [], () => discoverFrameworkComponents(projectPath, componentFolders, existingAstroNames));
-
+  // A prop handed straight to another component takes that one's type; one pass over schemas already read.
+  const entries = [...layouts, ...components];
+  const typed = run.step<ReadonlyMap<string, readonly SchemaField[]>>('forwarded props', new Map(), () => forwardedSchemas(projectPath, entries, links));
+  const titled = yield* run.guard<readonly ScanPage[]>('page titles', pages, () => pageTitlesSliced(pages, allSources, importAliases));
+  // How each page is built (shared/properties/pageRendering.ts): the Pages panel marks the ones built on each visit.
+  const rendering = run.step('page rendering', undefined, () => projectRenderingAt(projectPath));
   return {
-    pages: yield* run.guard<readonly ScanPage[]>('page titles', pages, () => pageTitlesSliced(pages, allSources, importAliases)),
-    layouts,
-    components,
+    pages: rendering === undefined ? titled : run.step('page rendering', titled, () => withPageRendering(titled, allSources, rendering)),
+    ...(rendering === undefined ? {} : { rendering }),
+    layouts: layouts.map((entry) => ({ ...entry, schema: typed.get(entry.path) ?? entry.schema })),
+    components: components.map((entry) => ({ ...entry, schema: typed.get(entry.path) ?? entry.schema })),
     ...(frameworkComponents.length > 0 ? { frameworkComponents } : {}),
     pageFolders,
     lengthUnit: run.step<ReturnType<typeof readLengthUnit>>('length unit', { kind: 'px' }, () => readLengthUnit(projectPath)),

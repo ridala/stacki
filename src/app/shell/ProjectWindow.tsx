@@ -19,6 +19,8 @@ import PropertySettingsDialog from '../../features/componentProperties/PropertyS
 import { shownPickerCollections } from '../state/projectSources';
 import type { AppView, ShellView } from '../App';
 import { AppShell } from './AppShell';
+import { RenderProbe } from '../../lib/renderTrace';
+import { useDesktopDataHomes } from '../state/desktopDataHomes';
 
 export type CanvasRoute = ReturnType<typeof canvasRouteOf>;
 export type BindContext = ReturnType<typeof bindContextOf>;
@@ -29,8 +31,13 @@ export default function ProjectWindow({ app, project }: { readonly app: AppView;
   // The preview's callbacks read the canvas path when they run.
   const { livePathRef } = app;
   livePathRef.current = route.pageUrlPath;
-  const shell: ShellView = { ...app, ...route, bindContext: bindContextOf(app, route), project };
-  return <AppShell app={shell} />;
+  const dataHomes = useDesktopDataHomes(app);
+  const shell: ShellView = { ...app, ...route, bindContext: bindContextOf(app, route), project, dataHomes };
+  return (
+    <RenderProbe name="Editor">
+      <AppShell app={shell} />
+    </RenderProbe>
+  );
 }
 
 // Where the canvas is pointed, and what the titlebar says about it.
@@ -152,6 +159,7 @@ export function bindContextOf(app: AppView, route: CanvasRoute) {
       // that fetches it, and answers with the name it ended up under.
       ensureQuery: app.ensureCollectionQuery,
       ensureImport: app.ensureDataImport,
+      ensureEntry: app.ensureEntryQuery,
       entryNav: entryNavOf(app, dynamicEntry),
       // Which file a binding is written into, and the page a component is shown
       // on: the picker heads each group of rows by where its data lives, so a

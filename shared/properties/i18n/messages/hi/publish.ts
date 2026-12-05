@@ -12,6 +12,10 @@ export const messages = {
   'publish.account.deviceCode.intro': 'अपना खाता कनेक्ट करने के लिए GitHub पर यह एक-बार का कोड दर्ज करें।',
   'publish.account.deviceCode.label': 'एक-बार का कोड',
   'publish.account.deviceCode.openFailed': 'ब्राउज़र खोला नहीं जा सका। github.com/login/device पर जाएँ और कोड दर्ज करें।',
+  'publish.account.error.githubNoAnswer':
+    'GitHub ने जवाब नहीं दिया। हो सकता है आपका GitHub CLI पुराना हो या पहले से इनपुट का इंतज़ार कर रहा हो। उसे अपडेट करें और फिर कोशिश करें।',
+  'publish.account.error.githubOutdated':
+    'आपका GitHub CLI दूसरा खाता जोड़ने के लिए बहुत पुराना है। GitHub CLI को Homebrew, winget या अपने पैकेज मैनेजर से अपडेट करें, फिर कोशिश करें।',
   'publish.account.error.inProgress': 'पहले से चल रहे खाता साइन-इन को पूरा करें या रद्द करें।',
   'publish.account.error.providerSignInExpired': '{provider} साइन-इन की अवधि समाप्त हो गई। कृपया फिर कोशिश करें।',
   'publish.account.error.sessionEnded': 'यह साइन-इन सत्र समाप्त हो गया है। कृपया फिर कोशिश करें।',
@@ -378,7 +382,6 @@ export const messages = {
   'publish.site.hint': 'वैकल्पिक। साइट खोलने वाले तीर में उपयोग होता है, भले ही होस्टिंग की खोज उपलब्ध न हो।',
   'publish.site.label': 'प्रकाशित साइट का URL',
   'publish.site.saveFailed': 'प्रकाशित साइट का लिंक सहेजा नहीं जा सका। फिर कोशिश करने के लिए प्रकाशन विकल्प दोबारा खोलें।',
-  'publish.status.close': 'बंद करें',
   'publish.status.destinationDone': '{label} डिप्लॉयमेंट पूरा हुआ',
   'publish.status.destinationPushed': 'सिर्फ़ इसकी ब्रांच पर पुश किया गया',
   'publish.status.githubDone': 'बदलाव GitHub पर पुश हो गए',

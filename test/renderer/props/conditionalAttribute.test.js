@@ -31,6 +31,7 @@ const { JSDOM } = require('jsdom');
 const { ROOT, repoPath } = require('../../helpers/sources.js');
 const { installPopupDOM } = require('../../helpers/popupDom.js');
 const { toastNotices } = require('../../helpers/toastCapture');
+const { escapeRegExp } = require('../../helpers/codeLiteral.js');
 
 const directory = repoPath('node_modules/.stacki-test/conditional-attribute');
 fs.mkdirSync(directory, { recursive: true });
@@ -627,7 +628,7 @@ test('a spread typed into Add attribute is checked as it is typed and added in p
   assert.equal(note(), undefined, 'an existing directive is never flagged');
   await click(container.querySelector('.attr-row'));
 
-  await click(container.querySelector('button[title="Add attribute"]'));
+  await click(container.querySelector('button[data-tooltip="Add attribute"]'));
   await type(nameInput(), 'class:list');
   assert.equal(note(), 'Classes are edited in the Style panel.', 'adding one gets a calm hint');
   await type(nameInput(), 'id');
@@ -639,7 +640,7 @@ test('a spread typed into Add attribute is checked as it is typed and added in p
     ['{...Astro.props}', '{...Astro.props}'],
   ]) {
     await type(nameInput(), typed);
-    assert.match(note(), new RegExp(`^${shown.replace(/[.{}]/g, '\\$&')} Spread: passes every property of`), `${typed} reads as ${shown}`);
+    assert.match(note(), new RegExp(`^${escapeRegExp(shown)} Spread: passes every property of`), `${typed} reads as ${shown}`);
     noParagraph();
     assert.equal(valueRow(), undefined, 'a spread has no value');
   }
@@ -1177,7 +1178,7 @@ test('a value the frontmatter computes is listed under Computed in code, with it
   const menu = [...document.querySelectorAll('.dd-popup .dd-group-label, .dd-popup .dd-option-label')].map((row) => row.textContent);
   assert.deepEqual(menu, ['Theme', 'Padding Top', 'Title', 'Computed in code', 'Is Dark'], 'after the props, under its own heading');
   const row = [...document.querySelectorAll('.dd-popup .dd-option')].find((option) => option.textContent.includes('Is Dark'));
-  assert.equal(row.getAttribute('title'), 'Is Dark is computed in code: Theme = Dark\ntheme === "dark"', 'its tooltip says what it is');
+  assert.equal(row.getAttribute('data-tooltip'), 'Is Dark is computed in code: Theme = Dark\ntheme === "dark"', 'its tooltip says what it is');
   assert.ok(row.querySelector('.dd-icon svg'), 'with its own icon');
   await escape();
   const offer = editor().querySelector('.conditional-plainer');
@@ -1186,7 +1187,7 @@ test('a value the frontmatter computes is listed under Computed in code, with it
   assert.equal(switcher.textContent, 'Switch');
   assert.equal(switcher.getAttribute('aria-label'), 'Replace this condition with Theme = Dark (same result, editable with dropdowns)');
   assert.equal(
-    editor().querySelector('[aria-label="Property"]').getAttribute('title'),
+    editor().querySelector('[aria-label="Property"]').getAttribute('data-tooltip'),
     'Is Dark is computed in code: Theme = Dark\ntheme === "dark"',
     'the subject says what it is',
   );

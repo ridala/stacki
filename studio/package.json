@@ -1,6 +1,6 @@
 {
   "name": "@stacki/studio",
-  "version": "1.4.22",
+  "version": "1.4.25",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -52,7 +52,7 @@
     "react-dom": "^18.3.1",
     "smol-toml": "^1.9.1",
     "typescript": "^5.9.3",
-    "ws": "^8.18.0",
+    "ws": "^8.23.1",
     "y-indexeddb": "^9.0.12",
     "yaml": "^2.9.1",
     "yjs": "^13.6.27"
@@ -65,16 +65,16 @@
     "@types/ws": "^8.18.0",
     "astro": "^7.3.8",
     "esbuild": "^0.28.2",
-    "eslint": "^9.39.5",
-    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "jiti": "^2.7.0",
-    "miniflare": "5.20261012.1-beta",
+    "miniflare": "5.20261127.1-beta",
     "playwright": "^1.56.0",
     "prettier": "^3.9.10",
     "tsx": "^4.20.0",
     "typescript-eslint": "^8.71.2",
     "vite": "^8.3.4",
-    "wrangler": "^4.151.1"
+    "wrangler": "^4.169.1"
   },
   "description": "A collaborative, source-preserving visual CMS for Astro",
   "bin": {
@@ -110,5 +110,8 @@
     "astro": {
       "optional": true
     }
+  },
+  "overrides": {
+    "ws": "$ws"
   }
 }

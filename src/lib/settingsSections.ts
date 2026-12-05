@@ -14,14 +14,53 @@ import { loadProjectPreference, saveProjectPreference, type PreferenceStorage, t
 
 /** The Settings panel's root is a short list of these; each opens its own view in place of the list. */
 /** `roles` is listed only by a host that passes a Roles view (hosted Studio); Desktop's Roles live in its Settings dialog. */
-export const SETTINGS_VIEW_IDS = ['secrets', 'mcp', 'instructions', 'agents', 'roles'] as const;
+export const SETTINGS_VIEW_IDS = [
+  'secrets',
+  'mcp',
+  'instructions',
+  'agents',
+  'robots',
+  'sitemap',
+  'fonts',
+  'redirects',
+  'packages',
+  'config',
+  'roles',
+] as const;
 export type SettingsViewId = (typeof SETTINGS_VIEW_IDS)[number];
+
+/**
+ * Views that no longer exist, and the view that took each one in. Site settings folded into Config (owner decision,
+ * 2026-12-03; docs/settings-duplicates.md), so anything remembered or linked as `site` (a rail order, a link, a
+ * request) opens Config. Read only through `currentSettingsViewId`.
+ */
+export const LEGACY_SETTINGS_VIEWS: Readonly<Record<string, SettingsViewId>> = { site: 'config' };
+
+/** A stored or linked view id as today's view: an old id is mapped to the view that took it in; anything else is undefined. */
+export function currentSettingsViewId(input: unknown): SettingsViewId | undefined {
+  if (typeof input !== 'string') {
+    return undefined;
+  }
+  const found = SETTINGS_VIEW_IDS.find((id) => id === input);
+  if (found !== undefined) {
+    return found;
+  }
+  const moved = Object.hasOwn(LEGACY_SETTINGS_VIEWS, input) ? LEGACY_SETTINGS_VIEWS[input] : undefined;
+  assert(moved === undefined || SETTINGS_VIEW_IDS.includes(moved), 'A legacy view moves to a view that exists');
+  return moved;
+}
 
 export const SETTINGS_VIEW_TITLE_KEYS: Readonly<Record<SettingsViewId, MessageKey>> = {
   secrets: 'settings.section.secrets',
   mcp: 'settings.section.mcp',
   instructions: 'settings.section.instructions',
   agents: 'settings.section.agents',
+  robots: 'seo.robots.title',
+  sitemap: 'seo.sitemap.title',
+  fonts: 'fonts.title',
+  redirects: 'redirects.title',
+  packages: 'packages.title',
+  config: 'config.title',
   roles: 'roles.studio.title',
 };
 
@@ -54,7 +93,18 @@ export function viewOfTarget(target: SettingsFocusTarget): {
   readonly open: readonly SettingsSectionId[];
   readonly scrollTo: SettingsSectionId | undefined;
 } {
-  if (target === 'secrets' || target === 'mcp' || target === 'agents' || target === 'roles') {
+  if (
+    target === 'secrets' ||
+    target === 'mcp' ||
+    target === 'agents' ||
+    target === 'robots' ||
+    target === 'sitemap' ||
+    target === 'fonts' ||
+    target === 'redirects' ||
+    target === 'packages' ||
+    target === 'config' ||
+    target === 'roles'
+  ) {
     return { view: target, open: [], scrollTo: undefined };
   }
   if (target === 'instructions') {

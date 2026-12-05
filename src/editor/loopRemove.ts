@@ -15,6 +15,7 @@
 // Pure: it builds new nodes and never touches the old ones.
 
 import { assert } from '../../shared/core/assert';
+import { escapeRegExp } from '../../shared/core/regExpText';
 import { LIMITS } from '../../shared/core/limits';
 import { encodeText } from '../../shared/page/htmlText';
 import type { Attr } from '../../shared/page/pageNode';
@@ -81,8 +82,8 @@ interface Scope {
 
 // `item`, `item.data.x`, `item?.data`, and the position name when there is one.
 function referencePattern(names: { readonly item: string; readonly index: string }): RegExp {
-  const item = names.item.replace(/\$/g, '\\$');
-  const index = names.index === '' ? undefined : names.index.replace(/\$/g, '\\$');
+  const item = escapeRegExp(names.item);
+  const index = names.index === '' ? undefined : escapeRegExp(names.index);
   const alternatives = [`${item}((?:\\??\\.[A-Za-z_$][\\w$]*)*)`, ...(index === undefined ? [] : [`(${index})(?![\\w$])`])];
   return new RegExp(`(?<![.\\w$])(?:${alternatives.join('|')})`, 'g');
 }
@@ -223,6 +224,12 @@ function ownFlattened(node: EditorNode, scope: Scope, samples: ItemSamples, tall
     case 'raw':
     case 'raw-line':
       if (referencePattern(scope).test(node.kind === 'raw' ? node.inner : node.value)) {
+        tally.refuse();
+      }
+      return { node, shadowed: false };
+    case 'function':
+      // Code reading the item is not rewritten into values: the loop stays, nothing guessed.
+      if (node.parts.some((part) => referencePattern(scope).test(part))) {
         tally.refuse();
       }
       return { node, shadowed: false };

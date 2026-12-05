@@ -24,7 +24,7 @@ import type { EditBatchRequest, EditRequest } from '../../shared/engine/editRequ
 import { parsePageEditResult, type PageEditError, type PageEdited } from '../../shared/ipc/pageSave';
 import { parsePreviewVerdict, type PreviewRender, type PreviewVerdict } from '../../shared/page/previewToken';
 import type { Result } from '../../shared/core/result';
-import { parseOptionalMessageRef } from '../../shared/core/i18n/messageReference';
+import { editTrace } from '../lib/editTrace';
 
 export interface PageChangeEvent {
   readonly external: boolean;
@@ -124,7 +124,11 @@ export function watchProject(projectPath: string): Promise<boolean> {
 export function editProjectPage(request: EditRequest): Promise<Result<PageEdited, PageEditError>> {
   const payload = parseIpcPayload('page:edit', request);
   return sendPageEditWithRetry(payload, {
-    send: (attempt) => window.avb.editPage(attempt).then(parsePageEditResult),
+    send: (attempt) =>
+      window.avb.editPage(attempt).then((reply: unknown) => {
+        editTrace.mark('ipc answered');
+        return parsePageEditResult(reply);
+      }),
   });
 }
 
@@ -444,23 +448,6 @@ export function previewProjectCommit(projectPath: string, reference: string): Pr
       url: text(value['url']),
       ref: text(value['ref']),
       reused: boolean(value['reused']),
-    };
-  });
-}
-
-export function restoreProjectFile(projectPath: string, reference: string, path: string): Promise<IpcResults['git:restoreFile']> {
-  const payload = parseIpcPayload('git:restoreFile', { projectPath, ref: reference, path });
-  return window.avb.gitRestoreFile(payload).then((input) => {
-    const value = record(input);
-    const ok = boolean(value['ok']);
-    const missing = optional(boolean)(value['missing']);
-    const message = optional(text)(value['message']);
-    const messageRef = parseOptionalMessageRef(value['messageRef']);
-    return {
-      ok,
-      ...(missing === undefined ? {} : { missing }),
-      ...(message === undefined ? {} : { message }),
-      ...(messageRef === undefined ? {} : { messageRef }),
     };
   });
 }

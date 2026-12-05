@@ -1,5 +1,33 @@
-import { parseCodeIntelRequest } from './codeIntel';
+import {
+  parseSeoChangeRequest,
+  parseSeoReadRequest,
+  parseSeoRevertRequest,
+  parseSeoSaveRequest,
+  parseSeoSetupRequest,
+  parseSeoSourceRequest,
+} from '../properties/seo/seoContract';
+import { parseFontInspectRequest, parseFontRevertRequest, parseFontSetupRequest } from '../properties/fonts/fontsContract';
+import { parseFontChangeRequest, parseFontFileSampleRequest, parseFontRecoverRequest, parseFontSampleRequest } from '../properties/fonts/fontChanges';
+import { parseOnlinePreviewRequest } from '../properties/fonts/fontCatalog';
+import { parseCatalogRequest } from '../properties/fonts/fontProviderRequests';
+import { parseFontCapabilitiesRequest } from '../properties/fonts/fontCapabilities';
+import { parseLiteralEditRequest, parseTraceRequest, parseTraceRevertRequest } from '../properties/settingTrace/settingTraceContract';
+import { parseRedirectsChangeRequest, parseRedirectsRevertRequest, parseRedirectsSaveRequest } from '../properties/redirects/redirectsContract';
+import { parseConfigChangeRequest, parseConfigRevertRequest, parseConfigSaveRequest } from '../properties/configOptions/configOptionsContract';
+import {
+  parsePackagesChangeRequest,
+  parsePackagesConsentRequest,
+  parsePackagesDetailsRequest,
+  parsePackagesFlagsRequest,
+  parsePackagesSearchRequest,
+  parsePackagesStartRequest,
+} from '../properties/packages/packagesContract';
+import { parseGeneratedRequest } from '../properties/seo/seoGenerated';
+import { parseCodeFormatRequest, parseCodeIntelRequest } from './codeIntel';
+import { parseDeepLinkAnswerRequest, parseProjectOpenLinkRequest } from './deepLinkChannel';
+import { parsePasteImageUse, parsePasteImportImages } from '../properties/pasteImport';
 import { FILE_EXPLORER_PAYLOADS } from './fileExplorer';
+import { FORMATTING_PAYLOADS } from './formattingChannels';
 import { DESIGN_SESSION_PAYLOADS } from './designSession'; // Design mode (experimental): docs/design-mode/REMOVE.md
 import { parseLocaleSet } from './localeChannel';
 import { parseMergeResolution } from './mergeResolution';
@@ -58,10 +86,14 @@ import {
 import { parsePageSettingsDirection, parsePageSettingsRequest } from '../properties/pageSettings';
 import { parsePageBulkRemoveRequest } from '../properties/pageBulkRemove';
 import { renamePath } from '../properties/pageRename';
+import { parseRenderingAdapter, parseRenderingMode } from '../properties/pageRendering';
+import { parseHostingApplyRequest, parseHostingChange } from '../properties/siteHosting';
+import { parseIntegrationApplyRequest, parseIntegrationEdit } from '../properties/siteIntegrations';
 import { parseAstroRemoteEdit, parseAstroRemoteRead } from '../properties/astroContent';
 import { parseStudioAuth } from './studioAuth';
 import { parseRepositoryRequest } from '../ipc/publishRepository';
 import { parseDevNetworkRequest } from './devNetwork';
+import { parseDevRestartRequest } from './devServerControl';
 import {
   parseAstroCopyRequest,
   parseProjectSetupApply,
@@ -88,6 +120,7 @@ import { parseStyleMoveJournal, parseStyleMoveTarget } from '../properties/style
 import { parseGitHubLoginQuery } from '../properties/projectRoles';
 import { parseSelectorFileChanges, parseSelectorFileDigests, parseSelectorIds } from '../properties/selectorUsage';
 import { parseCreatePackageManager } from '../properties/packageManager';
+import { parseCreateFormatter } from '../properties/formatting/formatterRegistry';
 import { parseImageFormat, parseImagePath } from './assetConversion';
 import { parseGitHubRepository } from './githubRepository';
 import { parseCommitDiffRequest } from './gitCommitDiff';
@@ -100,12 +133,15 @@ import { parsePropertyChange, propertyName, propertySource } from '../properties
 import { parseEdit, parseEditBatchRequest, parseEditRequest } from '../engine/editRequest';
 import { parsePreviewRender } from '../page/previewToken';
 import { AI_PAYLOADS } from './aiChat';
+import { CLAUDE_BILLING_PAYLOADS } from './claudeBillingChannel';
 import { AGENT_PAYLOADS } from './projectAgentChannels';
 import { parseEmDashInstallRequest } from '../properties/emdashInstall';
 import { parseModelRequest } from '../properties/voice/dictationModel';
+import { parseRestRequest } from '../properties/cmsSources/rest/restSourceContract';
 // Complete invoke-channel inventory. Every main-process listener receives the
 // parsed shape below; payload field names retain the existing renderer protocol.
 import { object, text, pathText, boolean, count, optional, nullable, list, dictionary, data, digest, record } from '../core/boundary';
+import { parseGitHubSourceWire, parseGitHubStartRequest } from './githubStart';
 import type { Parsed } from '../core/boundary';
 import { toArray } from '../core/record';
 
@@ -322,13 +358,19 @@ function parsePickTarget(input: unknown): 'file' {
 export const IPC_PAYLOADS = {
   // The AI chat panel's channels (shared/ipc/aiChat.ts).
   ...AI_PAYLOADS,
+  // Who pays for Claude in the panel: subscription, or an API key the person chose (shared/ipc/claudeBillingChannel.ts).
+  ...CLAUDE_BILLING_PAYLOADS,
   // Settings > Agents (shared/ipc/projectAgentChannels.ts).
   ...AGENT_PAYLOADS,
   // The Files panel (shared/ipc/fileExplorer.ts).
   ...FILE_EXPLORER_PAYLOADS,
+  // The project's formatter and Prettier's Astro support (shared/ipc/formatting.ts), beside `code:format`.
+  ...FORMATTING_PAYLOADS,
   ...DESIGN_SESSION_PAYLOADS, // Design mode (experimental): docs/design-mode/REMOVE.md
   // The code editor's suggestions, hover and squiggles (shared/ipc/codeIntel.ts).
   'codeIntel:request': parseCodeIntelRequest,
+  // Formatting a file with the project's own Prettier (shared/ipc/codeIntel.ts).
+  'code:format': parseCodeFormatRequest,
   'instructions:create': object({ ...project, file: parseInstructionFilePath, source: text }),
   'instructions:createFolder': object({ ...project, folder: parseInstructionPath }),
   'instructions:list': object({ ...project }),
@@ -368,6 +410,7 @@ export const IPC_PAYLOADS = {
   'assets:convert': object({ ...project, rel: parseImagePath, format: parseImageFormat }),
   'assets:rename': object({ ...relative, newName: text }),
   'assets:replace': object({ ...relative }),
+  'assets:importPasted': object({ ...project, use: parsePasteImageUse, images: parsePasteImportImages }),
   'assets:upload': object({ ...project, destRel: pathText, filePaths: optional(list(pathText)) }),
   'assets:writeText': object({ ...relative, text }),
   'cms:assetRef': object({ ...relative, assetRel: pathText }),
@@ -448,6 +491,8 @@ export const IPC_PAYLOADS = {
   // The CMS panel's reads and edits of content collections, as a connected CMS's (astroContent.ts).
   'content:remoteEdit': object({ ...project, request: parseAstroRemoteEdit }),
   'content:remoteRead': object({ ...project, request: parseAstroRemoteRead }),
+  // A REST API source's own calls (Desktop only): the sample fetch and the add carry a typed key once.
+  'cmsRest:request': object({ ...project, request: parseRestRequest }),
   'content:renamePlan': object({ ...named, from: text, to: text }),
   // `index` is a position in getCollection's own order: the picker's entry pager
   // reads `stats[2]` as the page's code would.
@@ -500,6 +545,7 @@ export const IPC_PAYLOADS = {
   'dev:inspect': pathText,
   'dev:network': pathText,
   'dev:probe': pathText,
+  'dev:restartServer': parseDevRestartRequest,
   'dev:setNetwork': parseDevNetworkRequest,
   'dev:start': pathText,
   'dev:stop': nothing,
@@ -523,6 +569,15 @@ export const IPC_PAYLOADS = {
   'git:park': object({ ...project }),
   'git:repositories': nothing,
   'git:clone': object({ repository: parseGitHubRepository }),
+  // Start from GitHub (shared/ipc/githubStart.ts).
+  'github:startStatus': nothing,
+  'github:startRepositories': nothing,
+  'github:startInspect': object({ source: parseGitHubSourceWire }),
+  'github:startCreate': parseGitHubStartRequest,
+  // The dependency install on open (shared/ipc/dependencyInstall.ts).
+  'deps:ensure': object({ ...project }),
+  'deps:retry': object({ ...project }),
+  'deps:output': object({ ...project }),
   'git:connect': object({ ...project, repository: parseGitHubRepository }),
   'publish:start': object({
     ...project,
@@ -739,6 +794,72 @@ export const IPC_PAYLOADS = {
   // What an EmDash project holds, read from its own files and database (read only).
   'emdash:project': object({ ...project }),
   // Adding EmDash to this project: the plan (read only), the run (which names the command the person was shown) and its cancel.
+  'seo:read': object({ ...project, request: parseSeoReadRequest }),
+  'seo:change': object({ ...project, request: parseSeoChangeRequest }),
+  'seo:setUp': object({ ...project, request: parseSeoSetupRequest }),
+  'seo:revert': object({ ...project, request: parseSeoRevertRequest }),
+  'seo:readSource': object({ ...project, request: parseSeoSourceRequest }),
+  'seo:saveSource': object({ ...project, request: parseSeoSaveRequest }),
+  // The Fonts screen (Settings > Fonts): describe, check dropped or chosen files, preview and make a setup, undo it.
+  'fonts:read': object({ ...project }),
+  'fonts:inspect': object({ ...project, request: parseFontInspectRequest }),
+  'fonts:choose': object({ ...project }),
+  'fonts:preview': object({ ...project, request: parseFontSetupRequest }),
+  'fonts:setUp': object({ ...project, request: parseFontSetupRequest }),
+  'fonts:revert': object({ ...project, request: parseFontRevertRequest }),
+  // Changes to a font already set up (rename, weights, files, replace, remove, tag, role, move), previewed then
+  // made; recovery of a change a crash left half written; the online catalog, a preview face, a font's own files.
+  'fonts:previewChange': object({ ...project, request: parseFontChangeRequest }),
+  'fonts:change': object({ ...project, request: parseFontChangeRequest }),
+  'fonts:recover': object({ ...project, request: parseFontRecoverRequest }),
+  // Which provider's list (Fontsource's when none is named, as older callers send), and the project's font packages.
+  'fonts:catalog': object({ ...project, request: parseCatalogRequest }),
+  'fonts:packageFonts': object({ ...project }),
+  'fonts:onlinePreview': object({ ...project, request: parseOnlinePreviewRequest }),
+  'fonts:sample': object({ ...project, request: parseFontSampleRequest }),
+  // What one configured font supports, for the card's Advanced fields.
+  'fonts:capabilities': object({ ...project, request: parseFontCapabilitiesRequest }),
+  // A font file in the project that is not set up yet, drawn in itself on its row.
+  'fonts:fileSample': object({ ...project, request: parseFontFileSampleRequest }),
+  // The Redirects screen (Settings > Redirects): describe the list in _redirects or astro.config, preview and make a
+  // change, undo it, and the {} view's source.
+  'redirects:read': object({ ...project }),
+  'redirects:preview': object({ ...project, request: parseRedirectsChangeRequest }),
+  'redirects:change': object({ ...project, request: parseRedirectsChangeRequest }),
+  'redirects:revert': object({ ...project, request: parseRedirectsRevertRequest }),
+  'redirects:readSource': object({ ...project }),
+  'redirects:saveSource': object({ ...project, request: parseRedirectsSaveRequest }),
+  // The Config screen (Settings > Config): every astro.config option the installed Astro supports, by id; the same
+  // six as Site settings, with its undo and `{}` requests.
+  'config:read': object({ ...project }),
+  'config:preview': object({ ...project, request: parseConfigChangeRequest }),
+  'config:change': object({ ...project, request: parseConfigChangeRequest }),
+  'config:revert': object({ ...project, request: parseConfigRevertRequest }),
+  'config:readSource': object({ ...project }),
+  'config:saveSource': object({ ...project, request: parseConfigSaveRequest }),
+  // Where a setting written as code comes from (the "Set in code" rows of Settings > Site, Config and Redirects):
+  // the trace, then a change of the one literal it found, previewed, made and undone.
+  'trace:read': object({ ...project, request: parseTraceRequest }),
+  'trace:preview': object({ ...project, request: parseLiteralEditRequest }),
+  'trace:change': object({ ...project, request: parseLiteralEditRequest }),
+  'trace:revert': object({ ...project, request: parseTraceRevertRequest }),
+  // The Packages screen (Settings > Packages): describe the project's packages and health, the online checks the
+  // person allows, search and describe a package to add, plan one change, run it in the background, follow it and
+  // stop it.
+  'packages:read': object({ ...project }),
+  'packages:consent': object({ ...project, request: parsePackagesConsentRequest }),
+  'packages:check': object({ ...project }),
+  'packages:search': object({ ...project, request: parsePackagesSearchRequest }),
+  'packages:details': object({ ...project, request: parsePackagesDetailsRequest }),
+  'packages:flags': object({ ...project, request: parsePackagesFlagsRequest }),
+  'packages:plan': object({ ...project, request: parsePackagesChangeRequest }),
+  'packages:start': object({ ...project, request: parsePackagesStartRequest }),
+  'packages:job': object({ ...project }),
+  'packages:cancel': object({ ...project }),
+  // What code makes of robots.txt or the sitemap (read only), a build into a temporary folder, and its cancel.
+  'seo:generated': object({ ...project, request: parseGeneratedRequest }),
+  'seo:build': object({ ...project, request: parseGeneratedRequest }),
+  'seo:cancelBuild': object({ ...project }),
   'emdash:installPlan': object({ ...project }),
   'emdash:install': parseEmDashInstallRequest,
   'emdash:installCancel': object({ ...project }),
@@ -766,6 +887,22 @@ export const IPC_PAYLOADS = {
   'page:removeMany': object({ ...project, request: parsePageBulkRemoveRequest }),
   'page:readTemplate': object({ ...project, page: renamePath }),
   'page:retargetTemplate': object({ ...project, page: renamePath, source: parseDataSource }),
+  // A page's rendering (shared/properties/pageRendering.ts): the mode written into the page file as one undoable step, and
+  // the "Add a server adapter" review (adapterPlan.ts) and its write. The adapter is planned for the site's host when
+  // none is named.
+  'page:setRendering': object({ ...project, page: renamePath, mode: parseRenderingMode }),
+  'page:planAdapter': object({ ...project, page: renamePath, adapter: optional(parseRenderingAdapter) }),
+  'page:addAdapter': object({ ...project, page: renamePath, adapter: parseRenderingAdapter }),
+  // Settings > Site's Hosting rows (siteHosting.ts): the host's adapter, a hosting change's review, and its write
+  // (one undo step through page:revertSettings).
+  'site:readHosting': object({ ...project }),
+  'site:planHosting': object({ ...project, change: parseHostingChange }),
+  'site:applyHosting': object({ ...project, request: parseHostingApplyRequest }),
+  // Settings > Site's Add-ons rows (siteIntegrations.ts): the integrations read statically, an option's or an entry's
+  // edit reviewed, and its write (one undo step through page:revertSettings).
+  'site:readIntegrations': object({ ...project }),
+  'site:planIntegration': object({ ...project, edit: parseIntegrationEdit }),
+  'site:applyIntegration': object({ ...project, request: parseIntegrationApplyRequest }),
   'page:parse': object({ pagePath: pathText, source: text }),
   // An edit request planned against `source` (the bytes at authoredChecksum)
   // and never written: reviewing an .astro page's unsaved gestures in code.
@@ -794,6 +931,7 @@ export const IPC_PAYLOADS = {
     git: maybeFlag,
     ai: maybeFlag,
     packageManager: optional(parseCreatePackageManager),
+    formatter: optional(parseCreateFormatter),
   }),
   'project:createStarter': parseStarterRequest,
   'project:readShadcnSettings': parseShadcnSettingsRequest,
@@ -807,6 +945,10 @@ export const IPC_PAYLOADS = {
   // A folder dropped on the window, and the folders the app's icon or the command line handed over (shared/ipc/folderOpen.ts).
   'project:inspectFolder': pathText,
   'project:takeOpenedFolders': nothing,
+  // A `stacki://` link (shared/ipc/deepLinkChannel.ts): the waiting messages, Open or Cancel for an offer main made, and the open project's own link.
+  'deepLink:take': nothing,
+  'deepLink:answer': parseDeepLinkAnswerRequest,
+  'deepLink:projectLink': parseProjectOpenLinkRequest,
   'project:parentDialog': nothing,
   'project:pending': nothing,
   'project:resolveImport': object({ ...source }),

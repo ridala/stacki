@@ -30,7 +30,7 @@ import Dropdown from '../../ui/Dropdown';
 import { ErrorToast } from '../../ui/ErrorToast';
 import InfoHint from '../../ui/InfoHint';
 import { type MenuItem } from '../../ui/MoreMenu';
-import { FolderIcon, FolderOpenIcon, FolderPlusIcon, PlusIcon, SkillIcon } from '../../ui/Icons';
+import { FileIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, PlusIcon, SkillIcon } from '../../ui/Icons';
 import { PanelRow } from '../../ui/PanelRow';
 import { PanelSection, PanelSectionAction, PanelSectionNote } from '../../ui/PanelSection';
 import {
@@ -220,6 +220,7 @@ export default function InstructionsSections({ projectPath, context, showToast }
         <PanelSection
           id="skills"
           title={translate(SETTINGS_SECTION_TITLE_KEYS.skills)}
+          icon={<SkillIcon size={12} />}
           count={sections.skills.length}
           open={context.isOpen('skills')}
           onToggle={() => context.toggle('skills')}
@@ -283,6 +284,7 @@ export default function InstructionsSections({ projectPath, context, showToast }
         <PanelSection
           id="rules"
           title={translate(SETTINGS_SECTION_TITLE_KEYS.rules)}
+          icon={<FolderIcon size={12} />}
           count={countFiles(sections.rules)}
           open={context.isOpen('rules')}
           onToggle={() => context.toggle('rules')}
@@ -324,6 +326,7 @@ export default function InstructionsSections({ projectPath, context, showToast }
         <PanelSection
           id="docs"
           title={translate(SETTINGS_SECTION_TITLE_KEYS.docs)}
+          icon={<FileIcon size={12} />}
           count={countFiles(sections.docs)}
           open={context.isOpen('docs')}
           onToggle={() => context.toggle('docs')}

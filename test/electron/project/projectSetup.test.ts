@@ -12,7 +12,7 @@ import { findWorkspaceAstroApps } from '#dist/electron/project/workspaceAstro.js
 import { parseProjectSetupApply, parseProjectSetupResult } from '#dist/shared/ipc/projectSetup.js';
 
 function fixture(context: TestContext) {
-  const projectPath = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'stacki-setup-')));
+  const projectPath = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'stacki-setup-')));
   context.after(() => fs.rmSync(projectPath, { recursive: true, force: true }));
   return {
     projectPath,

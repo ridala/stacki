@@ -1,0 +1,83 @@
+/* "Used in N places": one row per file on a shared three-column grid (icon, name, what it does with the font), so
+   names and kinds line up from row to row. Rows are set apart by a fill on hover only, never a border. */
+.fonts-usage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 220px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  /* No fill of its own: the list continues the card's one surface; a row lights only under the pointer. */
+  margin-inline: -6px;
+}
+.fonts-usage-tip {
+  display: block;
+  min-width: 0;
+}
+.fonts-usage-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  min-height: 26px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 400;
+  text-align: start;
+}
+button.fonts-usage-row:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+button.fonts-usage-row:focus-visible {
+  background: var(--bg-active);
+}
+.fonts-usage-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: var(--text-dim);
+}
+.fonts-usage-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.fonts-usage-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fonts-usage-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fonts-usage-kind {
+  color: var(--text-faint);
+  font-size: 10.5px;
+  text-align: end;
+  white-space: nowrap;
+}
+/* The mark after the last drawn row that brings the next batch (growingSlice.ts): it takes no room. */
+.fonts-usage-sentinel {
+  flex: 0 0 auto;
+  height: 1px;
+  margin-top: -1px;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .fonts-usage-row {
+    min-height: 44px;
+  }
+}

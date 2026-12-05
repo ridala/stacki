@@ -42,11 +42,34 @@ file's path (`File.astro|0.1`). A closed component has no way to produce a blue 
 - **Only the selected copy is marked.** An instance in a loop renders once per item and every copy has the same path, so
   `avb:text-focus` also carries the copy the selection outline is drawn on (`occurrence`, the overlay's `selOcc`; a Navigator
   pick is the first copy). The frame marks, hovers and picks in that copy alone (`copyNodesOf`).
-- **An unselected instance's own direct text draws no outline of its own on hover.** Prop text, slot text its root or its wrapper (`.text`,
-  `.heading`, `.button_main_text`) prints: the pointer on it is the **instance's** hover (green outline, component tag), and the
-  frame reports no text hover (for such an instance `avb:text-marks` carries `hover` only for refused prop text, which says why a
-  double click does nothing). A click still picks the words and a double click still edits them. Only a **separate child tag** the page wrote into the
-  slot (`strong`, `em`, `span`, `a`, `br`) has an outline of its own, and it is blue (page-owned) with its own tag.
+- **Words a prop or the slot reaches hover before their instance is selected.** Prop text and slot text inside an unselected
+  instance (a section's heading printed from its `heading` prop) draw their own hover outline and tag, and the instance around
+  them keeps its own hover look (the 1px green outline and the faded green fill, so the context stays visible) with no tag of its
+  own, so one label is drawn. One click picks exactly those words (the hover
+  is what a click picks), with the instance selected as their owner in the same step; a double click edits them. Words no prop or
+  slot reaches stay the instance's own hover, and a click there selects the instance. A component that is only its words (a
+  Heading's `<h2><slot /></h2>`) keeps the component's hover. This is how the canvas behaved before 1.4.17, when the hover report
+  for an unselected instance's words was dropped (9a8b3da15) and the click alone still picked them.
+- **A prop printed as HTML is picked whole.** A title prop holding `<br>`s and an `<em>` (`set:html={title}`) is one catalog
+  target per text node (`#0`, `#1`, ...); the selected instance marks its element once. A click on any of its words (the italic
+  one included) picks the element and keeps it picked when the selection of the instance arrives (`keptPick` in
+  `frameTextMarks.ts`). The pick carries the prop's name (`prop` on `avb:text-marks`), and the app switches to Settings and
+  scrolls to that prop's field, whose input box takes the app's blue focus ring for 1.5 s and fades; a click anywhere, or the
+  pick dropped on the canvas, ends it sooner. Keyboard focus never moves, so Delete still acts on the canvas
+  (`src/features/props/propFieldReveal.ts`; `test/renderer/preview/canvasHtmlPropPick.test.js`).
+- **The owner keeps its context fill while the pointer is anywhere inside it.** `keepsContextFill` (`textOwnerState.ts`) is
+  computed from the owner of the picked words and the owner of the hovered words, plus whether the pointer is on the owner:
+  the instance hovered, its words hovered, its words picked with the pointer on sibling words, and its words picked with the
+  pointer on its background all keep the faded green fill (`context-fill`), with at most one label of the owner
+  (`test/renderer/preview/ownerContextFill.test.js`).
+- **A value worked out in the frontmatter is its prop's text.** `const title = heading.includes("<em>") ? heading :
+  heading.replace(…)` then `set:html={title}` shows `heading` (`derivedLocals` in `src/app/model/canvasPropSites.ts`), so a
+  defaulted heading the instance never passes is outlined, picked and opens its field like the intro beside it.
+- **A copy with no box keeps its number.** In a loop whose copies a script hides with `display: none` (a campus filter), the frame
+  reports a hidden box for each such copy (`rectsForPath` in `frameMeasure.ts`), as it does for a `visibility: hidden` copy, so the
+  copy a click or hover names (counted by marker run) is the copy whose box is drawn. Dropping it drew the selected instance's
+  outline and label on the copy above while the hover was on the right one: two labels for one instance
+  (`test/renderer/preview/loopHiddenCopyOutline.test.js`).
 - **Bare text among tagged siblings is no hover target.** In `Our wild<br><strong>work</strong>` the plain words have no tag: a
   hover on them is their owner's (`textOwner` in `nodeAt`, `reportHover` in `frameTargets.ts`; corpus case
   `plain-text-among-tagged-children`), while a click on them still selects the text node as before.
@@ -66,8 +89,8 @@ page path of their owner (`scope`); the overlay (`PreviewOverlays.tsx`) asks `ow
 | State | When | Text | Owner | Classes / tokens |
 |---|---|---|---|---|
 | `none` | none of the instance's words hovered or picked | none | its ordinary outline | — |
-| `field` | pointer on the words, none of the owner's words picked | hover outline + tag | faint thick outline, **no name tag**, no fill | `text-owner` |
-| `selected` | the owner is the selection, pointer on its words, none picked | text hover | its selected outline and **its tag, unchanged**; no fill, no second outline | none (plain `sel`) |
+| `field` | pointer on the words, none of the owner's words picked | hover outline + tag | its own hover (1px green outline, faded green fill), **no name tag** | `text-owner` |
+| `selected` | the owner is the selection, pointer on its words, none picked | text hover | its selected outline and **its tag, unchanged**; the context fill, no second outline | `context-fill` |
 | `resting` | some of the owner's words picked, whatever the pointer is on (the same words, another text of the owner) | solid green outline + tag | faint thick outline **and a light name tag** | `text-owner owner-tag` |
 | `body-hover` | words picked, pointer on the owner's own body | solid green outline + tag | solid green outline (1px, opaque); the **same light name tag as `resting`** | `parent tinted` (`--green`, 1px; the tag is the selected parent's, `#7ddc94`) |
 
@@ -98,7 +121,8 @@ names another element (a stretched link over the card), it is found from where t
 (`caretByGeometry` in `frameTextSelection.ts`); past the end of a line it goes to the end of that line.
 
 Clicks: one click on hovered words selects the owner and picks the words in the same step (the frame keeps the pick until the
-app's selection arrives); a double click enters editing as before. Components that are only their words (a `Heading` or
+app's selection arrives), read-only prop text included (docs/canvas-bound-text.md); a double click enters editing as before.
+Components that are only their words (a `Heading` or
 `Paragraph` written in the page) keep the component's own (green) hover, and their slot words are outlined as a blue run beside it
 (see "Who owns an outline decides its colour").
 

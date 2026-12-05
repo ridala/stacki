@@ -16,7 +16,7 @@ import { parentOf, type AssetFile } from './assetPaths';
 export function AssetName({ name, tailChars, onDoubleClick }: { readonly name: string; readonly tailChars: number; readonly onDoubleClick?: () => void }) {
   const parts = middleParts(name, tailChars);
   return (
-    <div className="asset-name" title={name} onDoubleClick={onDoubleClick}>
+    <div className="asset-name" data-tooltip={name} onDoubleClick={onDoubleClick}>
       <span className="asset-name-head">{parts.head}</span>
       <span className="asset-name-tail">{parts.tail}</span>
     </div>
@@ -27,15 +27,15 @@ export function AssetName({ name, tailChars, onDoubleClick }: { readonly name: s
 const PATH_TAIL_CHARS = 18;
 
 /**
- * Where a found file lives, as the secondary line of a search result in the list views, so two files
+ * Where a file from across folders lives (All assets, or a search), as its secondary line, so two files
  * of one name are told apart. Cut in the middle like a name: the top folder and the folder it sits in
  * both stay readable.
  */
-export function AssetPath({ file }: { readonly file: AssetFile }) {
+export function AssetPath({ file, title }: { readonly file: AssetFile; readonly title?: string | undefined }) {
   const folder = `/${parentOf(file.rel)}`;
   const parts = middleParts(folder, PATH_TAIL_CHARS);
   return (
-    <div className="asset-path" title={folder}>
+    <div className="asset-path" data-tooltip={title ?? folder}>
       <span className="asset-path-head">{parts.head}</span>
       <span className="asset-path-tail">{parts.tail}</span>
     </div>

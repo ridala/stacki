@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const compiler = require('@astrojs/compiler');
+const { waitFor, waitForSteady } = require('../../helpers/waitFor.js');
 const {
   componentPreviewInputs,
   componentPreviewPath,
@@ -14,6 +15,7 @@ const {
   renderComponentPreviewAttempt,
   renderComponentPreviewGuard,
   renderComponentPreviewPage,
+  previewContextRoute,
   previewSupportFiles,
 } = require('#dist/electron/previewServer/componentPreview.js');
 
@@ -179,9 +181,11 @@ test('generated Astro route keeps its default slot and loads the selected source
   assert.match(template, /src\/layouts\/\*\*\/\*\.astro/);
   // The component itself is drawn by the attempt component, inside a guard that catches a throw.
   const attempt = renderComponentPreviewAttempt();
-  assert.match(attempt, /<C \{\.\.\.attempt\.props\}>\{name\}<\/C>/);
-  assert.match(attempt, /<C \{\.\.\.attempt\.props\}><Fragment set:html=\{slot\.html\} \/>/, 'sampled plain children fill the slot');
-  assert.match(attempt, /<C \{\.\.\.attempt\.props\} \/>/, 'a self-closing instance renders without slot content');
+  assert.match(attempt, /<C \{\.\.\.props\}>\{name\}<\/C>/);
+  assert.match(attempt, /<C \{\.\.\.props\}><Fragment set:html=\{slot\.html\} \/>/, 'sampled plain children fill the slot');
+  assert.match(attempt, /<C \{\.\.\.props\} \/>/, 'a self-closing instance renders without slot content');
+  assert.match(attempt, /const props = await revive\(attempt\.props, 0\);/, 'sample dates and entries become real values before the component reads them');
+  assert.match(attempt, /await import\('astro:content'\)/, "an entry is the project's own, read from its collection");
   assert.match(attempt, /<Fragment slot="fallback">/, "the next attempt is the guard's fallback");
   assert.doesNotMatch(attempt, /__STACKI_/);
   const guard = renderComponentPreviewGuard();
@@ -282,7 +286,11 @@ test('Vite metadata exports plain ESM data and reflects source edits', async (co
   assert.deepEqual(imported.default.missing, []);
   assert.match(imported.default.key, /^[0-9a-f]{28}$/, 'every module names the key of its snapshot');
   const labels = imported.default.attempts.map((item) => item.label);
-  assert.deepEqual(labels, ['sample', 'sample-minimal', 'sample-bare'], 'with no instance the route tries sample content, then plainer ones');
+  assert.deepEqual(
+    labels,
+    ['defaults', 'sample-minimal', 'sample-bare'],
+    'with no recipe or instance the route draws its own defaults first, then plainer ones',
+  );
   assert.deepEqual(imported.default.attempts[0].props, { heading: 'AccordionItem' });
   assert.equal(imported.default.attempts[0].slot.kind, 'sample');
   fs.writeFileSync(file, accordion.replace('heading, headingTag', "heading = 'Saved', headingTag"));
@@ -325,9 +333,132 @@ test('the preview page answers the pointer but never acts: clicks, presses and s
     const submit = new window.Event('submit', { bubbles: true, cancelable: true });
     window.document.querySelector('form').dispatchEvent(submit);
     assert.equal(submit.defaultPrevented, true, 'a form does not submit');
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const gestures = posted.filter((data) => data.type === 'avb:component-preview-gesture').map((data) => data.gesture);
+    // Messages arrive a task later; the list must reach both gestures and then stay put (a move adds nothing).
+    const gestures = await waitForSteady({
+      what: 'the gestures the page posts',
+      read: () => posted.filter((data) => data.type === 'avb:component-preview-gesture').map((data) => data.gesture),
+      until: (list) => list.length >= 2,
+    });
     assert.deepEqual(gestures, ['pointer', 'click'], 'the pointer coming in once, then the click; a move inside says nothing new');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('a card takes its context from the page that uses the component, else the home page', () => {
+  assert.equal(previewContextRoute(undefined), '/');
+  assert.equal(previewContextRoute('src/pages/index.astro'), '/');
+  assert.equal(previewContextRoute('src/pages/clinics.astro'), '/clinics');
+  assert.equal(previewContextRoute('src/pages/clinics/index.astro'), '/clinics');
+  assert.equal(previewContextRoute('src/pages/blog/post.md'), '/blog/post');
+  assert.equal(previewContextRoute('src/pages/blog/[slug].astro'), '/', 'a page with a parameter has no one address');
+  assert.equal(previewContextRoute('src/components/Nav.astro'), '/', 'a use inside another component');
+  assert.equal(previewContextRoute('src/pages/a b.astro'), '/', 'an address that would need escaping');
+});
+
+test("a snapshot carries its page's context: styles, SVG definitions and scripts, then pictures as data, before it captures", async () => {
+  // The page a component lives on shapes it (a layout's clipPath that a layout script puts on every button), and the
+  // editor that shows a picture is another origin than the dev server, which refuses it the files. Here the context page
+  // is answered by a stub of fetch, the layout script is a module the stub page names, and the capture is read back.
+  const { JSDOM } = require('jsdom');
+  const script = renderComponentPreviewPage().match(/<script is:inline>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script, 'the test runs the generated page script itself');
+  const dom = new JSDOM(
+    `<head><meta name="avb-layout" content="snapshot"><meta name="avb-key" content="k"><meta name="avb-context" content="/clinics"><style>#avb-stage{}</style></head><body><div id="avb-stage"><button class="button_wrap" style="background: url(/bg.png)">Go</button></div><div id="avb-empty"></div></body>`,
+    { url: 'http://localhost:4321/__avb/preview?p=x', runScripts: 'outside-only' },
+  );
+  try {
+    const { window } = dom;
+    const asked = [];
+    const contextPage =
+      '<html class="theme-dark"><head><style data-vite-dev-id="/site/src/styles/shapes.css">.button_wrap{clip-path:url(#wave)}</style>' +
+      '<script type="module" src="/src/layouts/Layout.astro?astro&type=script&index=0&lang.ts"></script>' +
+      '<script type="module" src="https://tags.example.com/analytics.js"></script></head>' +
+      '<body><svg width="0" height="0"><defs><clipPath id="wave" onclick="x()"><path d="M0 0h1v1z"/><script>alert(1)</script></clipPath></defs></svg></body></html>';
+    window.fetch = (address) => {
+      asked.push(String(address));
+      if (String(address) === '/clinics') {
+        return Promise.resolve({ ok: true, text: () => Promise.resolve(contextPage) });
+      }
+      return Promise.resolve({ ok: false, blob: () => Promise.resolve(undefined) });
+    };
+    window.requestAnimationFrame = (callback) => setTimeout(callback, 0);
+    window.HTMLElement.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, right: 120, bottom: 40, width: 120, height: 40 });
+    const posted = [];
+    window.addEventListener('message', (event) => posted.push(event.data));
+    window.eval(script);
+    await waitFor({
+      what: "the context page's script to be added",
+      read: () => window.document.querySelector('script[data-avb-context]') !== null,
+      until: (present) => present,
+    });
+    const added = [...window.document.querySelectorAll('script[data-avb-context]')].map((element) => element.getAttribute('src'));
+    assert.deepEqual(added, ['/src/layouts/Layout.astro?astro&type=script&index=0&lang.ts'], "the project's own script runs; a third-party one does not");
+    assert.equal(posted.filter((data) => data.type === 'avb:component-preview-snapshot').length, 0, 'no capture while the script loads');
+    // The layout script runs: here, by hand, what it would do.
+    window.document.querySelector('.button_wrap').setAttribute('data-wave', 'on');
+    window.document.querySelector('script[data-avb-context]').dispatchEvent(new window.Event('load'));
+    const snapshot = await waitFor({
+      what: 'the snapshot once the script has run',
+      read: () => posted.find((data) => data.type === 'avb:component-preview-snapshot'),
+      until: (found) => found !== undefined,
+    });
+    assert.ok(snapshot, 'captured once the script has run');
+    assert.deepEqual(asked.slice(0, 1), ['/clinics'], 'the context is read from the page that uses the component');
+    assert.match(snapshot.html, /data-wave="on"/, "the script's work is in the picture");
+    assert.match(
+      snapshot.html,
+      /<clipPath id="wave"><path d="M0 0h1v1z"><\/path><\/clipPath>/,
+      'the definition travels with the picture, without script or handler',
+    );
+    assert.match(snapshot.html, /class="theme-dark/, "the page's theme class");
+    assert.match(snapshot.html, /url\(&quot;__AVB_ORIGIN__\/bg\.png&quot;\)/, 'an address the dev server could not give is made absolute');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('a snapshot page that gets no animation frames still settles, and says nothing is there only once it has loaded', async () => {
+  // Chromium gives a cross-origin frame it does not paint no animation frames: every palette tile once waited on one
+  // and timed out. Here requestAnimationFrame never calls back, the document is still loading at first (an empty
+  // stage then is not an answer), and the component's box appears when the page loads.
+  const { JSDOM } = require('jsdom');
+  const script = renderComponentPreviewPage().match(/<script is:inline>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script, 'the test runs the generated page script itself');
+  const dom = new JSDOM(
+    `<head><meta name="avb-layout" content="snapshot"><meta name="avb-key" content="k"></head><body><div id="avb-stage"><p>Card</p></div><div id="avb-empty"></div></body>`,
+    { url: 'http://localhost/__avb/preview', runScripts: 'outside-only' },
+  );
+  try {
+    const { window } = dom;
+    let state = 'loading';
+    Object.defineProperty(window.document, 'readyState', { get: () => state });
+    window.requestAnimationFrame = () => 0;
+    let box = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+    window.HTMLElement.prototype.getBoundingClientRect = () => box;
+    const posted = [];
+    window.addEventListener('message', (event) => posted.push(event.data));
+    window.eval(script);
+    // Nothing is meant to be posted while the page loads: the list must stay empty through a quiet span.
+    const early = await waitForSteady({
+      what: 'what the page posts while it loads',
+      read: () => posted.filter((data) => data.type === 'avb:component-preview'),
+      until: () => true,
+    });
+    assert.deepEqual(early, [], 'an empty stage before the page loads is not reported as empty');
+    state = 'complete';
+    box = { left: 0, top: 0, right: 320, bottom: 80, width: 320, height: 80 };
+    window.dispatchEvent(new window.Event('load'));
+    const snapshot = await waitFor({
+      what: 'the snapshot without an animation frame',
+      read: () => posted.find((data) => data.type === 'avb:component-preview-snapshot'),
+      until: (found) => found !== undefined,
+    });
+    const statuses = posted.filter((data) => data.type === 'avb:component-preview').map((data) => data.status);
+    assert.deepEqual(statuses, ['ready'], 'it fits without an animation frame, and never says empty');
+    assert.ok(snapshot, 'the snapshot is captured without an animation frame');
+    assert.match(snapshot.html, /<p>Card<\/p>/);
+    assert.equal(JSON.stringify(snapshot.box), JSON.stringify({ left: 0, top: 0, width: 320, height: 80 }));
   } finally {
     dom.window.close();
   }

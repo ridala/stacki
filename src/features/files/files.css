@@ -58,7 +58,6 @@
 .files-row[data-drop='true'] {
   background: var(--accent-soft);
 }
-.files-row-more,
 .files-results-more {
   color: var(--text-faint);
   font-size: 11px;
@@ -217,11 +216,25 @@
 }
 .files-editor-title {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   white-space: nowrap;
 }
+/* A long name ends in an ellipsis rather than pushing the actions out of the header. */
+.files-editor-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The header measures itself, so its actions can step down when it is narrow (below). */
+.files-editor-head {
+  container: files-editor-head / inline-size;
+}
+/* The path gives way before the name: the name is what the person reads first. */
 .files-editor-path {
+  flex: 0 100 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -254,7 +267,25 @@
   color: var(--text);
   font-size: 11px;
 }
-.files-editor-save {
+/* A narrow header: Open in canvas keeps its icon (its tooltip names it), then the save status gives way. The dirty
+   dot before the name and the blue Save still say whether the file is saved. */
+@container files-editor-head (width < 620px) {
+  .files-editor-canvas-label {
+    display: none;
+  }
+  .files-editor-canvas {
+    width: 24px;
+    padding-inline: 0;
+  }
+}
+@container files-editor-head (width < 440px) {
+  .files-editor-status {
+    display: none;
+  }
+}
+/* Open in canvas keeps the plain button's fill (controls.css): Save is the header's one accent action. */
+.files-editor-save,
+.files-editor-canvas {
   height: 24px;
   padding-inline: 10px;
   font-size: 12px;
@@ -266,7 +297,10 @@
   display: flex;
   flex-direction: column;
 }
-.files-editor-body > .cm-host {
+/* The right-click Format menu's wrapper (FileEditorView.tsx) is `display: contents`, so the editor still lays out as the
+   body's child, but a child combinator sees the wrapper: both parents are named. */
+.files-editor-body > .cm-host,
+.files-editor-body > .files-editor-menu-area > .cm-host {
   flex: 1;
   min-height: 0;
 }
@@ -291,8 +325,87 @@
   object-fit: contain;
   background: repeating-conic-gradient(var(--bg-hover) 0% 25%, transparent 0% 50%) 50% / 16px 16px;
 }
-.files-editor-body > .cm-host .cm-editor {
+.files-editor-body > .cm-host .cm-editor,
+.files-editor-body > .files-editor-menu-area > .cm-host .cm-editor {
   height: 100%;
+}
+
+/* Change markers (fileChangeMarkers.ts): a bar beside each line changed since the last commit, in the colours the
+   Files tree's letters use, and a wedge on the edge of the line where lines were deleted. */
+.cm-file-changes .cm-gutterElement {
+  padding: 0 2px;
+}
+.cm-file-change {
+  display: block;
+  width: 3px;
+  height: 100%;
+  cursor: pointer;
+}
+.cm-file-change-modified {
+  background: var(--git-modified);
+}
+.cm-file-change-added {
+  background: var(--git-added);
+}
+.cm-file-change-deleted {
+  position: relative;
+  background: none;
+}
+.cm-file-change-deleted::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  border-block: 4px solid transparent;
+  border-inline-start: 5px solid var(--git-deleted);
+}
+.cm-file-change-top::after {
+  top: -4px;
+}
+.cm-file-change-bottom::after {
+  bottom: -4px;
+}
+
+/* The panel a marker opens under its change. Its height is set by the editor (FILE_CHANGE_PANEL: a 27px head, the
+   1px line under it, 20px rows, the two borders), so these sizes and those numbers change together. */
+.files-change-panel {
+  /* Pinned beside the gutter at the width in view (fitPanel, fileChangeMarkers.ts): long lines scroll under it. */
+  position: sticky;
+  box-sizing: border-box;
+  border-block: 1px solid var(--git-modified);
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+.files-change-panel:has([data-kind='added']) {
+  border-color: var(--git-added);
+}
+.files-change-panel:has([data-kind='deleted']) {
+  border-color: var(--git-deleted);
+}
+.files-change-frame {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.files-change-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 27px;
+  padding-inline: 10px 4px;
+  font-size: 11px;
+}
+.files-change-title {
+  color: var(--text);
+}
+.files-change-position {
+  color: var(--text-faint);
+}
+.files-change-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
 }
 .files-editor-live .code-panel {
   display: flex;

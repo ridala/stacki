@@ -25,6 +25,7 @@ import {
 } from './structureModel';
 import CodeEditor from '../../ui/CodeEditor';
 import { NodeList, scrollRowIntoScroller } from './StructureTree';
+import { useTrampolined } from '../../lib/memoPanel';
 import {
   dropReasonText,
   selfRefusal,
@@ -46,6 +47,7 @@ import { liveContent } from '../../ui/liveContent';
 import { canvasTextDraft } from '../../ui/canvasTextDraft';
 import { isLiveRowId, navigatorLiveTree } from './navigatorLive';
 import { assert } from '../../../shared/core/assert';
+import { templateCodeOwnerOf } from '../../editor/templateCodeRow';
 import { useTranslate, useTranslateRich } from '../../lib/i18n/useTranslate';
 import type { Translator } from '../../lib/i18n/localeContext';
 import { reportActionToast } from '../../ui/errorNotices';
@@ -90,8 +92,10 @@ interface StructurePanelProps {
   readonly onHoverNode?: (id: string | undefined) => void;
   readonly onHoverPseudo?: (id: string, pseudo: PseudoKind) => void;
   readonly onOpenComponent?: (name: string, id: string) => void;
-  /** A row holding code (frontmatter, <style>, <script>) was double-clicked. */
+  /** A row holding code (frontmatter, <style>, <script>, a loop's Code row) was double-clicked. */
   readonly onOpenCode?: (id: string) => void;
+  /** Draws the Code row inside loops whose callback runs code before its markup; the host must select it by its id. */
+  readonly templateCodeRows?: boolean;
   readonly onChangeLayout: (name: string) => void;
   readonly onDropComponent: (name: string, target: DropLocation) => void;
   /** Inserts a tile dropped from the Add elements panel; without it the Navigator takes no such drop. */
@@ -513,7 +517,8 @@ function treeContextOf(props: EditableProps, state: TreeState, canvasDrag: Navig
     noteDrop: (placement) => state.setDropNote((previous) => noteOf(placement, previous)),
     nodeById: (id) => findNavigatorNode(props.pageState.model.nodes, id) ?? undefined,
     onSelect: (id) => {
-      if (!isLiveRowId(id) && canEditNode(props, id)) {
+      // A Code row is editable where its loop is.
+      if (!isLiveRowId(id) && canEditNode(props, templateCodeOwnerOf(id) ?? id)) {
         props.onSelect(id);
         endSearch(props, state, id);
       }
@@ -522,6 +527,7 @@ function treeContextOf(props: EditableProps, state: TreeState, canvasDrag: Navig
     ...(props.onHoverPseudo === undefined ? {} : { onHoverPseudo: props.onHoverPseudo }),
     ...(props.onOpenComponent === undefined ? {} : { onOpenComponent: props.onOpenComponent }),
     ...(props.onOpenCode === undefined ? {} : { onOpenCode: props.onOpenCode }),
+    ...(props.templateCodeRows === undefined ? {} : { templateCodeRows: props.templateCodeRows }),
     toggleCollapse: (node) => {
       state.setToggled((previous) =>
         new Map(previous).set(node.id, !(props.rowLabels === undefined ? collapsedState(node, previous) : (previous.get(node.id) ?? false))),
@@ -534,6 +540,9 @@ function treeContextOf(props: EditableProps, state: TreeState, canvasDrag: Navig
       props.onSelect(nodeId);
       state.setContextMenu({ left, top, nodeId });
     },
+    collapsedFrom: state.toggled,
+    expandedFrom: canvasDrag?.expand,
+    editableFrom: props.editRootId === undefined ? undefined : props.pageState.model,
   };
 }
 
@@ -755,7 +764,10 @@ function NavigatorBody({
   const search = useNavigatorSearch(nodes, state.query, { idle: canvasDrag === undefined && bodyDrag === 'idle', rowLabels: props.rowLabels });
   // Searched, the tree is a copy holding the matches, drawn open so no match hides in a folded row; the user's own folds are untouched.
   useClearWhenSelectionHidden(props.selectedId, search, state);
-  const context = search.filtering ? { ...treeContext, isCollapsed: () => false, highlightWords: search.words, searchSnippets: search.snippets } : treeContext;
+  // Rows are memoised on their data (StructureTree.tsx sameRow): their handlers are trampolines to this render's.
+  const context = useTrampolined(
+    search.filtering ? { ...treeContext, isCollapsed: () => false, highlightWords: search.words, searchSnippets: search.snippets } : treeContext,
+  );
   return (
     <div
       className={bodyDrag === 'dragging' ? 'panel-body is-drag-over' : 'panel-body'}

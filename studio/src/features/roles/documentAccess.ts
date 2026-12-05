@@ -39,6 +39,8 @@ export const METADATA_ACCESS: Readonly<Record<MetadataKind, readonly AccessFeatu
   componentSources: ['settings:folders'],
   components: ['component:edit'],
   folders: ['settings:folders'],
+  // The project's formatter is part of how its code is written.
+  formatting: ['code:edit'],
   // Column guides are a view preference kept with the project; anyone who sees the canvas sets them.
   guide: undefined,
   instructions: ['settings:instructions', 'instructions:edit'],
@@ -46,6 +48,8 @@ export const METADATA_ACCESS: Readonly<Record<MetadataKind, readonly AccessFeatu
   audits: ['panel:audits', 'settings:audits'],
   breakpoints: ['settings:breakpoints'],
   breakpointSync: ['settings:breakpoints'],
+  // Saved table views are part of working in the CMS panel, as the list of items is.
+  cmsViews: ['panel:cms'],
   pages: ['panel:pages'],
   publish: ['publish'],
   publishDestinations: ['publish'],
@@ -96,7 +100,7 @@ export function documentFeatures(file: string): readonly AccessFeature[] | undef
   if (/\.(css|scss|sass|less)$/i.test(file)) {
     return STYLE_FEATURES;
   }
-  if (/\.(json|md|mdx|mdoc|markdown|yaml|yml|toml|csv|ndjson)$/i.test(file)) {
+  if (/\.(json|md|mdx|mdoc|markdown|yaml|yml|toml|csv|tsv|ndjson)$/i.test(file)) {
     return CONTENT_FEATURES;
   }
   return CODE_FEATURES;

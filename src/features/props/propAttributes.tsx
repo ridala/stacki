@@ -1,5 +1,6 @@
 import { useCodeAccess } from '../../ui/CodeAccess';
-import PropTip from './PropTip';
+import type { PropPlacements } from '../../editor/editGestures';
+import PropTip from '../../ui/PropTip';
 import { ErrorToast } from '../../ui/ErrorToast';
 import { dataPickerPosition } from './dataPickerPosition';
 import { useEffect, useRef, useState } from 'react';
@@ -53,8 +54,8 @@ interface AttributeEditor extends FieldPosition {
 interface ObjectEditor extends FieldPosition {
   readonly index: number | undefined;
 }
-export type SetProp = (name: string, value: Attr | undefined, immediate?: boolean) => void;
-export type SetProps = (nodeId: string, values: PropValues) => void;
+export type SetProp = (name: string, value: Attr | undefined, immediate?: boolean, placements?: PropPlacements) => void;
+export type SetProps = (nodeId: string, values: PropValues, placements?: PropPlacements) => void;
 interface ContextProps {
   readonly projectPath?: string | undefined;
   readonly bindContext?: RichContext | undefined;
@@ -152,7 +153,13 @@ export function AttributesSection(props: AttributesSectionProps) {
             onRenameVariable={state.onRenameVariable}
           />
         )}
-        <button className="ghost" title={translate('props.attributes.add')} data-attribute-editor-trigger onClick={() => openEditor(undefined)}>
+        <button
+          className="ghost"
+          data-tooltip={translate('props.attributes.add')}
+          aria-label={translate('props.attributes.add')}
+          data-attribute-editor-trigger
+          onClick={() => openEditor(undefined)}
+        >
           <PlusIcon size={12} />
         </button>
       </div>
@@ -179,7 +186,8 @@ export function AttributesSection(props: AttributesSectionProps) {
                 <AttributeRowValue name={name} value={value} />
                 <button
                   className="row-action"
-                  title={translate('props.attributes.delete')}
+                  data-tooltip={translate('props.attributes.delete')}
+                  aria-label={translate('props.attributes.delete')}
                   onClick={(event) => {
                     event.stopPropagation();
                     if (editor?.attr === name) {
@@ -240,7 +248,7 @@ function SpreadRow({ name, spread, state }: { readonly name: string; readonly sp
   return (
     <div
       className={`attr-row spread ${editor?.attr === name ? 'editing' : ''}`}
-      title={translate('props.attributes.spreadTitle')}
+      data-tooltip={translate('props.attributes.spreadTitle')}
       data-attribute-editor-trigger
       onClick={() => openEditor(name)}
     >
@@ -250,7 +258,7 @@ function SpreadRow({ name, spread, state }: { readonly name: string; readonly sp
       {onReplaceAttributes !== undefined && (
         <button
           className="row-action"
-          title={translate('props.attributes.deleteSpread')}
+          data-tooltip={translate('props.attributes.deleteSpread')}
           aria-label={translate('props.attributes.deleteSpreadNamed', { spread: `{...${spread}}` })}
           onClick={(event) => {
             event.stopPropagation();
@@ -515,7 +523,8 @@ function AttrEditor(props: AttrEditorProps) {
           <AttributePopups state={state} />
           <button
             className={`attr-asset-toggle ${assetMode ? 'on' : ''}`}
-            title={assetMode ? translate('props.attributes.plainValue') : translate('props.attributes.chooseFile')}
+            data-tooltip={assetMode ? translate('props.attributes.plainValue') : translate('props.attributes.chooseFile')}
+            aria-label={assetMode ? translate('props.attributes.plainValue') : translate('props.attributes.chooseFile')}
             onClick={() => setAssetMode((previous) => !previous)}
           >
             <ElementImageIcon size={12} />
@@ -911,7 +920,7 @@ function AttributeBinding({ state }: { readonly state: AttributeState }) {
         <button
           type="button"
           className="attr-expand-toggle"
-          title={translate('props.attributes.expand')}
+          data-tooltip={translate('props.attributes.expand')}
           aria-label={translate('props.attributes.expand')}
           onClick={() => openExpandedAttribute(valueRef.current ?? undefined, setBigAt)}
         >
@@ -1047,7 +1056,13 @@ export function ObjectAttrsField(props: ObjectAttrsFieldProps) {
     <div className="props-field" ref={listRef}>
       <div className="props-label-row">
         {pill}
-        <button className="ghost" title={translate('props.attributes.add')} data-attribute-editor-trigger onClick={() => openEditor(undefined)}>
+        <button
+          className="ghost"
+          data-tooltip={translate('props.attributes.add')}
+          aria-label={translate('props.attributes.add')}
+          data-attribute-editor-trigger
+          onClick={() => openEditor(undefined)}
+        >
           <PlusIcon size={12} />
         </button>
         {menu}
@@ -1067,7 +1082,8 @@ export function ObjectAttrsField(props: ObjectAttrsFieldProps) {
               <span className="attr-value">{decodeRaw(en.raw)}</span>
               <button
                 className="row-action"
-                title={translate('props.attributes.delete')}
+                data-tooltip={translate('props.attributes.delete')}
+                aria-label={translate('props.attributes.delete')}
                 onClick={(event) => {
                   event.stopPropagation();
                   if (editor?.index === i) {

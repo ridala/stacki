@@ -14,6 +14,7 @@ import { boolean, count, digest, list, object, optional, pathText, record, text 
 import { toArray } from '../core/record';
 import { err, ok, type Result } from '../core/result';
 import { PACKAGE_MANAGERS, parseCreatePackageManager, type CreatePackageManager, type PackageManager } from '../properties/packageManager';
+import { parseCreateFormatter, type CreateFormatter } from '../properties/formatting/formatterRegistry';
 import { PROJECT_FOLDER_LIMITS, folderChoiceProblem, parseProjectFolder } from '../properties/projectFolders';
 
 export const ASTRO_COPY_LIMITS = {
@@ -855,6 +856,7 @@ interface StarterLocation {
   readonly parentPath: string;
   readonly name: string;
   readonly packageManager?: CreatePackageManager;
+  readonly formatter?: CreateFormatter;
 }
 
 export type StarterRequest = StarterLocation &
@@ -919,9 +921,15 @@ const parseStarterLocation = object({
   parentPath: parseAbsolutePath,
   name: parseStarterName,
   packageManager: optional(parseCreatePackageManager),
+  formatter: optional(parseCreateFormatter),
 });
 
-const parseLumosLocation = object({ parentPath: pathText, name: text, packageManager: optional(parseCreatePackageManager) });
+const parseLumosLocation = object({
+  parentPath: pathText,
+  name: text,
+  packageManager: optional(parseCreatePackageManager),
+  formatter: optional(parseCreateFormatter),
+});
 
 const parseShadcnOptions = object({
   base: parseShadcnBase,

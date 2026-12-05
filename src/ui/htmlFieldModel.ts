@@ -18,6 +18,13 @@ const ELEMENT_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
   ul: new Set(['start', 'type']),
   li: new Set(['value']),
   a: new Set(['target', 'rel']),
+  // A Markdown code block's own fence and info string (markdownRead.ts), so an edited block is fenced as it was.
+  pre: new Set(['data-fence', 'data-info']),
+  // A Markdown body's footnote reference and note, and an MDX body's `<Image />` (shared/page/markdownAstro.ts): the
+  // reader writes these, and the writer reads them back. A reference is one unit, never typed into.
+  sup: new Set(['data-stacki-note', 'contenteditable']),
+  div: new Set(['data-stacki-note']),
+  img: new Set(['data-stacki-astro']),
 };
 
 export function containsHTML(value: string): boolean {
@@ -45,7 +52,7 @@ export function editableHTML(value: string, document: Document, options: Editabl
   assert(value.length <= BOUNDARY_LIMITS.textLengthMax, 'HTML field: text limit exceeded');
   const template = document.createElement('template');
   template.innerHTML = value;
-  const elements = template.content.querySelectorAll('*');
+  const elements = Array.from(template.content.querySelectorAll('*'));
   assert(elements.length <= BOUNDARY_LIMITS.itemsMax, 'HTML field: element limit exceeded');
   let restricted = false;
   for (const element of elements) {

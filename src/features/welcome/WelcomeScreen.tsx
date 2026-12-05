@@ -12,6 +12,7 @@ import { currentDesktopPlatform } from '../../lib/shortcutLabel';
 import { NewProjectWizard, StarterWizard } from './WelcomeWizards';
 import ShadcnStarterWizard from './ShadcnStarterWizard';
 import HeroUIStarterWizard from './HeroUIStarterWizard';
+import GitHubStartDialog from './GitHubStartDialog';
 import { ShadcnStarterLogo } from '../../ui/ShadcnStarterLogo';
 import AstroCopyDialog, { announceAstroCopy, type AstroCopySource } from './AstroCopyDialog';
 import { FolderDropHost, notWebsiteMessageKey, useFolderChoiceRoute } from './FolderDropHost';
@@ -40,7 +41,13 @@ interface WelcomeScreenProps {
   readonly renderSetupDialog?: (props: WelcomeSetupDialogProps) => React.ReactNode;
 }
 
-const PROJECT_WIZARDS = { astro: NewProjectWizard, lumos: StarterWizard, shadcn: ShadcnStarterWizard, heroui: HeroUIStarterWizard };
+const PROJECT_WIZARDS = {
+  astro: NewProjectWizard,
+  lumos: StarterWizard,
+  shadcn: ShadcnStarterWizard,
+  heroui: HeroUIStarterWizard,
+  github: GitHubStartDialog,
+};
 type ProjectWizardKind = keyof typeof PROJECT_WIZARDS;
 interface ProjectCreation {
   readonly kind: ProjectWizardKind;
@@ -298,20 +305,21 @@ function WelcomeHero({
             className={hasRecents ? 'primary' : ''}
             label={translate('welcome.hero.openFolder')}
             icon={<FolderIcon size={12} />}
-            items={[{ label: translate('welcome.hero.openGitHub'), icon: <GitHubIcon size={15} />, onSelect: cloneRepository }]}
             menuTitle={translate('welcome.hero.moreOpen')}
+            items={[{ label: translate('welcome.hero.openGitHub'), icon: <GitHubIcon size={15} />, onSelect: cloneRepository }]}
             onClick={openExisting}
           />
           <WelcomeSplitButton
             className={hasRecents ? '' : 'primary'}
             label={translate('welcome.hero.startLumos')}
             icon={<LumosIcon size={15} />}
+            menuTitle={translate('welcome.hero.moreStart')}
             items={[
               { label: translate('welcome.hero.startAstro'), icon: <AstroIcon size={15} />, onSelect: () => startProject('astro') },
               { label: translate('welcome.hero.startShadcn'), icon: <ShadcnStarterLogo brand="shadcn" size={15} />, onSelect: () => startProject('shadcn') },
               { label: translate('welcome.hero.startHeroUI'), icon: <ComponentIcon size={15} />, onSelect: () => startProject('heroui') },
+              { label: translate('welcome.hero.startGitHub'), icon: <GitHubIcon size={15} />, onSelect: () => startProject('github') },
             ]}
-            menuTitle={translate('welcome.hero.moreStart')}
             onClick={() => startProject('lumos')}
           />
         </div>
@@ -340,10 +348,11 @@ function RecentRail({
     <div className="recents">
       <RecentRailScroller>
         {projects.map((project) => (
-          <div key={project.path} className="recent-card" title={project.path} onClick={() => open(project.path)}>
+          <div key={project.path} className="recent-card" data-tooltip={project.path} onClick={() => open(project.path)}>
             <button
               className="recent-remove"
-              title={translate('welcome.recent.remove')}
+              data-tooltip={translate('welcome.recent.remove')}
+              aria-label={translate('welcome.recent.remove')}
               onClick={(event) => {
                 event.stopPropagation();
                 remove(project.path);

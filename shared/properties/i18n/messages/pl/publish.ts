@@ -12,6 +12,10 @@ export const messages = {
   'publish.account.deviceCode.intro': 'Wpisz ten jednorazowy kod w GitHub, aby połączyć swoje konto.',
   'publish.account.deviceCode.label': 'Kod jednorazowy',
   'publish.account.deviceCode.openFailed': 'Nie można otworzyć przeglądarki. Przejdź do github.com/login/device i wpisz kod.',
+  'publish.account.error.githubNoAnswer':
+    'GitHub nie odpowiedział. Twój GitHub CLI może być nieaktualny lub już czekać na dane wejściowe. Zaktualizuj go i spróbuj ponownie.',
+  'publish.account.error.githubOutdated':
+    'Twój GitHub CLI jest zbyt stary, aby dodać kolejne konto. Zaktualizuj GitHub CLI przez Homebrew, winget lub swojego menedżera pakietów, a potem spróbuj ponownie.',
   'publish.account.error.inProgress': 'Dokończ lub anuluj trwające logowanie do konta.',
   'publish.account.error.providerSignInExpired': 'Logowanie do {provider} wygasło. Spróbuj ponownie.',
   'publish.account.error.sessionEnded': 'Ta sesja logowania się zakończyła. Spróbuj ponownie.',
@@ -381,7 +385,6 @@ export const messages = {
   'publish.site.hint': 'Opcjonalne. Używane przez strzałkę otwierania witryny, nawet gdy wykrywanie hostingu jest niedostępne.',
   'publish.site.label': 'Adres URL opublikowanej witryny',
   'publish.site.saveFailed': 'Nie można zapisać linku do opublikowanej witryny. Otwórz ponownie opcje publikowania, aby spróbować jeszcze raz.',
-  'publish.status.close': 'Zamknij',
   'publish.status.destinationDone': 'Wdrożenie {label} zakończone',
   'publish.status.destinationPushed': 'Wypchnięto tylko do jego gałęzi',
   'publish.status.githubDone': 'Zmiany wypchnięte do GitHub',

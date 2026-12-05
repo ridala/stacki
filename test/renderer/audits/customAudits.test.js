@@ -100,6 +100,7 @@ const scan = {
 const io = {
   readFile: async () => readOf(PAGE),
   readText: async () => undefined,
+  fileExists: async () => false,
   listAssets: async () => ({ ok: true, value: [] }),
   imageSize: async () => undefined,
   renderPage: undefined,
@@ -289,7 +290,7 @@ test('the editor: added from the ⋯ menu, a live count with samples, an unsafe 
   assert.equal(property.value, '^text-align$');
   await typeInto(property, '(t+)+');
   assert.equal(property.getAttribute('aria-invalid'), 'true');
-  assert.match(property.closest('label').title, /repeat inside a repeated group/);
+  assert.match(property.closest('label').getAttribute('data-tooltip'), /repeat inside a repeated group/);
   await typeInto(property, '^text-align$');
   assert.equal(property.getAttribute('aria-invalid') ?? undefined, undefined);
   const save = [...document.querySelectorAll('.custom-audit-dialog .modal-footer button')].find((button) => button.textContent === 'Save');

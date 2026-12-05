@@ -220,7 +220,7 @@ window.steps = (() => {
       const label = tile.querySelector('.asset-name');
       const head = label.querySelector('.asset-name-head');
       const tail = label.querySelector('.asset-name-tail');
-      return { found: true, title: label.getAttribute('title'), text: label.textContent, headCut: head.scrollWidth > head.clientWidth, headOverflow: getComputedStyle(head).textOverflow, tail: tail.textContent, tailWhole: tail.scrollWidth <= tail.clientWidth + 1, oneLine: label.getBoundingClientRect().height <= 17 };
+      return { found: true, title: label.getAttribute('data-tooltip'), text: label.textContent, headCut: head.scrollWidth > head.clientWidth, headOverflow: getComputedStyle(head).textOverflow, tail: tail.textContent, tailWhole: tail.scrollWidth <= tail.clientWidth + 1, oneLine: label.getBoundingClientRect().height <= 17 };
     },
     async resize(widthPx) {
       const before = getComputedStyle(document.querySelector('.asset-items-window')).gridTemplateColumns.split(' ').length;
@@ -345,6 +345,7 @@ const HOST =
 
 const PROBE = (directory, job) => `
 const { app, BrowserWindow, protocol, session } = require('electron');
+const { capturePageRetrying } = require(${JSON.stringify(repoPath('test/helpers/capturePage.js'))});
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -372,11 +373,13 @@ app.whenReady().then(async () => {
     response.end(fs.readFileSync(file));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const win = new BrowserWindow({ show: false, width: 520, height: ${PANE.height}, useContentSize: true, webPreferences: { contextIsolation: false, backgroundThrottling: false, partition } });
+  // Offscreen: a window that is only hidden gets about one frame a second under Linux's Xvfb, which stretched this probe
+  // to over a minute on CI (test/renderer/lib/probeWindowsOffscreen.test.js has the timings).
+  const win = new BrowserWindow({ show: false, width: 520, height: ${PANE.height}, useContentSize: true, webPreferences: { contextIsolation: false, backgroundThrottling: false, offscreen: true, partition } });
   // Each step is logged as it starts, so a probe that runs out of time says where it was.
   const startedAt = Date.now();
   const host = (code) => { console.log('STEP +' + Math.round((Date.now() - startedAt) / 1000) + 's ' + code.slice(0, 80).replace(/\\s+/g, ' ')); return win.webContents.executeJavaScript(code); };
-  const shot = async (name) => fs.writeFileSync(path.join(DIRECTORY, name + '.png'), (await win.webContents.capturePage({ x: 0, y: 0, width: ${PANE.width}, height: ${PANE.height} })).toPNG());
+  const shot = async (name) => fs.writeFileSync(path.join(DIRECTORY, name + '.png'), (await capturePageRetrying(win.webContents, { x: 0, y: 0, width: ${PANE.width}, height: ${PANE.height} })).toPNG());
   const open = async (count, project, view) => {
     await win.loadURL('http://127.0.0.1:' + server.address().port + '/?count=' + count + '&project=' + encodeURIComponent(project));
     return host('window.steps.ready(' + JSON.stringify(view) + ')');
@@ -514,7 +517,8 @@ function check(output, big) {
     (output.viewMenu || []).every((row) => row.checkLast),
     output.viewMenu,
   );
-  const sorts = ['Newest first', 'Oldest first', 'Alphabetical (A-Z)', 'Alphabetical (Z-A)', 'Largest first', 'Smallest first'];
+  // Type joined the sorts with the flat list of every asset (4ccd8bbd2).
+  const sorts = ['Newest first', 'Oldest first', 'Alphabetical (A-Z)', 'Alphabetical (Z-A)', 'Largest first', 'Smallest first', 'Type'];
   expect('the sort menu lists every sort', JSON.stringify((output.sortMenu || []).map((row) => row.label)) === JSON.stringify(sorts), output.sortMenu);
   expect(
     'the sort menu checks Newest first only',

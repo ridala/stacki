@@ -6,53 +6,85 @@ import { provenanceResets, usePropFieldExtra } from './propFieldExtras';
 import FittedTooltip from '../../ui/FittedTooltip';
 import { useDelayedTooltip } from '../../ui/delayedTooltip';
 import { useTranslate } from '../../lib/i18n/useTranslate';
-import React, { useRef, useState } from 'react';
+import React, { useContext, useRef, useState } from 'react';
 import { dataPickerPosition } from './dataPickerPosition';
 import { ResetMenu } from '../../ui/ResetLabel';
 import { valueFromParts } from '../../editor/bindings';
 import { BindHandle, FieldDataPicker } from './propBindings';
-import PropTip from './PropTip';
-import { BracesIcon } from '../../ui/Icons';
-import { FieldTypeIcon } from './FieldTypeIcon';
+import { acceptsOfField } from './dataPickerAccepts';
+import PropTip from '../../ui/PropTip';
+import { CODE_BRACE_BOX_CLASS, CodeBraceButton } from '../../ui/CodeBraceButton';
+import { useCodeAccess } from '../../ui/CodeAccess';
+import { FieldTypeIcon, fieldIconType } from './FieldTypeIcon';
+import { SpreadMark } from './spread/SpreadMark';
 import { controlLabel, type PropState } from './propFieldModel';
 import { defaultForConnectedValue, fitOfFieldType, type NewPropSeed } from './newPropModel';
 import { fieldTooltip } from '../../editor/propDocumentation';
+import { withForwardedNote } from './boundValueModel';
 import { isMediaName } from '../../editor/fieldNames';
 import { arrayItems } from './arrayValue';
 import { itemShapeOf } from './listItemShape';
 import { ConditionalEditor, useConditionCatalog } from './ConditionalValue';
 import { startingConditional, valueLanguageOf } from './conditionalModel';
 import { CAPTION_LABEL_FOR } from '../../ui/captionLabel';
+import { FieldMarksContext, type FieldMarks } from '../../ui/fieldIssue';
+import { FieldIssueMark } from '../../ui/FieldIssueMark';
+import type { Translator } from '../../lib/i18n/localeContext';
+
+/**
+ * A prop field's required state and issue. A CMS field states its own around the field (FieldMarksContext); a
+ * component's prop is required when the component needs it, and has an issue while the instance gives it nothing.
+ */
+export function usePropFieldMarks(state: Pick<PropState, 'required' | 'missingRequired'>, translate: Translator): FieldMarks {
+  const stated = useContext(FieldMarksContext);
+  if (stated.required || stated.issue !== undefined) {
+    return stated;
+  }
+  return {
+    required: state.required,
+    issue: state.missingRequired ? { message: translate('props.field.requiredNeeds') } : undefined,
+  };
+}
 
 export const noLabelActivation = (event: React.MouseEvent<HTMLLabelElement>) => event.preventDefault();
 export function PropFieldPill({ state }: { readonly state: PropState }) {
   const translate = useTranslate();
-  const { name, type, isSet, showExpr, onLabelClick, onLabelContextMenu, required, missingRequired, deprecated } = state;
+  const { name, isSet, showExpr, onLabelClick, onLabelContextMenu, required, missingRequired, deprecated } = state;
   // Set is the overridden state: the label takes the accent, as a value the
   // instance gives rather than the component's default.
   const extra = usePropFieldExtra(state.field.name);
   const provenance = extra?.provenance;
   const inherited = provenance?.tone === 'inherited';
-  const classes = ['prop-label', ...(inherited ? ['inherited'] : isSet ? ['set'] : []), ...(deprecated === undefined ? [] : ['deprecated'])];
-  const ownTitle = isSet ? translate('props.field.overridden') : showExpr ? translate('props.field.clickForOptions') : undefined;
+  const spreadMark = state.spreadView?.mark;
+  // A written value a spread replaces has no effect, so the label does not claim it.
+  const set = isSet && state.spreadView?.replaced !== true;
+  const marks = usePropFieldMarks(state, translate);
+  const classes = [
+    'prop-label',
+    ...(inherited ? ['inherited'] : set ? ['set'] : []),
+    ...(deprecated === undefined ? [] : ['deprecated']),
+    ...(marks.issue === undefined ? [] : ['has-issue']),
+  ];
+  const plainTitle = isSet ? translate('props.field.overridden') : showExpr ? translate('props.field.clickForOptions') : undefined;
+  const ownTitle = spreadMark === undefined ? plainTitle : translate(spreadMark.tip, { source: spreadMark.source });
   // A value given from elsewhere has nothing here to reset: the label only says where it is set.
   const resets = provenanceResets(provenance) || extra?.reset !== undefined;
 
   return (
     <span
       className={classes.join(' ')}
-      title={provenance?.tip ?? ownTitle}
+      data-tooltip={provenance?.tip ?? ownTitle}
       onClick={resets ? onLabelClick : undefined}
       onContextMenu={resets ? onLabelContextMenu : undefined}
     >
-      <FieldTypeIcon type={type} name={name} />
+      <FieldTypeIcon type={fieldIconType(state.field)} name={name} />
       {name}
       {required && (
         <span
           className={`prop-required${missingRequired ? ' missing' : ''}`}
           role="img"
           aria-label={missingRequired ? translate('props.field.requiredNotSet') : translate('props.sections.required')}
-          title={missingRequired ? translate('props.field.requiredNeeds') : translate('props.sections.required')}
+          data-tooltip={missingRequired ? translate('props.field.requiredNeeds') : translate('props.sections.required')}
         />
       )}
     </span>
@@ -92,22 +124,27 @@ export function PropFieldLabelRow({ state }: { readonly state: PropState }) {
   } = state;
   const pill = <PropFieldPill state={state} />;
   const menu = <PropFieldMenu state={state} />;
+  const marks = usePropFieldMarks(state, translate);
+  // Where code is off (a CMS entry's fields: Astro reads collection data as plain values, never expressions), there is
+  // no expression to write, so no `{}` either: one that did nothing was worse than none.
+  const codeAllowed = useCodeAccess();
   return (
-    <label htmlFor={CAPTION_LABEL_FOR} onClick={noLabelActivation}>
+    <label htmlFor={CAPTION_LABEL_FOR} onClick={noLabelActivation} data-prop-name={field.name}>
       {pill}
+      {state.spreadView?.mark !== undefined && <SpreadMark mark={state.spreadView.mark} />}
       {/* The prop's own documentation — the comment above it in the
           component's `interface Props`. */}
-      <PropTip text={fieldTooltip(field.doc, state.deprecated, translate)} />
+      <PropTip text={withTypeTip(withForwardedNote(fieldTooltip(field.doc, state.deprecated, translate), field.forwardedFrom, translate), field, translate)} />
       {state.deprecated !== undefined && (
         <span
           className="prop-deprecated"
-          title={state.deprecated === '' ? translate('props.field.deprecated') : translate('props.field.deprecatedNote', { note: state.deprecated })}
+          data-tooltip={state.deprecated === '' ? translate('props.field.deprecated') : translate('props.field.deprecatedNote', { note: state.deprecated })}
         >
           {translate('props.field.deprecated')}
         </span>
       )}
       {reason && (
-        <span className="prop-inert" title={reason}>
+        <span className="prop-inert" data-tooltip={reason}>
           {translate('props.field.ignored')}
         </span>
       )}
@@ -117,18 +154,14 @@ export function PropFieldLabelRow({ state }: { readonly state: PropState }) {
           existed the only way in was to pick data, which is a value rather than
           the code somebody had in mind. */}
       <PropFieldActions extra={<PropFieldExtraAction name={field.name} />} hasExtra={hasExtra}>
-        {bindable && (
-          <button
-            type="button"
-            className={`prop-expr-toggle${showExpr ? ' on' : ''}`}
-            title={showExpr ? (normalBlockedText ?? controlLabel(field, translate)) : translate('props.field.writeExpression')}
-            aria-disabled={showExpr && normalBlockedText !== undefined}
-            aria-pressed={showExpr}
-            aria-label={translate('props.field.writeExpression')}
+        {bindable && codeAllowed && (
+          <CodeBraceButton
+            label={translate('props.field.writeExpression')}
+            tip={showExpr ? (normalBlockedText ?? controlLabel(field, translate)) : translate('props.field.writeExpression')}
+            pressed={showExpr}
+            availability={showExpr && normalBlockedText !== undefined ? 'refused' : 'enabled'}
             onClick={() => (showExpr ? fromCustom() : setCustom(true))}
-          >
-            <BracesIcon size={12} />
-          </button>
+          />
         )}
       </PropFieldActions>
       {bindable && (
@@ -148,9 +181,24 @@ export function PropFieldLabelRow({ state }: { readonly state: PropState }) {
         />
       )}
       {menu}
+      <FieldIssueMark marks={marks} />
     </label>
   );
 }
+// Structured data and a type no control fills say their declared type in the '?' tip, never under the field.
+function withTypeTip(tip: string, field: PropState['field'], translate: ReturnType<typeof useTranslate>): string {
+  if (field.typeText === undefined) {
+    return tip;
+  }
+  // Structured data, and a type no control fills (TypedValueControls.tsx ExpectedTypeField), say their type here.
+  const unresolved = field.type === 'other' && field.codeKind === undefined && field.valueType === undefined;
+  if (field.valueType?.kind !== 'shape' && !unresolved) {
+    return tip;
+  }
+  const line = unresolved ? `${translate('props.typed.expects')} ${field.typeText}` : translate('props.shape.typeTip', { type: field.typeText });
+  return tip === '' ? line : `${tip}\n\n${line}`;
+}
+
 // The {} button and the host's toggle beside it. With a toggle the two are one unbreakable group, so a long prop name
 // wraps before the {} and the toggle never drops to a line of its own; without one the {} stands alone as it always has.
 function PropFieldActions({ hasExtra, extra, children }: { readonly hasExtra: boolean; readonly extra: React.ReactNode; readonly children: React.ReactNode }) {
@@ -177,7 +225,7 @@ function PropFieldExtraAction({ name }: { readonly name: string }) {
     <>
       <button
         type="button"
-        className={`prop-expr-toggle prop-field-extra${action.pressed ? ' on' : ''}`}
+        className={`${CODE_BRACE_BOX_CLASS} prop-field-extra${action.pressed ? ' on' : ''}`}
         aria-pressed={action.pressed}
         aria-disabled={action.refused}
         aria-label={action.label}
@@ -204,7 +252,8 @@ function PropFieldExtraAction({ name }: { readonly name: string }) {
 }
 
 export function PropFieldPicker({ state }: { readonly state: PropState }) {
-  const { field, value, bindContext, onChange, type, setCustom, insertAt, setInsertAt, bindApiRef } = state;
+  // A new property or a condition starts from what the tag writes, never from a value a spread passes.
+  const { field, written: value, bindContext, onChange, type, setCustom, insertAt, setInsertAt, bindApiRef } = state;
   // The Value conditions editor, opened from the picker's "Create conditional"
   // and placed under the label row this sits beside.
   const [conditional, setConditional] = useState(false);
@@ -238,6 +287,8 @@ export function PropFieldPicker({ state }: { readonly state: PropState }) {
           bindContext={bindContext}
           seed={seed}
           classList={state.classList}
+          // A list prop takes a list, a text prop text: rows of any other kind are dimmed.
+          accepts={acceptsOfField(field)}
           // A prop made for this field is the whole of its value, as a builder binds one.
           onBindNew={(path) => {
             setInsertAt(undefined);

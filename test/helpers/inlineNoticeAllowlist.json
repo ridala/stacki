@@ -1,6 +1,31 @@
 {
   "exceptions": [
     {
+      "file": "src/app/settings/AgentFormField.tsx",
+      "pattern": "className=\"info-hint-text\"",
+      "reason": "The visually hidden description a screen reader reads for the field (aria-describedby); never drawn."
+    },
+    {
+      "file": "src/app/settings/agentTools/AgentToolsMenu.tsx",
+      "pattern": "className=\"dd-hint agent-tools-name\"",
+      "reason": "Inside the tools menu's open popup: an option's own tool name, as the shared dropdown's option hint is."
+    },
+    {
+      "file": "src/features/fonts/PlanReview.tsx",
+      "pattern": "className=\"fonts-note\"",
+      "reason": "The Fonts review dialog's own body: what the planned change will do and what to watch for, read before confirming it, as a confirm dialog states its consequences."
+    },
+    {
+      "file": "src/features/fonts/card/UsageSection.tsx",
+      "pattern": "className=\"fonts-usage-hint\"",
+      "reason": "The folder that tells two same-named files apart, inside the usage row beside the file name, as a file tab shows it: part of the row, never text that appears under it."
+    },
+    {
+      "file": "src/features/git/GitChipView.tsx",
+      "pattern": "className=\"rail-tooltip-note\"",
+      "reason": "A second sentence inside the Git tab's tooltip (CommitReminderRailTip, shared by Desktop and Studio): tooltip text, never drawn in the panel."
+    },
+    {
       "file": "src/features/palette/InsertAppRows.tsx",
       "pattern": "insert-apps-empty-note",
       "reason": "The Apps tab empty state: a legitimate empty state that explains what apps are, shown instead of the list."
@@ -82,7 +107,7 @@
     },
     {
       "file": "src/features/apps/AppConnections.tsx",
-      "pattern": "<p className=\"apps-network-note external\" title={summary}>",
+      "pattern": "<p className=\"apps-network-note external\" data-tooltip={summary}>",
       "reason": "Persistent fact, empty or loading state, requirement checklist item or description that is the content of the apps view, not an appended failure."
     },
     {
@@ -252,7 +277,7 @@
     },
     {
       "file": "src/features/audits/AuditsPanel.tsx",
-      "pattern": "<span className=\"audits-note-line\" title={noteTitle}>",
+      "pattern": "<span className=\"audits-note-line\" data-tooltip={noteTitle}>",
       "reason": "Empty or clean state of the audits list, or a finding secondary line that also carries a title tooltip."
     },
     {
@@ -277,7 +302,7 @@
     },
     {
       "file": "src/features/content/ContentFields.tsx",
-      "pattern": "<span className=\"content-note\" title={props.context.parserNote}>",
+      "pattern": "<span className=\"content-note\" data-tooltip={props.context.parserNote}>",
       "reason": "Header badge that carries a title tooltip; the parser note is not appended text."
     },
     {
@@ -327,12 +352,12 @@
     },
     {
       "file": "src/features/structure/StructureTree.tsx",
-      "pattern": "<span className=\"node-note\" title={snippet}>",
+      "pattern": "<span className=\"node-note\" data-tooltip={snippet}>",
       "reason": "Comment snippet inside a tree label with a title tooltip; it is the node content."
     },
     {
       "file": "src/features/structure/StructureTree.tsx",
-      "pattern": "<span className=\"node-note\" title={noteValue.trim()}>",
+      "pattern": "<span className=\"node-note\" data-tooltip={noteValue.trim()}>",
       "reason": "Comment snippet inside a tree label with a title tooltip; it is the node content."
     },
     {
@@ -401,13 +426,13 @@
       "reason": "Inside the dropdown's open popup: an option's own hint, and the create row's refusal, which replaces the row's input hint in place while the popup is open."
     },
     {
-      "file": "src/ui/HtmlField.tsx",
-      "pattern": "className=\"html-notice\"",
-      "reason": "The HTML editor's own footer and its restricted-mode banner: fixed parts of the editor frame, not text that appears under a field."
+      "file": "src/ui/MultiSelect.tsx",
+      "pattern": "className=\"dd-hint\"",
+      "reason": "Inside the multi-select's open popup: an option's own hint (robots.txt's Folder beside a folder path), the same quiet label Dropdown draws, never a notice."
     },
     {
       "file": "src/ui/HtmlField.tsx",
-      "pattern": "className=\"html-footer-hint\"",
+      "pattern": "className=\"html-notice\"",
       "reason": "The HTML editor's own footer and its restricted-mode banner: fixed parts of the editor frame, not text that appears under a field."
     },
     {
@@ -514,6 +539,61 @@
       "file": "src/features/pages/PageSeoFields.tsx",
       "pattern": "<div className=\"page-settings-note\">{translate('pages.settings.seo.bound')}</div>",
       "reason": "Read-only status standing in place of an input control when an SEO prop is bound to a code expression, not text appended under a field."
+    },
+    {
+      "file": "src/ui/seo/SeoFrame.tsx",
+      "pattern": "className=\"seo-section-note\"",
+      "reason": "A quiet word inside the section heading (\"Set by code\") with its reason in a tip: a fixed label beside the title, not text that appears under a field."
+    },
+    {
+      "file": "src/ui/DropdownMulti.tsx",
+      "pattern": "<span className=\"dd-hint\">{option.hint}</span>",
+      "reason": "Inside the multi-value dropdown's open popup: an option's own hint, the same quiet label Dropdown draws, never a notice."
+    },
+    {
+      "file": "src/features/redirects/ImportDialog.tsx",
+      "pattern": "<span className=\"redirects-problem\" tabIndex={0} data-control=\"import-row\"",
+      "reason": "A warning icon (role img) in a fixed slot of a pasted line, named by aria-label with its reason in a tip; no text is drawn."
+    },
+    {
+      "file": "src/features/redirects/OtherRedirects.tsx",
+      "pattern": "<span className=\"redirects-problem\" tabIndex={0} data-control=\"row-problem\"",
+      "reason": "A warning icon (role img) in a fixed slot of a row another file holds, named by aria-label with its reason in a tip; no text is drawn."
+    },
+    {
+      "file": "src/features/welcome/GitHubStartDialog.tsx",
+      "pattern": "<div className=\"starter-note\">{translate('welcome.github.note'",
+      "reason": "The GitHub start dialog's description of what Create will do with the chosen repository, as the other start dialogs describe their command; never a refusal or a notice appended under a field."
+    },
+    {
+      "file": "src/features/robots/RobotsSitemaps.tsx",
+      "pattern": "data-robots-sitemap-suggested>",
+      "reason": "The Sitemap line Stacki can add, shown in place in the Sitemaps list as a row with its own Add button: the list's content, not a notice under it."
+    },
+    {
+      "file": "src/features/robots/RobotsSitemaps.tsx",
+      "pattern": "className=\"robots-rule-code seo-notice-text\"",
+      "reason": "The code of the same suggested Sitemap row, shown as the line it would write."
+    },
+    {
+      "file": "src/features/robots/RobotsSitemaps.tsx",
+      "pattern": "data-robots-sitemap-no-site>",
+      "reason": "The Sitemaps list's own empty state when the site has no address to point a Sitemap line at; its explanation is a tooltip."
+    },
+    {
+      "file": "src/features/robots/RobotsSitemaps.tsx",
+      "pattern": "<span className=\"seo-muted seo-notice-text\" tabIndex={0}>",
+      "reason": "The short label of the same empty state, the anchor its tooltip opens from."
+    },
+    {
+      "file": "src/features/projectSettings/SecretsSchema.tsx",
+      "pattern": "<span className=\"secrets-missing-note\">",
+      "reason": "A row of the Secrets list for a variable astro.config declares and the file lacks: the row's own description beside its Add button, not a notice appended to the panel."
+    },
+    {
+      "file": "src/features/palette/InsertPreview.tsx",
+      "pattern": "insert-surface-note-text",
+      "reason": "The one short line of the same preview tile state, at the picture's height; its full reason is the tile's tooltip."
     }
   ]
 }

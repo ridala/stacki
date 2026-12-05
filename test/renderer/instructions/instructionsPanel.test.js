@@ -60,6 +60,13 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 global.MutationObserver = dom.window.MutationObserver;
 global.requestAnimationFrame = (callback) => setTimeout(() => callback(Date.now()), 0);
 global.cancelAnimationFrame = (handle) => clearTimeout(handle);
+// The CMS rich text field's tools follow its box with a ResizeObserver, which JSDOM lacks. JSDOM lays nothing out, so
+// a box never resizes and the stub never calls back.
+global.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 dom.window.document.execCommand = () => true;
 
 // The project as main would answer for it.
@@ -205,6 +212,9 @@ test('an empty project shows each section’s empty state', async () => {
   assert.match(section('Skills').textContent, /No skills yet\. Create your first skill to give AI the context it needs to do its best work\./);
   assert.match(section('Rules').textContent, /No rules yet\./);
   assert.match(section('Docs').textContent, /No other Markdown files/);
+  for (const name of ['Skills', 'Rules', 'Docs']) {
+    assert.ok(section(name).querySelector('.panel-block-icon svg'), `${name} header carries its icon`);
+  }
   await unmount();
 });
 
@@ -219,10 +229,10 @@ test('skills show their frontmatter; rules and docs show as trees; a click opens
   await mount(panelElement());
   assert.deepEqual(labels('Skills'), ['broken', 'write-tests']);
   const skillRow = [...section('Skills').querySelectorAll('.panel-row')].find((row) => row.textContent.includes('write-tests'));
-  assert.match(skillRow.getAttribute('title'), /^Writes tests\./, 'a skill’s description is its tooltip');
+  assert.match(skillRow.getAttribute('data-tooltip'), /^Writes tests\./, 'a skill’s description is its tooltip');
   assert.equal(skillRow.querySelector('.instructions-skill-description') ?? undefined, undefined, 'and never a second line in the sidebar');
   const broken = [...section('Skills').querySelectorAll('.panel-row')].find((row) => row.textContent.includes('broken'));
-  assert.match(broken.getAttribute('title'), /This skill has no frontmatter/, 'a broken skill says why in its tooltip');
+  assert.match(broken.getAttribute('data-tooltip'), /This skill has no frontmatter/, 'a broken skill says why in its tooltip');
   assert.deepEqual(labels('Rules'), ['.claude/rules', 'AGENTS.md'], 'a single-child folder chain is one row');
   await expandAll();
   assert.deepEqual(labels('Rules'), ['.claude/rules', 'testing.md', 'AGENTS.md']);

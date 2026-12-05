@@ -40,6 +40,8 @@ const list = (extra) => expectProp('code', 'ListControl', extra);
 const code = (extra) => expectProp(undefined, anyOf('ExpressionControl', 'BindingControl', 'ObjectControl'), extra);
 // Values a designer never types (an action, `any`, `object`): the read-only
 // "Set in code" row, which shows the type and the value but writes nothing.
+// An object whose type names its fields: a labelled group of those fields (ObjectGroupField.tsx).
+const group = (extra) => expectProp(undefined, 'ObjectGroupControl', extra);
 const setInCode = (extra) => expectProp(undefined, 'CodeControl', extra);
 
 // What a designer should get. Component-level keys: slots, hasRest, extendsTag,
@@ -78,7 +80,11 @@ const SPEC = {
   },
   ConditionalRender: { props: { showBadge: boolean({ default: false }), showIcon: boolean({ default: true }), title: text({ required: true }) } },
   DateProp: {
-    props: { published: code({ required: true, edit: { type: 'expr', value: "new Date('2027-03-04')" } }), updated: expectProp(undefined, 'TextControl') },
+    props: {
+      // A `Date` is the date picker, writing `new Date("…")`; `Date | string` takes words too, so it stays text.
+      published: expectProp(undefined, 'DateValueControl', { required: true, edit: { type: 'expr', value: "new Date('2027-03-04')" } }),
+      updated: expectProp(undefined, 'TextControl'),
+    },
   },
   DefaultComputed: {
     props: {
@@ -92,7 +98,7 @@ const SPEC = {
     props: {
       year: number({ default: 'new Date().getFullYear()' }),
       items: list({ default: '[]' }),
-      config: code({ default: '{ dense: false }' }),
+      config: group({ default: '{ dense: false }' }),
       stamp: text({ default: '`built-${Date.now()}`' }),
     },
   },
@@ -169,7 +175,7 @@ const SPEC = {
   },
   ImportedMember: {
     props: {
-      author: code({ required: true }),
+      author: group({ required: true }),
       tone: choice(['info', 'success', 'warning', 'danger'], { default: 'success' }),
       links: list({ default: '[]' }),
     },
@@ -208,7 +214,7 @@ const SPEC = {
   ListFilterProp: { listProps: ['filters'], props: { filters: expectProp(undefined, 'ListPropField', { default: '{ "filterFor": "ALL", "fields": [] }' }) } },
   ListLookalike: {
     // Shaped like list settings, but no list reads them: plain object props.
-    props: { filters: code({ default: "{ filterFor: 'ALL', fields: [] }" }), sort: list({ default: '[]' }) },
+    props: { filters: group({ default: "{ filterFor: 'ALL', fields: [] }" }), sort: list({ default: '[]' }) },
   },
   ListSortProp: {
     listProps: ['sort', 'limit', 'skip'],
@@ -228,8 +234,8 @@ const SPEC = {
     },
   },
   MultiLineUnion: { props: { color: choice(['gray', 'blue', 'green', 'red'], { default: 'gray' }), shape: choice(['pill', 'square'], { default: 'pill' }) } },
-  NestedDestructure: { props: { author: code({ required: true }), meta: code() } },
-  NestedObject: { props: { cta: code({ required: true, edit: { type: 'expr', value: "{ label: 'Go', link: { href: '/go' } }" } }) } },
+  NestedDestructure: { props: { author: group({ required: true }), meta: group() } },
+  NestedObject: { props: { cta: group({ required: true, edit: { type: 'expr', value: "{ label: 'Go', link: { href: '/go' } }" } }) } },
   NoTypeDestructure: { props: { title: text({ default: 'No types here' }), count: number({ default: 2 }), active: boolean({ default: true }) } },
   Nullable: {
     props: {
@@ -276,7 +282,8 @@ const SPEC = {
   RecordProp: {
     props: {
       labels: expectProp('attrs', 'AttributeControl', { required: true }),
-      totals: expectProp('attrs', 'AttributeControl', { default: '{ a: 1, b: 2 }' }),
+      // A Record of numbers is named fields holding numbers (ShapeValueField.tsx), not attributes, which are words.
+      totals: expectProp('other', 'ShapeControl', { default: '{ a: 1, b: 2 }' }),
     },
   },
   RenamedDestructure: { props: { title: text({ default: 'Untitled' }), class: expectProp('string', 'ClassControl') } },
@@ -297,15 +304,18 @@ const SPEC = {
   TwoOptionUnion: { props: { align: choice(['left', 'right'], { default: 'left' }), theme: choice(['light', 'dark']) } },
   TypeAliasProps: { props: { title: text({ required: true }), subtitle: text({ default: 'Sub' }), level: number({ default: 2 }) } },
   TypeAliasWithExtendsTag: { hasRest: true, extendsTag: 'button', props: { label: text({ required: true }) } },
-  UnknownAnyProps: { props: { data: code(), payload: setInCode(), thing: setInCode() } },
+  // `object` is named fields built by hand (ShapeValueField.tsx); unknown and any stay code.
+  UnknownAnyProps: { props: { data: code(), payload: setInCode(), thing: expectProp(undefined, 'ShapeControl') } },
 };
 
 // Aspects that fall short today, keyed `Component.prop.aspect` (or
 // `Component.aspect` for the component itself). The value says what happens;
 // docs/plans/prop-stress-findings.md has the severity and the fix area.
 const KNOWN_GAPS = {
-  'PassThrough.variant.detected': "ComponentProps<typeof X> is not followed: the wrapped component's props are missing",
-  'PassThrough.label.detected': "ComponentProps<typeof X> is not followed: the wrapped component's props are missing",
+  // The scan types them through the wrapped component (shared/properties/propForwarding.ts), but the
+  // Properties panel edits this file's own declarations, and these are declared in StringUnion.
+  'PassThrough.variant.panel': 'a prop taken from ComponentProps<typeof X> is declared in X, so this file’s Properties panel does not list it',
+  'PassThrough.label.panel': 'a prop taken from ComponentProps<typeof X> is declared in X, so this file’s Properties panel does not list it',
 };
 
 const ASPECTS = ['detected', 'type', 'options', 'default', 'required', 'doc', 'settings', 'deprecated', 'control', 'edit', 'stable', 'panel', 'panelSave'];

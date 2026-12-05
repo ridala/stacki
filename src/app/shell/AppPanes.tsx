@@ -1,17 +1,26 @@
+import { endPropFieldReveal, revealPropField } from '../../features/props/propFieldReveal';
 import { projectRelativePath } from '../../lib/projectPath';
+import { frontmatterManagerHost } from './frontmatterManagerHost';
+import type { PropPlacements } from '../../editor/editGestures';
 import { DEFAULT_SLOT_FIELD } from '../../../shared/properties/componentDefaults';
 import { useCodeIntel } from '../../features/codeIntel/useCodeIntel';
 import { InspectorTabButton } from './InspectorTabButton';
 import { assetScopeOf, shownAssetSource } from '../../editor/richAssetImports';
 import { innerSourceOf } from '../../features/props/richTextContent';
 import { sourceRangeForSelection } from '../../features/code/codePanelModel';
-import { FilesCover } from './DesktopFiles';
+import { templateCodeSelectionOf } from '../../editor/templateCodeRow';
+import { FilesCover, useOpenInFiles } from './DesktopFiles';
 import { useFormat, useTranslate, useTranslateRich } from '../../lib/i18n/useTranslate';
 import type { MessageKey, Translator } from '../../lib/i18n/localeContext';
 import { desktopCanvasText } from './desktopCanvasText';
 import { RemoteCmsView } from '../../features/cms/RemoteCmsView';
+import { MdxComponentsContext } from '../../ui/mdxComponents';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type React from 'react';
+import { memoPanel } from '../../lib/memoPanel';
+import { useSameValue } from '../../lib/sameValue';
+import { sameShownTree } from '../../editor/shownTree';
+import { useStylePanelShown } from '../../features/style/useStylePanelShown';
 import { pageComponentFiles } from '../model/componentReference';
 import { COMPONENT_SOURCES_MAX } from '../../features/style/model/componentSourceCache';
 import { useCurrentRole } from '../../lib/useCurrentRole';
@@ -86,6 +95,8 @@ import { desktopGuideSubject } from '../../features/preview/guideSettings';
 import { CanvasSectionHeading } from '../../features/preview/componentCanvas/CanvasScopeControl';
 import type { PropsPanelProps } from '../../features/props/propsPanelTypes';
 import { installCssFieldChips } from '../../ui/cssFieldChips';
+import { snippetTarget, useFieldFormat } from '../../ui/codeFormat/fieldFormat';
+import { RenderProbe } from '../../lib/renderTrace';
 
 // The Settings panel's CSS fields (the style prop) draw the code editors' chips.
 installCssFieldChips(useCodeChips);
@@ -174,6 +185,7 @@ export function CanvasPane({ app }: { readonly app: ShellView }) {
         onEditImage={image.open}
         onCloseImage={image.close}
         onCanvasDrag={onCanvasDrag}
+        onPickProp={(pick) => (pick === undefined ? endPropFieldReveal() : showPickedProp(app, pick.prop))}
       />
       {context.menu}
       {image.popup}
@@ -430,6 +442,8 @@ export function openCanvasPath(app: ShellView, path: string | undefined, occurre
 // The CMS edits content, not layout — it covers the canvas rather than replacing it,
 // so the preview keeps its loaded page.
 export function CanvasCovers({ app }: { readonly app: ShellView }) {
+  // A data file or a content entry opens as code in the Files panel, for a role that has that panel.
+  const openAsCode = useOpenInFiles(app);
   return (
     <>
       <InstructionsCover app={app} />
@@ -454,6 +468,7 @@ export function CanvasCovers({ app }: { readonly app: ShellView }) {
           showToast={app.showToast}
           onSaved={() => app.setCmsTick((count) => count + 1)}
           onClose={() => app.setContentName(undefined)}
+          onOpenAsCode={openAsCode}
         />
       )}
       {app.cmsRel && (
@@ -471,6 +486,7 @@ export function CanvasCovers({ app }: { readonly app: ShellView }) {
             app.setCmsSettings(false);
           }}
           onClose={() => app.setCmsRel(undefined)}
+          onOpenAsCode={openAsCode}
         />
       )}
       {app.cmsFileSettings && (
@@ -487,13 +503,17 @@ export function CanvasCovers({ app }: { readonly app: ShellView }) {
         />
       )}
       {app.cmsRemote && (
-        <RemoteCmsView
-          key={`${app.cmsRemote.connection.id}:${app.cmsRemote.collection}`}
-          projectPath={app.project.path}
-          selection={app.cmsRemote}
-          hidden={app.leftTab !== 'cms'}
-          onSelect={app.setCmsRemote}
-        />
+        // An MDX body's component blocks edit their props from the project's components, and insert from them.
+        <MdxComponentsContext.Provider value={app.scan.components}>
+          <RemoteCmsView
+            key={`${app.cmsRemote.connection.id}:${app.cmsRemote.collection}`}
+            projectPath={app.project.path}
+            selection={app.cmsRemote}
+            hidden={app.leftTab !== 'cms'}
+            onSelect={app.setCmsRemote}
+            onRecordUndo={(command) => app.pushCommand({ label: command.label, undo: command.undo, redo: command.redo })}
+          />
+        </MdxComponentsContext.Provider>
       )}
     </>
   );
@@ -567,6 +587,8 @@ export function RightPanel({ app }: { readonly app: ShellView }) {
   const visible = RIGHT_TABS.filter((tab) => canPanel(role, tab.id));
   const fallback = visible.some((tab) => tab.id === app.rightTab) ? undefined : visible[0]?.id;
   const { setRightTab } = app;
+  // The Style panel kept behind the Settings tab sleeps: its own subscriptions wait until it is shown.
+  useStylePanelShown({ shown: app.rightTab === 'style' });
   // A component canvas frame's instance: its props are that frame's preview values (canvasFrameSettings.tsx).
   const componentCanvas = useComponentCanvas();
   const canvasInstance = useCanvasInstanceSettings(app, componentCanvas);
@@ -575,10 +597,12 @@ export function RightPanel({ app }: { readonly app: ShellView }) {
   const scanComponent =
     canvasComponent === undefined ? undefined : app.scan.components.find((entry) => entry.path.replaceAll('\\', '/').endsWith('/' + canvasComponent));
   const canvasListProps = useListProps(app.project.path, scanComponent?.path);
+  // The save's reply parses to the same selected node with new offsets, which the fields do not read: they keep theirs.
+  const shownNode = useSameValue(app.selectedNode, sameShownTree);
   const settingsApp: ShellView =
     canvasInstance?.kind === 'instance' && app.selectedNode?.id !== canvasInstance.node.id && scanComponent !== undefined
       ? { ...app, selectedNode: canvasInstance.node, selectedComponent: scanComponent, selectedSchema: schemaFor(scanComponent), listProps: canvasListProps }
-      : app;
+      : { ...app, selectedNode: shownNode };
   useEffect(() => {
     if (fallback !== undefined) {
       setRightTab(fallback);
@@ -591,9 +615,11 @@ export function RightPanel({ app }: { readonly app: ShellView }) {
     <ResizablePanel kind="right">
       <RightTabs app={app} />
       <KeptTabPanel shown={app.rightTab === 'style'}>
-        <PanelBoundary name="The Style panel" label={translate('shell.rightTabs.stylePanel')} resetKey={app.selectedId}>
-          <StyleTab app={app} />
-        </PanelBoundary>
+        <RenderProbe name="StylePanel">
+          <PanelBoundary name="The Style panel" label={translate('shell.rightTabs.stylePanel')} resetKey={app.selectedId}>
+            <StyleTab app={app} />
+          </PanelBoundary>
+        </RenderProbe>
       </KeptTabPanel>
       <KeptTabPanel shown={app.rightTab === 'settings'}>
         {canvasInstance?.kind === 'instance' && componentCanvas?.state.kind === 'open' && (
@@ -608,14 +634,22 @@ export function RightPanel({ app }: { readonly app: ShellView }) {
         )}
         <PropPreviewContext.Provider value={propPreview}>
           <PropFieldExtrasContext.Provider value={canvasInstance === undefined ? undefined : canvasInstance.extras}>
-            <PanelBoundary name="The Settings panel" label={translate('shell.rightTabs.settingsPanel')} resetKey={app.selectedId}>
-              <PropsPanel {...settingsOf(settingsApp, translate, canvasInstance)} />
-            </PanelBoundary>
+            <RenderProbe name="SettingsPanel">
+              <PanelBoundary name="The Settings panel" label={translate('shell.rightTabs.settingsPanel')} resetKey={app.selectedId}>
+                <MemoPropsPanel {...settingsOf(settingsApp, translate, canvasInstance)} />
+              </PanelBoundary>
+            </RenderProbe>
           </PropFieldExtrasContext.Provider>
         </PropPreviewContext.Provider>
       </KeptTabPanel>
     </ResizablePanel>
   );
+}
+
+// Words printed from a prop were picked on the canvas: Settings shows that prop's field, which edits them.
+function showPickedProp(app: ShellView, prop: string): void {
+  app.setRightTab('settings');
+  revealPropField(prop);
 }
 
 export function RightTabs({ app }: { readonly app: ShellView }) {
@@ -668,27 +702,37 @@ function sameIndicator(previous: TabIndicator | undefined, next: TabIndicator | 
   return previous.left === next.left && previous.width === next.width;
 }
 
+// The Style panel renders when what it shows changes (the page, the selection, the device, the classes), never just
+// because the editor around it rendered (memoPanel.tsx; docs/perf/edit-latency.md, "Panel redraws").
+const MemoStylePanel = memoPanel(StylePanel, 'StylePanel');
+const NO_CLASSES: readonly string[] = [];
+// The Settings panel likewise: its fields render when the selection's values or what they offer change.
+const MemoPropsPanel = memoPanel(PropsPanel, 'PropsPanel');
+
 export function StyleTab({ app }: { readonly app: ShellView }) {
   const { selectedId } = app;
   const pageFile = app.editStack[app.editStack.length - 1]?.path || app.currentPage?.path || undefined;
   // Each component the page uses, read as it loads (StylePanel): the first instance
   // picked is then drawn in its settled chip colours rather than blue, then green.
   const renderedClassesKnown = useRenderedClassesKnown(selectedId, { reported: app.classesForRef.current === selectedId });
+  // The save's reply parses to the same tree with new offsets, which the Style panel does not read: it keeps its tree.
+  const shownModel = useSameValue(app.model, sameShownTree);
+  const shownNode = useSameValue(app.selectedNode, sameShownTree);
   const pageComponentPaths = useMemo(
     () =>
       pageComponentFiles(
-        app.model?.nodes ?? [],
-        { project: app.project.path, file: pageFile, imports: app.model?.imports ?? [], components: app.insertables },
+        shownModel?.nodes ?? [],
+        { project: app.project.path, file: pageFile, imports: shownModel?.imports ?? [], components: app.insertables },
         COMPONENT_SOURCES_MAX,
       ),
-    [app.model, app.project.path, pageFile, app.insertables],
+    [shownModel, app.project.path, pageFile, app.insertables],
   );
   return (
-    <StylePanel
+    <MemoStylePanel
       project={app.project}
       lengthUnit={app.scan.lengthUnit}
-      model={app.model}
-      node={app.selectedNode}
+      model={shownModel}
+      node={shownNode}
       device={app.device}
       onWriteStyleNode={({ nodeId, filePath }, css, immediate) => {
         // Editing a component: a <style> block of the PAGE is not in
@@ -733,7 +777,7 @@ export function StyleTab({ app }: { readonly app: ShellView }) {
       pageComponentPaths={pageComponentPaths}
       onSpacingHover={app.setSpacingHover}
       pathOf={app.pathFor}
-      renderedClasses={app.classesForRef.current === selectedId ? app.selectedClasses : []}
+      renderedClasses={app.classesForRef.current === selectedId ? app.selectedClasses : NO_CLASSES}
       renderedClassesKnown={renderedClassesKnown}
       projectClasses={app.projectClasses}
       historyTick={app.historyTick}
@@ -868,6 +912,7 @@ export function settingsValues(app: ShellView) {
   return {
     valuePolicy: app.defaultsCanvas.isOpen ? ('defaults' as const) : ('instance' as const),
     node: selectedNode,
+    templateCode: app.model === undefined ? undefined : templateCodeSelectionOf(app.model.nodes, selectedId),
     focusClass: app.classFocus,
     focusContent: app.contentFocus,
     isLayout: selectedId === 'layout',
@@ -895,6 +940,8 @@ export function settingsValues(app: ShellView) {
     tagOptions: app.tagOptions,
     frontmatterSource: app.frontmatterCode,
     frontmatterImports: app.model?.imports,
+    // Read only while the frontmatter is what is selected: the manager's host holds the page's origin.
+    frontmatterManager: selectedNode?.kind === 'frontmatter' ? frontmatterManagerHost(app) : undefined,
     projectPath: app.project.path,
     filePath: app.editStack[app.editStack.length - 1]?.path || app.currentPage?.path || undefined,
   };
@@ -930,15 +977,15 @@ export function settingsHandlers(app: ShellView, translate: Translator) {
         app.setComment(selectedId, text);
       }
     },
-    onSetProp: (propName: string, value: Attr | undefined, immediate?: boolean) => {
+    onSetProp: (propName: string, value: Attr | undefined, immediate?: boolean, placements?: PropPlacements) => {
       if (selectedId) {
-        app.setProp(selectedId, propName, value, immediate, app.pathFor(selectedId));
+        app.setProp(selectedId, propName, value, immediate, app.pathFor(selectedId), placements);
       }
     },
-    onSetProps: (nodeId: string, patch: PropValues) => app.setProps(nodeId, patch, true, app.pathFor(nodeId)),
+    onSetProps: (nodeId: string, patch: PropValues, placements?: PropPlacements) => app.setProps(nodeId, patch, true, app.pathFor(nodeId), placements),
     onReplaceProps: (nodeId: string, props: Readonly<Record<string, Attr>>) => app.replaceProps(nodeId, props),
-    onSetAssetProp: (nodeId: string, propName: string, picked: PickedAsset, reference: AssetReference, also?: PropValues) => {
-      void app.setAssetProp(nodeId, propName, picked, reference, also).catch(app.reportFailure);
+    onSetAssetProp: (nodeId: string, propName: string, picked: PickedAsset, reference: AssetReference, also?: PropValues, placements?: PropPlacements) => {
+      void app.setAssetProp(nodeId, propName, picked, reference, also, placements).catch(app.reportFailure);
     },
     onRenameProp: (oldName: string, newName: string) => {
       if (selectedId) {
@@ -955,6 +1002,7 @@ export function settingsHandlers(app: ShellView, translate: Translator) {
       return /^[A-Z]/.test(tag) ? app.changeNodeKind(selectedId, tag) : app.changeElementTag(selectedId, tag);
     },
     onOpenCode: app.openCodeWindow,
+    onOpenCodePanel: () => app.setLeftTab('code'),
     onSetFrontmatter: app.setExtraFrontmatter,
     onSetLoopSource: (target: LoopTarget, sanityClient: 'available' | 'unavailable', declaration?: PropDeclaration): LoopApplyResult =>
       selectedId ? app.setLoopSource(selectedId, target, sanityClient, declaration) : { ok: false, message: translate('shell.loop.selectFirst') },
@@ -963,6 +1011,7 @@ export function settingsHandlers(app: ShellView, translate: Translator) {
       selectedId ? app.setLoopHead(selectedId, value, renames) : translate('shell.loop.selectFirst'),
     onRenameVariable: app.renameVariable,
     onOpenSymbol: app.onOpenSymbol,
+    dataHomes: app.dataHomes,
     onToggleElse: (want: boolean) => {
       if (selectedId) {
         app.toggleElseBranch(selectedId, want);
@@ -994,6 +1043,7 @@ export function settingsTextHandlers(app: ShellView) {
     },
     richTextContent: app.selectedNode?.kind === 'component' && app.componentEditing(app.selectedComponent?.path, DEFAULT_SLOT_FIELD).richText === true,
     richTextProps: (app.selectedComponent?.htmlProps ?? []).filter((prop) => app.componentEditing(app.selectedComponent?.path, prop).richText === true),
+    inlineHtmlProps: app.selectedNode?.kind === 'component' ? app.selectedComponent?.inlineHtmlProps : undefined,
     contentSource: selectedContentSource(app),
     contentShown: shownContentSource(app),
     onSetContentSource: (source: string) => {
@@ -1022,6 +1072,15 @@ export function CodeWindowHost({ app }: { readonly app: ShellView }) {
   // is a piece of a file, with nothing to ask about on its own.
   const wholeFile = codeWin?.kind === 'file' && codeWin.area === 'src' ? codeWin.rel : undefined;
   const intelligence = useCodeIntel(app.project.path, wholeFile);
+  // Format (Shift+Alt+F) with the project's formatter (docs/formatting.md): a whole file as itself, a page's frontmatter,
+  // script or style as a piece of its language.
+  const language = codeWin?.language;
+  const formatExtension = useFieldFormat(() => {
+    if (wholeFile !== undefined) {
+      return { path: wholeFile, fragment: 'file' };
+    }
+    return language === 'css' ? snippetTarget('css', 'css') : snippetTarget('script', 'typescript');
+  });
   if (!codeWin || codeWinValue === undefined || !canCode) {
     return undefined;
   }
@@ -1034,8 +1093,11 @@ export function CodeWindowHost({ app }: { readonly app: ShellView }) {
       value={codeWinValue}
       editorKey={isFileWin ? `file:${codeWin.rel}` : targetId}
       revealLine={codeWin.revealLine}
+      revealLineLast={codeWin.revealLineLast}
+      revealColumn={codeWin.revealColumn}
+      revealSpots={codeWin.revealSpots}
       revealSerial={codeWin.revealSerial}
-      extensions={wholeFile === undefined ? codeChips.extension : [codeChips.extension ?? [], intelligence]}
+      extensions={wholeFile === undefined ? [codeChips.extension ?? [], formatExtension] : [codeChips.extension ?? [], intelligence, formatExtension]}
       overlay={codeChips.overlay}
       onChange={(value) => {
         if (isFileWin) {

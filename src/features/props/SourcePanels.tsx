@@ -21,6 +21,9 @@ import { pureBindingPath } from '../../editor/bindingPath';
 import TextConnectField, { type TextConnectFieldProps } from './TextConnectField';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { PanelHeader } from '../../ui/PanelHeader';
+import { FrontmatterReveal } from './FrontmatterReveal';
+import TipAnchor from '../../ui/TipAnchor';
+import FrontmatterManager from './frontmatter/FrontmatterManager';
 
 // Edits the props of the selected node. Fields come from the component's
 // prop schema (interface Props / Astro.props destructure), plus any props
@@ -44,6 +47,7 @@ export function panelDataContext(props: PropsPanelProps): SourceContext {
     onSetFrontmatter: props.onSetFrontmatter,
     onRenameVariable: props.onRenameVariable,
     onOpenSymbol: props.onOpenSymbol,
+    dataHomes: props.dataHomes,
   };
 }
 
@@ -110,19 +114,32 @@ export function EmptyPanel(props: PropsPanelProps) {
 }
 export function FrontmatterPanel(props: NodePanelProps<'frontmatter'>) {
   const translate = useTranslate();
-  const { onOpenCode } = props;
+  const { onOpenCode, frontmatterManager } = props;
 
   return (
-    <div className="panel-section grow" style={{ flex: '1 1 50%', overflow: 'hidden' }}>
-      <div className="props-title">
-        <CodeIcon size={14} className="props-title-icon" />
-        {translate('props.sources.frontmatter')}
-      </div>
-      <div className="props-field" style={{ marginTop: 4 }}>
-        <button className="primary" style={{ width: '100%' }} onClick={onOpenCode}>
-          <CodeIcon size={13} /> {translate('props.sources.editCode')}
+    <div className="panel-section grow" style={{ flex: '1 1 50%', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+      {/* What the frontmatter is lives in the title's tooltip: an explanation never takes a paragraph of the panel. Edit
+          code is the header's own compact action: a full-width blue button over the sections outweighed everything in
+          them, while a labelled button at the title's end stays as easy to find. */}
+      <div className="fm-title-row">
+        <TipAnchor text={translate('props.sources.frontmatterNote')} className="props-title-tip">
+          <div className="props-title" tabIndex={0}>
+            <CodeIcon size={14} className="props-title-icon" />
+            {translate('props.sources.frontmatter')}
+          </div>
+        </TipAnchor>
+        <button type="button" className="fm-edit-code" onClick={onOpenCode}>
+          <CodeIcon size={12} /> {translate('props.sources.editCode')}
         </button>
-        <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 8, lineHeight: 1.5 }}>{translate('props.sources.frontmatterNote')}</div>
+      </div>
+      <div className="fm-scroll">
+        {/* The manager's Variables section answers a data picker's "Edit … in Frontmatter" itself (VariablesSection.tsx);
+            without a manager host the variable's declaration is shown instead. */}
+        {frontmatterManager !== undefined ? (
+          <FrontmatterManager host={frontmatterManager} projectPath={props.projectPath} />
+        ) : (
+          <FrontmatterReveal frontmatter={props.frontmatterSource ?? ''} />
+        )}
       </div>
     </div>
   );

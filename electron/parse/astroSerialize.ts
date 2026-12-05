@@ -7,10 +7,11 @@ import { collapseText, encodeText, textValue } from '../../shared/page/htmlText'
 import type { Attr } from '../../shared/page/pageNode';
 import { assert } from '../../shared/core/assert';
 import { LIMITS } from '../../shared/core/limits';
-import type { ParserNode, MapNode, CondNode, ValueNode } from './astroParserTypes';
-import { serializeMapCallback } from './astroMapSerialize';
+import type { ParserNode, MapNode, CondNode, FunctionNode, ValueNode } from './astroParserTypes';
+import { serializeCodeWithMarkup, serializeMapCallback } from './astroMapSerialize';
 import { attrsAsWritten, serializeAttrs, required } from './astroAttrs';
-import { normalizeHead, blockHead } from './astroScan';
+import { normalizeHead, blockHead, readBlockLoop } from './astroScan';
+import { parseLoopHead } from '../../shared/page/loopSource';
 
 // The unit of a printed comparison. Edits compare two printings of a node and
 // place the difference on the file's bytes, so these must stay the printer's own
@@ -205,14 +206,31 @@ function blockAsWritten(node: ParserNode, indent: string, depth: number, unit: s
   // conditional. The rebuilt form may omit that optional separator while the
   // untouched source must retain its original spelling.
   const comparedSource =
-    node.kind === 'map' && node.children.length === 1 && node.children[0]?.kind === 'cond' ? node.source.replace(/,(\s*\)\s*\})$/, '$1') : node.source;
+    node.kind === 'map' && node.children.length === 1 && node.children[0]?.kind === 'cond' ? conditionalMapCompared(node, node.source) : node.source;
   if (flat(rebuilt.join('\n')) !== flat(comparedSource)) {
     return undefined;
   }
   const sourceLines = node.source.split('\n');
-  const finalLine = required(sourceLines[sourceLines.length - 1], 'Source has a final line');
+  // A loop's steps after its call (MapNode.tail) may stand on lines of their own, indented under the call; the
+  // line the call itself closes on is the one the loop is indented by.
+  const tail = node.kind === 'map' ? (node.tail ?? '') : '';
+  const callLines = node.source.slice(0, node.source.length - tail.length - 1).split('\n');
+  assert(callLines.length <= sourceLines.length, 'A loop call is part of its source');
+  const finalLine = required(callLines[callLines.length - 1], 'Source has a final line');
   const base = (finalLine.match(/^[ \t]*/) || [''])[0];
   return sourceLines.map((line, i) => (i === 0 ? indent + line : line.startsWith(base) ? indent + line.slice(base.length) : line));
+}
+
+// The comma a conditional loop's callback may end with, taken out of its source for the comparison above; the
+// steps after the call (MapNode.tail) stay where they are, after the call's closing parenthesis.
+function conditionalMapCompared(node: MapNode, source: string): string {
+  const closing = (node.tail ?? '') + '}';
+  if (!source.endsWith(closing)) {
+    return source;
+  }
+  const call = source.slice(0, source.length - closing.length);
+  assert(call.length + closing.length === source.length, 'A loop source is its call and what closes it');
+  return call.replace(/,(\s*\)\s*)$/, '$1') + closing;
 }
 
 // A conditional without the { } that put it in markup context. An else-if
@@ -239,6 +257,16 @@ function serializeCondBody(node: CondNode, indent: string, lines: string[], dept
         .replace(/^\{/, '')
         .replace(/\}$/, '');
       raw.split('\n').forEach((line, i) => lines.push(i === 0 ? at + line : line));
+      return;
+    }
+    // A function drawing the branch, `cond && (() => { … })()`, is JavaScript there too: written without its braces.
+    const only = kids.length === 1 ? kids[0] : undefined;
+    if (only?.kind === 'function') {
+      const written: string[] = [];
+      serializeNode(only, '', written, depth + 2, unit);
+      withoutBraces(written.join('\n'))
+        .split('\n')
+        .forEach((line, i) => lines.push(i === 0 ? at + line : line));
       return;
     }
     for (const child of kids) {
@@ -292,6 +320,8 @@ export function serializeNode(node: ParserNode, indent: string, lines: string[],
     }
     case 'map':
       return serializeNodeMap(node, indent, lines, depth, unit);
+    case 'function':
+      return serializeNodeFunction(node, indent, lines, depth, unit);
     case 'cond': {
       const kept = blockAsWritten(node, indent, depth, unit);
       if (kept) {
@@ -336,13 +366,154 @@ export function serializeNodes(input: readonly unknown[], unit: string = PRINT_I
   return lines.join('\n') + '\n';
 }
 
+// A callback is code the person wrote, kept as its parts. Its lines carry the
+// indentation they had in the file, so they are written relative to the line the
+// loop's closing `})}` sat on, exactly as blockAsWritten writes an unedited loop.
+// Writing them as they were and then indenting the whole block to the loop's place
+// (a replaced node, editRequests.ts) indented the person's statements a second time
+// on every edit of a returned element: wrapping it moved every line of their code.
 function serializeNodeCallback(node: MapNode, indent: string, lines: string[], depth: number, unit: string): void {
-  const text = serializeMapCallback(node, (child) => {
-    const rendered: string[] = [];
-    serializeNode(child, '', rendered, depth + 1, unit);
-    return rendered.join('\n');
-  });
-  lines.push(indent + text);
+  const base = callbackBaseIndent(node);
+  let written = '';
+  const text = serializeMapCallback(
+    node,
+    (child) => {
+      const rendered: string[] = [];
+      serializeNode(child, '', rendered, depth + 1, unit);
+      const root = rootUnder(rendered, written);
+      written += root;
+      return root;
+    },
+    (part) => {
+      const dedented = dedentContinuation(part, base);
+      written += dedented;
+      return dedented;
+    },
+  );
+  pushWritten(lines, indent, text);
+}
+
+// A function the template calls is the person's code with markup in it: the code is written as it was read, relative
+// to the line it closes on (as a callback's is), and each piece of markup is printed where it stood. A root is markup
+// wherever it stands; a loop, a condition or another function stands where JavaScript is, so it goes without the
+// braces it is printed in. Unedited, blockAsWritten has already written the node as the file had it.
+function serializeNodeFunction(node: FunctionNode, indent: string, lines: string[], depth: number, unit: string): void {
+  const kept = blockAsWritten(node, indent, depth, unit);
+  if (kept) {
+    for (const line of kept) {
+      lines.push(line);
+    }
+    return;
+  }
+  const base = closingLineIndent(node.parts);
+  let written = '';
+  const text = serializeCodeWithMarkup(
+    node.parts,
+    node.children,
+    (child) => {
+      const rendered: string[] = [];
+      serializeNode(child, '', rendered, depth + 1, unit);
+      const root = rootUnder(markupIsMarkup(child) ? rendered : withoutBraces(rendered.join('\n')).split('\n'), written);
+      written += root;
+      return root;
+    },
+    (part) => {
+      const dedented = dedentContinuation(part, base);
+      written += dedented;
+      return dedented;
+    },
+  );
+  pushWritten(lines, indent, text);
+}
+
+// Whether a piece of markup a function returns prints as markup where it stands: everything but a template
+// expression, which prints in braces that JavaScript would read as a block.
+function markupIsMarkup(child: ParserNode): boolean {
+  return child.kind !== 'map' && child.kind !== 'cond' && child.kind !== 'function' && child.kind !== 'expr';
+}
+
+// `{…}` without its braces, which every expression node prints itself in, and without the line breaks inside them:
+// after `return` a line break ends the statement, so the expression starts on the line it is written into.
+function withoutBraces(text: string): string {
+  const trimmed = text.trim();
+  assert(trimmed.startsWith('{'), 'withoutBraces: an expression is printed in braces');
+  assert(trimmed.endsWith('}'), 'withoutBraces: an expression is printed in braces');
+  return trimmed.slice(1, -1).trim();
+}
+
+// The indentation of the line a piece of code closes on (`  })()}`), which every later line was written past.
+function closingLineIndent(parts: readonly string[]): string {
+  const last = parts[parts.length - 1] ?? '';
+  const lineStart = last.lastIndexOf('\n');
+  if (lineStart === -1) {
+    return '';
+  }
+  return (last.slice(lineStart + 1).match(/^[ \t]*/) ?? [''])[0];
+}
+
+// Code written relative to the node's place: its first line goes at `indent`, and
+// so does every later line, past the indentation it keeps relative to the first.
+function pushWritten(lines: string[], indent: string, text: string): void {
+  const textLines = text.split('\n');
+  assert(textLines.length >= 1, 'Written code has at least one line');
+  for (const [index, line] of textLines.entries()) {
+    lines.push(index === 0 || line !== '' ? indent + line : line);
+  }
+}
+
+// Markup rendered at no indent, its lines after the first set under the line it starts on in `written`.
+function rootUnder(rendered: readonly string[], written: string): string {
+  const lineStart = written.lastIndexOf('\n') + 1;
+  const rootIndent = (written.slice(lineStart).match(/^[ \t]*/) ?? [''])[0];
+  return rendered.map((line, index) => (index === 0 || line === '' ? line : rootIndent + line)).join('\n');
+}
+
+// A loop with declarations whose markup was edited: its own source around new markup. The person's code, from
+// `{items.map(` to `return (` and from `);` to `})}`, is theirs, so it is written as it was read, lines and all;
+// only the markup between is printed. Undefined when the head or the declarations changed (the Loop panel edits
+// those), or the source no longer reads as this loop: then the loop is printed whole, as before.
+function serializeFramedBlockMap(node: MapNode, indent: string, lines: string[], depth: number, unit: string): boolean {
+  const source = node.source;
+  const body = node.body;
+  if (source === undefined || body === undefined || !source.startsWith('{') || !source.endsWith('}')) {
+    return false;
+  }
+  const loop = readBlockLoop(source.slice(1, -1));
+  if (loop === undefined || normalizeHead(loop.headRaw + '(') !== node.head) {
+    return false;
+  }
+  if (loop.body.length !== body.length || loop.body.some((line, index) => line !== body[index])) {
+    return false;
+  }
+  const markupStart = 1 + loop.markupAt;
+  const markupEnd = markupStart + loop.markup.length;
+  assert(markupEnd <= source.length - 1, 'A block loop’s markup ends inside its braces');
+  const sourceLines = source.split('\n');
+  const base = (required(sourceLines[sourceLines.length - 1], 'Source has a final line').match(/^[ \t]*/) ?? [''])[0];
+  const before = dedentContinuation(source.slice(0, markupStart), base);
+  const rendered: string[] = [];
+  serializeLoopBody(node, '', rendered, depth, unit);
+  const markup = rootUnder(rendered, before);
+  const after = dedentContinuation(source.slice(markupEnd), base);
+  pushWritten(lines, indent, before + markup + after);
+  return true;
+}
+
+// The indentation of the line the callback closes on (`  })}`), which every line
+// after its first was written past.
+function callbackBaseIndent(node: MapNode): string {
+  return closingLineIndent(node.bodyParts ?? []);
+}
+
+// The part with `base` taken off each line that starts after a line break.
+function dedentContinuation(part: string, base: string): string {
+  if (base === '') {
+    return part;
+  }
+  return part
+    .split('\n')
+    .map((line, index) => (index > 0 && line.startsWith(base) ? line.slice(base.length) : line))
+    .join('\n');
 }
 
 function serializeNodeText(node: ValueNode, indent: string, lines: string[]): void {
@@ -372,7 +543,87 @@ function serializeNodeText(node: ValueNode, indent: string, lines: string[]): vo
 }
 
 function serializeNodeMap(node: MapNode, indent: string, lines: string[], depth: number, unit: string): void {
-  const keptMap = blockAsWritten(node, indent, depth, unit);
+  if (node.tail !== undefined) {
+    return serializeNodeMapTail(node, node.tail, indent, lines, depth, unit);
+  }
+  return serializeNodeMapCall(node, indent, lines, depth, unit);
+}
+
+// A loop with steps after its call (MapNode.tail): unedited, as the file had it; edited, the loop as any loop is
+// written, then the steps, each on a line of its own as the file wrote them, and the closing brace after the last.
+function serializeNodeMapTail(node: MapNode, tail: string, indent: string, lines: string[], depth: number, unit: string): void {
+  const kept = blockAsWritten(node, indent, depth, unit) ?? listChangedAsWritten(node, indent, depth, unit);
+  if (kept) {
+    for (const line of kept) {
+      lines.push(line);
+    }
+    return;
+  }
+  const call: string[] = [];
+  serializeNodeMapCall({ ...node, tail: undefined, source: undefined }, indent, call, depth, unit);
+  const last = call.pop();
+  assert(last !== undefined, 'A loop is written on at least one line');
+  assert(last.endsWith('}'), 'A loop is written in braces');
+  let before = last.slice(0, -1);
+  if (before.trim() === '') {
+    before = call.pop() ?? before;
+  }
+  const steps = tail.split('\n');
+  assert(steps.length <= LIMITS.treeNodesMax, 'A tail has a bounded number of lines');
+  const written = steps.map((step, index) => (index === 0 ? before + step : step.trim() === '' ? '' : indent + unit + step.trimStart()));
+  const final = written.pop();
+  assert(final !== undefined, 'A tail has a line');
+  for (const line of call) {
+    lines.push(line);
+  }
+  for (const line of written) {
+    lines.push(line);
+  }
+  lines.push(final.trimEnd() + '}');
+}
+
+// A loop whose list is all that changed (the Source field: `tokens` to `words`), written as the file had it with only
+// the list's own text replaced, so a loop written across lines, a callback without parentheses around its markup or
+// a trailing comma all stay as they were. blockAsWritten proves the result says what the model says; anything else
+// it cannot prove is printed fresh, as before.
+function listChangedAsWritten(node: MapNode, indent: string, depth: number, unit: string): string[] | undefined {
+  const source = node.source;
+  if (source === undefined || node.bodyParts !== undefined) {
+    return undefined;
+  }
+  const written = parseLoopHead(sourceHead(source) ?? '');
+  const after = parseLoopHead(node.head);
+  if (written === undefined || after === undefined) {
+    return undefined;
+  }
+  // A renamed item or index is a rename (loopScope.ts), carried into every binding; only the list is placed here.
+  if (written.item !== after.item) {
+    return undefined;
+  }
+  if (written.index !== after.index) {
+    return undefined;
+  }
+  if (written.source === after.source) {
+    return undefined;
+  }
+  const lead = source.length - source.slice(1).trimStart().length;
+  if (!source.startsWith(written.source, lead)) {
+    return undefined;
+  }
+  const replaced = source.slice(0, lead) + after.source + source.slice(lead + written.source.length);
+  assert(replaced.length <= LIMITS.nodeValueCharsMax + source.length, 'A replaced list is bounded by the head it came from');
+  return blockAsWritten({ ...node, source: replaced }, indent, depth, unit);
+}
+
+// The loop head a loop's source starts with, normalized: what `{list.map((item, i) =>` says, up to its arrow.
+function sourceHead(source: string): string | undefined {
+  const arrow = /^\{([\s\S]*?\.\s*map\(\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>)/.exec(source);
+  const head = arrow?.[1];
+  return head === undefined ? undefined : normalizeHead(head + ' (');
+}
+
+function serializeNodeMapCall(node: MapNode, indent: string, lines: string[], depth: number, unit: string): void {
+  const keptMap = blockAsWritten(node, indent, depth, unit) ?? listChangedAsWritten(node, indent, depth, unit);
   if (keptMap) {
     for (const line of keptMap) {
       lines.push(line);
@@ -381,6 +632,9 @@ function serializeNodeMap(node: MapNode, indent: string, lines: string[], depth:
   }
   if (node.bodyParts !== undefined) {
     return serializeNodeCallback(node, indent, lines, depth, unit);
+  }
+  if (serializeFramedBlockMap(node, indent, lines, depth, unit)) {
+    return;
   }
   lines.push(indent + '{');
   // A loop whose body declares things keeps the statement form: the
@@ -490,6 +744,7 @@ function isLoopTag(child: ParserNode): boolean {
     case 'expr':
     case 'raw-line':
     case 'map':
+    case 'function':
     case 'cond':
     case 'branch':
     case 'chunk-group':

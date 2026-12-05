@@ -181,14 +181,17 @@ export function AuditsSettings({ projectPath }: { readonly projectPath: string }
                     disabled={!editable}
                     onToggle={() => void save(tokens((current) => ({ ...current, sizes: !file.tokens.sizes })))}
                   />
-                  {/* On means flagged, as Flag px reads: a unit switched off is fine as written on every property. */}
+                  {/* On means flagged, as Flag px reads: a unit switched off is fine as written on every property. The description
+                      says what the switch does as it is set now, so an On switch never sits beside words about Off. */}
                   {AUDIT_UNIT_GROUP_IDS.map((group) => {
                     const flagged = !unitGroupAllowed(file.tokens, group);
                     return (
                       <PlainSwitch
                         key={group}
                         label={translate('settings.audits.rules.unitLabel', { units: unitGroupText(group, 'short') })}
-                        description={translate('settings.audits.rules.unitInfo', { units: unitGroupText(group, 'full') })}
+                        description={translate(flagged ? 'settings.audits.rules.unitInfoFlagged' : 'settings.audits.rules.unitInfoAllowed', {
+                          units: unitGroupText(group, 'full'),
+                        })}
                         checked={flagged}
                         disabled={!editable}
                         onToggle={() => void save(tokens((current) => withUnitGroup(current, group, flagged ? 'allowed' : 'flagged')))}
@@ -274,7 +277,7 @@ function CheckRow(props: {
         <span className="app-role-toggle-label">
           {/* The full name for a cut-off label sits on the name alone: a `title` on the whole label would also title the (i) mark
               inside it, and the browser's box would cover the app's own tip (test/renderer/ui/nativeTitleCollision.test.ts). */}
-          <span title={auditText.checkTitle(props.id)}>{auditText.checkTitle(props.id)}</span>
+          <span data-tooltip={auditText.checkTitle(props.id)}>{auditText.checkTitle(props.id)}</span>
           {/* Why the check matters is audit-definition text (shared/page/auditFindings.ts), shown as the (i) tip. */}
           <InfoHint text={auditText.checkWhy(props.id)} />
           {priority !== undefined && <span className="audits-settings-priority">{translate(PRIORITY_KEYS[priority])}</span>}
@@ -321,7 +324,7 @@ function PlainSwitch(props: {
   return (
     <div className="app-role-toggle audits-settings-row audits-settings-plain">
       <span className="app-role-app-permission-text">
-        <span className="app-role-toggle-label" title={props.label}>
+        <span className="app-role-toggle-label" data-tooltip={props.label}>
           {props.label}
         </span>
         <span className="app-role-app-permission-description audits-settings-description">{props.description}</span>

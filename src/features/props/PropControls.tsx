@@ -16,6 +16,8 @@ import { looksLikeAssetPath, mediaKindFor } from '../../ui/AssetThumb';
 import AssetField, { type AssetFieldProps } from '../../ui/AssetField';
 import LinkField from './LinkField';
 import ListField from './ListField';
+import ObjectGroupField, { objectGroupOriginal } from './ObjectGroupField';
+import { objectGroupShape } from './objectGroupValue';
 import ObjectField from './ObjectField';
 import ClassInput from './ClassInput';
 import Dropdown from '../../ui/Dropdown';
@@ -23,10 +25,14 @@ import AutoTextarea from '../../ui/AutoTextarea';
 import CodeTextField from './CodeTextField';
 import { attributeLanguage } from '../../ui/attributeLanguage';
 import HtmlField from '../../ui/HtmlField';
+import InlineHtmlField from '../../ui/InlineHtmlField';
+import { inlineProjection } from '../../ui/inlineHtmlModel';
 import DateField from '../../ui/DateField';
+import { DateValueField, EntryField, ExpectedTypeField } from './TypedValueControls';
+import { ShapeValueField } from './ShapeValueField';
 import { containsHTML } from '../../ui/htmlFieldModel';
 import { calendarValue } from '../../ui/dateFieldModel';
-import SegSwitch from './SegSwitch';
+import SegSwitch from '../../ui/SegSwitch';
 import StyleEditor from './StyleEditor';
 import { ChevronDownIcon } from '../../ui/Icons';
 import {
@@ -102,6 +108,11 @@ export function BindingControl({ state }: { readonly state: PropControlState }) 
           // value unsets the prop and leaves the field where it is.
           setCustom(true);
           onChange(next, immediate);
+        }}
+        // A value the control takes, picked from the chip's menu: the field goes back to its control, holding it.
+        onLiteral={(next) => {
+          setCustom(false);
+          onChange(next, true);
         }}
       />
     </div>
@@ -223,14 +234,14 @@ export function EnumControl({ state }: { readonly state: PropControlState }) {
           current={current}
           onPick={(next) =>
             // Defaults recipes retain every explicit choice, as a pick over values that differ does.
-            policy === 'instance' && next === defaultText && !mixed ? onChange(undefined, true) : onChange(optionAttr(field, next), true)
+            policy === 'instance' && next === defaultText && !mixed && !state.keepsDefault ? onChange(undefined, true) : onChange(optionAttr(field, next), true)
           }
         />
       </div>
     );
   }
   // Only ordinary instances encode the default as an omitted prop; over values that differ it is written like any other.
-  const omittedDefault = policy === 'instance' && !mixed ? defaultText : undefined;
+  const omittedDefault = policy === 'instance' && !mixed && !state.keepsDefault ? defaultText : undefined;
   // An unset recipe uses the placeholder so choosing its fallback still commits; so does a field over values that differ.
   const selected = raw ?? (policy === 'defaults' || mixed ? '' : (defaultText ?? ''));
   const selectedOption = selected === omittedDefault ? '' : selected;
@@ -308,7 +319,9 @@ export function BooleanControl({ state }: { readonly state: PropControlState }) 
         ]}
         current={current}
         onPick={(next) =>
-          policy === 'instance' && next === fallback && !mixed ? onChange(undefined, true) : onChange({ type: 'expr', value: next ? 'true' : 'false' }, true)
+          policy === 'instance' && next === fallback && !mixed && !state.keepsDefault
+            ? onChange(undefined, true)
+            : onChange({ type: 'expr', value: next ? 'true' : 'false' }, true)
         }
       />
     </div>
@@ -430,7 +443,7 @@ export function NumberControlView({ state }: { readonly state: ReturnType<typeof
           placeholder={placeholderFor(field)}
           onKeyDown={onStepKey}
           onBlur={commit}
-          title={boundsHint(field, translate)}
+          data-tooltip={boundsHint(field, translate)}
           aria-label={boundsHint(field, translate)}
           onChange={(event) => onType(event.target.value)}
         />
@@ -441,7 +454,7 @@ export function NumberControlView({ state }: { readonly state: ReturnType<typeof
               type="button"
               tabIndex={-1}
               aria-label={direction > 0 ? translate('props.number.increase') : translate('props.number.decrease')}
-              title={direction > 0 ? translate('props.number.increaseTitle') : translate('props.number.decreaseTitle')}
+              data-tooltip={direction > 0 ? translate('props.number.increaseTitle') : translate('props.number.decreaseTitle')}
               onClick={(event) => step(direction, event, numberText)}
             >
               <ChevronDownIcon size={11} style={direction > 0 ? { transform: 'rotate(180deg)' } : undefined} />
@@ -505,7 +518,7 @@ export function MediaControl({ state }: { readonly state: PropControlState }) {
     <div className="props-field">
       {label}
       <AssetField
-        value={state.isSet ? valueText : undefined}
+        value={state.value !== undefined ? valueText : undefined}
         posterValue={poster?.type === 'string' ? poster.value : undefined}
         fallbackValue={renderedFallback ?? fallbackValue}
         mediaKind={mediaKind}
@@ -556,12 +569,23 @@ export function ObjectControl({ state }: { readonly state: PropControlState }) {
     </div>
   );
 }
+// An object whose type names its fields, drawn as a labelled group of them (ObjectGroupField.tsx).
+// PropField chooses it only when the shape and the value both read (objectGroupOriginal).
+export function ObjectGroupControl({ state }: { readonly state: PropControlState }) {
+  const shape = objectGroupShape(state.field);
+  const original = objectGroupOriginal(state.valueText, shape);
+  assert(shape !== undefined, 'ObjectGroupControl: the type names the fields');
+  assert(original !== undefined, 'ObjectGroupControl: the value is one object literal');
+  return <ObjectGroupField state={state} shape={shape} original={original} />;
+}
 export function ListControl({ state }: { readonly state: PropControlState }) {
   const { field, onChange, valueText, placeholderFor, label } = state;
   // A declared item type gives every item its fields and their controls; an
   // unset list shows the component's default items until it is changed.
   const itemShape = field.shapeIsList === true ? itemShapeOf(field.shape) : undefined;
-  const fallback = !state.isSet && typeof field.default === 'string' ? field.default : undefined;
+  // Items a spread passes (or may pass) stand in the default items' place.
+  const supplied = state.value !== undefined || state.spreadView?.supplies === true;
+  const fallback = !state.isSet && !supplied && typeof field.default === 'string' ? field.default : undefined;
 
   return (
     <div className="props-field">
@@ -571,8 +595,10 @@ export function ListControl({ state }: { readonly state: PropControlState }) {
         placeholder={placeholderFor(field)}
         itemShape={itemShape}
         itemType={declaredItemTypeOf(field)}
+        itemVariants={field.itemVariants}
         fallback={fallback}
         projectPath={state.assetContext?.projectPath}
+        filePath={state.assetContext?.filePath}
         bindContext={state.bindContext}
         dataContext={state.dataContext}
         onChange={(text, immediate) => onChange({ type: 'expr', value: text }, immediate)}
@@ -602,7 +628,10 @@ export function CodeControl({ state }: { readonly state: PropControlState }) {
   return (
     <div className="props-field">
       {label}
-      <div className="props-code-row" title={field.typeText === undefined ? note : translate('props.field.noteWithType', { note, type: field.typeText })}>
+      <div
+        className="props-code-row"
+        data-tooltip={field.typeText === undefined ? note : translate('props.field.noteWithType', { note, type: field.typeText })}
+      >
         <span className="props-code-row-note">{note}</span>
         {field.typeText !== undefined && <CodeInline className="props-code-row-type" language="typescript" text={field.typeText} />}
         {shown !== undefined && <CodeInline className="props-code-row-value" language="typescript" text={shown} />}
@@ -671,12 +700,37 @@ function useColorCommit(commit: (color: string) => void): React.RefObject<HTMLIn
   return input;
 }
 
+// A collection entry, a Date, and a type no control fills (TypedValueControls.tsx).
+export function EntryControl({ state }: { readonly state: PropControlState }) {
+  return <EntryField state={state} />;
+}
+export function DateValueControl({ state }: { readonly state: PropControlState }) {
+  return <DateValueField state={state} />;
+}
+export function ExpectedTypeControl({ state }: { readonly state: PropControlState }) {
+  return <ExpectedTypeField state={state} />;
+}
+// Structured data built by hand: a choice of shapes, named fields, lists (ShapeValueField.tsx).
+export function ShapeControl({ state }: { readonly state: PropControlState }) {
+  return <ShapeValueField state={state} />;
+}
+
 export function TextControl({ state }: { readonly state: PropControlState }) {
   const { field, onChange, name, valueText, placeholderFor, label } = state;
   // A bare attribute has no authored text value; preserve that absence in the input.
   const text = state.value?.type === 'bare' ? undefined : valueText;
   const content = text ?? '';
   const format = readPropDocumentation(field.doc).format;
+  // HTML the component writes into an <h1> or another inline-only element: one run of marked words, never blocks.
+  // A value too long to open inline keeps the full editor, whose code view holds it.
+  if (state.htmlHost === 'inline' && inlineProjection(content, document).kind === 'inline') {
+    return (
+      <div className="props-field">
+        {label}
+        <InlineHtmlField value={content} label={name} placeholder={placeholderFor(field)} onChange={(next) => onChange({ type: 'string', value: next })} />
+      </div>
+    );
+  }
   // Rich text is HTML, so its field is the rich text editor even while it is empty.
   if (containsHTML(content) || format === 'richtext') {
     return (
