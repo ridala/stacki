@@ -1,12 +1,15 @@
 // The project IPC: opening and creating projects (from a dialog, the Astro
 // template or a starter), and installing their dependencies.
 
+import { trackInstall } from '../preview/installActivity';
 import { gitErrorDetail } from '../git/git';
 import { toRecord } from '../../shared/core/record';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { writeNewProjectDefaults } from '../project/newProjectDefaults';
+import { writeFormatterScaffold } from '../project/formatting/formatterScaffoldWrite';
+import { CREATE_FORMATTER_DEFAULT, type CreateFormatter } from '../../shared/properties/formatting/formatterRegistry';
 import { createStarter, newSiteDirectory, runCreateCommand, startSiteHistory, STARTERS } from '../project/starter';
 import { createHeroUIStarter } from '../project/herouiStarter';
 import { createShadcnStarter, inspectShadcnPreset } from '../project/shadcnStarter';
@@ -60,7 +63,16 @@ function registerProjectCreateAstroHandlers(
   // guessing a name.
   ipcMain.handle('project:createAstro', (_event, options) =>
     runCreation(async () => {
-      const { parentPath, name, template = 'basics', install = true, git = true, ai = false, packageManager = 'npm' } = options || {};
+      const {
+        parentPath,
+        name,
+        template = 'basics',
+        install = true,
+        git = true,
+        ai = false,
+        packageManager = 'npm',
+        formatter = CREATE_FORMATTER_DEFAULT,
+      } = options || {};
       const directory = newSiteDirectory(parentPath, name);
       ensureToolPath(); // npm is a Node shim — same PATH problem as astro
       if (install) {
@@ -88,6 +100,7 @@ function registerProjectCreateAstroHandlers(
         install,
         manager: packageManager,
         history: git,
+        formatter,
         label: 'Astro', // i18n-ignore: the framework's name.
       });
       return { ok: true as const, installed: install, projectPath: directory };
@@ -126,7 +139,7 @@ function registerProjectCreateStarterHandlers({ ipcMain, send }: Pick<MainHost, 
         send('progress', { message: 'Creating the shadcn site…' });
         return { ok: true, ...(await createShadcnStarter(request, onLog)) };
       }
-      const { starter = 'lumos', parentPath, name, packageManager = 'npm' } = request;
+      const { starter = 'lumos', parentPath, name, packageManager = 'npm', formatter = CREATE_FORMATTER_DEFAULT } = request;
       await requirePackageManager(packageManager);
       const result = await createStarter({
         starter,
@@ -140,6 +153,7 @@ function registerProjectCreateStarterHandlers({ ipcMain, send }: Pick<MainHost, 
         install: true,
         manager: packageManager,
         history: true,
+        formatter,
         label,
       });
       return result;
@@ -207,8 +221,9 @@ function registerAstroCopyHandlers(
       const { projectPath, plan } = made.value;
       let install: AstroCopyInstall = { kind: 'done' };
       try {
-        await finishNewSite({ send }, projectPath, { install: true, manager, history: true, label: path.basename(request.sourcePath) });
+        await finishNewSite({ send }, projectPath, { install: true, manager, history: true, formatter: 'keep', label: path.basename(request.sourcePath) });
       } catch (error: unknown) {
+        send('progress', PROGRESS_CLEARED);
         install = { kind: 'failed', detail: error instanceof Error ? error.message : String(error) };
       }
       return ok({
@@ -239,7 +254,7 @@ export async function installDependencies({ send }: Pick<MainHost, 'send'>, dire
   ensureToolPath(); // npm/pnpm/yarn are Node shims, and bun lives in ~/.bun/bin — same PATH problem as astro
   send('progress', { message: `Installing dependencies (${pm} install)…` });
   try {
-    await run(pm, [...installArguments(pm)], directory, { timeout: 10 * 60 * 1000 });
+    await trackInstall(() => run(pm, [...installArguments(pm)], directory, { timeout: 10 * 60 * 1000 }));
   } catch (error: unknown) {
     if (toRecord(error)?.['code'] === 'ENOENT') {
       throw new Error(`This project uses ${pm}, but ${pm} is not installed. Install it and try again.`);
@@ -250,7 +265,7 @@ export async function installDependencies({ send }: Pick<MainHost, 'send'>, dire
 
 // A new site is only started when its manager can install it, so a missing one fails before
 // any folder exists. On Windows a missing command fails without ENOENT, so any failure counts.
-async function requirePackageManager(manager: PackageManager): Promise<void> {
+export async function requirePackageManager(manager: PackageManager): Promise<void> {
   try {
     await run(manager, ['--version'], os.homedir());
   } catch {
@@ -263,17 +278,31 @@ async function requirePackageManager(manager: PackageManager): Promise<void> {
 
 // The install comes first, so the site's first commit includes the lockfile. The site gets
 // its history even when the install fails; the install error still reaches the wizard.
-async function finishNewSite(
+export async function finishNewSite(
   { send }: Pick<MainHost, 'send'>,
   directory: string,
   options: {
     readonly install: boolean;
     readonly manager: PackageManager;
     readonly history: boolean;
+    /**
+     * The formatter the wizard chose (docs/formatting.md), swapped in for any the template ships; `keep` for an Astro
+     * copy, which keeps the original site's as it is (`none` would remove it).
+     */
+    readonly formatter: CreateFormatter | 'keep';
     readonly label: string;
   },
 ): Promise<void> {
   const onLog = (text: string): void => send('create:log', text);
+  // Before the install, so the formatter's packages are installed and in the lockfile of the first commit.
+  try {
+    const scaffold = options.formatter === 'keep' ? undefined : writeFormatterScaffold(directory, options.formatter);
+    if (scaffold !== undefined && 'skipped' in scaffold) {
+      onLog(`\n(${scaffold.skipped})\n`);
+    }
+  } catch (error: unknown) {
+    onLog(`\n(could not add the formatter: ${error instanceof Error ? error.message : String(error)})\n`);
+  }
   // Before the first commit, so the site starts with its setting in its history.
   try {
     const defaults = writeNewProjectDefaults(directory);

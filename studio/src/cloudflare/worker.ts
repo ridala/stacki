@@ -1,10 +1,20 @@
+import { parseStudioChunkPath, studioChunkContentType, STUDIO_CHUNK_CACHE_CONTROL } from '../shared/studioChunks';
 import { PublishIdleGuard } from './publishIdleGuard';
 import { updateRoutes } from './updateRoutes';
 import { isStudioAPI, studioError } from './apiResponse';
 import { Container } from '@cloudflare/containers';
 import { authRoutes, installedProviderName } from '../features/auth/authRoutes';
 import { loginPage } from '../features/auth/loginPage';
-import { mayEdit, mayManage, memberAliases, mintSession, principalFromToken, readPrincipal, SESSION_COOKIES } from '../features/auth/authRuntime';
+import {
+  mayEdit,
+  mayManage,
+  memberAliases,
+  mintSession,
+  principalFromToken,
+  readPrincipal,
+  SESSION_COOKIES,
+  type AuthRuntime,
+} from '../features/auth/authRuntime';
 import { SESSION_LIFETIME_MS, SESSION_LIFETIME_SECONDS } from '../features/auth/principalSession';
 import type { Principal } from '../features/auth/authProvider';
 import { activeAuthRuntime, passkeyStoreFor } from './activeAuthRuntime';
@@ -38,12 +48,15 @@ export class PreviewContainer extends Container<Environment> {
   private readonly publishIdle = new PublishIdleGuard();
   private readonly startup = new StartupLog();
   // The authentication runtime inside the Durable Object: it alone has the storage passkeys live in.
-  private runtime() {
-    return activeAuthRuntime(this.env, { storage: durableStorage(this.ctx.storage) });
+  // Kept on the instance, not per environment: its storage is this instance's alone (activeAuthRuntime.ts).
+  private authRuntime: AuthRuntime | undefined;
+  private runtime(): AuthRuntime {
+    this.authRuntime ??= activeAuthRuntime(this.env, { storage: durableStorage(this.ctx.storage) });
+    return this.authRuntime;
   }
   /** Worker to Durable Object: whether a passkey handle may still sign in and use Studio (a lock-out takes effect at once). */
   async passkeyHandleActive(handle: string): Promise<boolean> {
-    return passkeyStoreFor(this.env, durableStorage(this.ctx.storage)).handleActive(handle, Date.now());
+    return passkeyStoreFor(durableStorage(this.ctx.storage)).handleActive(handle, Date.now());
   }
   /** Worker to Durable Object: an admin command for passkeys. The Worker has already checked the session, origin and `canManage`. */
   async passkeyAdmin(
@@ -54,7 +67,7 @@ export class PreviewContainer extends Container<Environment> {
     if (!command.ok) {
       return { ok: false, error: command.error };
     }
-    const store = passkeyStoreFor(this.env, durableStorage(this.ctx.storage));
+    const store = passkeyStoreFor(durableStorage(this.ctx.storage));
     const outcome = await runPasskeyAdmin(store, command.value, { origin: this.env.STUDIO_ORIGIN, actor, nowMs: Date.now() });
     return outcome.ok ? { ok: true, result: outcome.value } : { ok: false, error: outcome.error };
   }
@@ -240,7 +253,7 @@ async function route(request: Request, environment: Environment, context: Execut
   if (answered) {
     return answered;
   }
-  const asset = !previewHost && studioAsset(request, environment);
+  const asset = !previewHost && (await studioAsset(request, environment));
   if (asset) {
     warmPreview(request, environment, identity, context);
     return asset;
@@ -382,8 +395,22 @@ async function previewURL(url: URL, environment: Environment, identity: Principa
   return Response.json({ url: preview.href, origin: environment.PREVIEW_ORIGIN }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
-function studioAsset(request: Request, environment: Environment) {
+async function studioAsset(request: Request, environment: Environment) {
   const asset = new URL(request.url);
+  const chunk = parseStudioChunkPath(asset.pathname);
+  if (chunk !== undefined) {
+    // The session check already ran, as for every other asset; only a name the build can have written gets this far.
+    asset.pathname = asset.pathname.slice('/studio'.length);
+    const found = await environment.ASSETS.fetch(new Request(asset, request));
+    if (found.status !== 200) {
+      // A missing chunk must not be cached, and must not be answered with the page a browser would run as script.
+      return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    }
+    const headers = new Headers(found.headers);
+    headers.set('Content-Type', studioChunkContentType(chunk));
+    headers.set('Cache-Control', STUDIO_CHUNK_CACHE_CONTROL);
+    return new Response(found.body, { status: 200, headers });
+  }
   if (!['/studio', '/studio/', '/studio/studio.js', '/studio/studio.css'].includes(asset.pathname)) {
     return undefined;
   }

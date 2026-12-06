@@ -24,6 +24,24 @@ export const SAMPLE_LIMITS = {
   membersMax: 24,
 } as const;
 
+/** The key of a sample that the preview route revives as a `Date`; no prop name starts with two underscores and stacki. */
+export const PREVIEW_DATE_TAG = '__stackiPreviewDate';
+
+/** The day every sample date names. */
+export const SAMPLE_DATE = '2025-01-15';
+
+/**
+ * The key of a sample that the preview route replaces with a real entry of the project's collection, at render time
+ * (componentPreview.ts, PREVIEW_ATTEMPT): `{ collection, index, fallback }`, where the fallback is drawn when the
+ * collection has no entries or cannot be read. This side never runs the project's code; the route does.
+ */
+export const PREVIEW_ENTRY_TAG = '__stackiPreviewEntry';
+
+/** A Date, as JSON can carry one: the route makes it a real Date. */
+function sampleDate(): PreviewJSON {
+  return { [PREVIEW_DATE_TAG]: SAMPLE_DATE };
+}
+
 /** A neutral picture for any prop that wants one: a soft grey card with a landscape mark. */
 export const SAMPLE_IMAGE_URL = sampleImageURL();
 
@@ -36,9 +54,16 @@ function sampleImageURL(): string {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
 }
 
-/** The shape Astro's own image components read: an imported asset's metadata, here an SVG so nothing is resized. */
+/**
+ * The key of a sample the preview route replaces with a picture of the project's own (the first raster image under
+ * src/), imported as Astro imports one: `{ fallback }` is drawn when the project has none. A stand-in made of data
+ * cannot be one, since Astro's image endpoint refuses a data address and the picture draws broken.
+ */
+export const PREVIEW_IMAGE_TAG = '__stackiPreviewImage';
+
+/** The shape Astro's own image components read: an imported asset's metadata, a picture of the project's at render. */
 export function sampleImageMetadata(): PreviewJSON {
-  return { src: SAMPLE_IMAGE_URL, width: 1200, height: 800, format: 'svg' };
+  return { [PREVIEW_IMAGE_TAG]: { fallback: { src: SAMPLE_IMAGE_URL, width: 1200, height: 800, format: 'svg' } } };
 }
 
 export interface SampleInputs {
@@ -56,7 +81,7 @@ export function sampleInputs(model: ComponentPropModel, label: string, scope: Sa
   const props: Record<string, PreviewJSON> = {};
   const unsampled: string[] = [];
   for (const prop of model.props) {
-    if (prop.fallback.kind !== 'none' && scope === 'required') {
+    if (prop.fallback.kind !== 'none' && scope === 'required' && !emptyDataDefault(prop)) {
       // The author wrote a default; the component renders without this prop.
       continue;
     }
@@ -78,7 +103,7 @@ export function sampleInputs(model: ComponentPropModel, label: string, scope: Sa
 }
 
 function wantsSample(prop: PropModel, scope: SampleScope): boolean {
-  if (prop.fallback.kind !== 'none') {
+  if (prop.fallback.kind !== 'none' && !emptyDataDefault(prop)) {
     // An authored default stands, whatever the scope: the component author chose that value.
     return false;
   }
@@ -88,11 +113,42 @@ function wantsSample(prop: PropModel, scope: SampleScope): boolean {
   if (prop.presence === 'required') {
     return true;
   }
+  if (contentData(prop.control)) {
+    // An entry of a collection, or a list of them, is what a content component is about even where its type lets it
+    // go without: a clinic card with no clinic draws nothing, so the project's own entry stands in, in every scope.
+    return true;
+  }
   if (scope === 'required') {
     return false;
   }
+  if (prop.control.kind === 'list' || prop.control.kind === 'group') {
+    // A list or a group of fields (opening hours, a team) is the data a content component draws: without it, it
+    // draws nothing. Sample data fills it.
+    return true;
+  }
   // Optional props that make a card look like itself: its words and its picture, never behaviour.
   return /^(heading|title|label|text|description|caption|summary|content|eyebrow|subtitle|body|image|src|alt|href|name)$/i.test(prop.name);
+}
+
+/**
+ * Whether a prop of data (entries, a list, a group) defaults to nothing (`clinics = []`, `?? null`): the author's way of
+ * saying "draw nothing without data", which in a preview is a card with nothing on it. Sample data stands in for it.
+ */
+function emptyDataDefault(prop: PropModel): boolean {
+  const control = prop.control;
+  if (!contentData(control) && control.kind !== 'list' && control.kind !== 'group') {
+    return false;
+  }
+  const fallback = prop.fallback;
+  if (fallback.kind === 'expression') {
+    return /^\s*(\[\s*\]|\{\s*\}|null|undefined)\s*$/.test(fallback.code);
+  }
+  return fallback.kind === 'literal' && fallback.value === null;
+}
+
+/** Whether a prop takes entries of a content collection: one, or a list of them. */
+function contentData(control: PropControl): boolean {
+  return control.kind === 'entry' || (control.kind === 'list' && control.item.kind === 'entry');
 }
 
 function sampleMember(member: PropMember, label: string, depth: number, parent = ''): PreviewJSON | undefined {
@@ -103,6 +159,7 @@ function sampleMember(member: PropMember, label: string, depth: number, parent =
 }
 
 function sampleControl(control: PropControl, member: PropMember, label: string, depth: number, parent: string): PreviewJSON | undefined {
+  assert(depth <= LIMITS.treeDepthMax, 'sampleControl: a sample nests no deeper than the page tree');
   switch (control.kind) {
     case 'text':
       return sampleText(member, control.format, label, parent);
@@ -130,6 +187,20 @@ function sampleControl(control: PropControl, member: PropMember, label: string, 
       return sampleGroup(control.fields, label, depth, member.name);
     case 'callback':
       return undefined;
+    case 'entry':
+      return sampleEntry(control.collection, label);
+    case 'date':
+      return sampleDate();
+    case 'image':
+      return sampleImageMetadata();
+    case 'record':
+      // Fields of any kind read as the fields a card reads; fields of one kind start empty.
+      return control.value === undefined ? genericBag(label) : {};
+    case 'union': {
+      // The first shape the type offers, as a designer's first pick would be.
+      const first = control.branches[0];
+      return first === undefined ? false : sampleControl(first, member, label, depth + 1, parent);
+    }
     case 'code':
       return sampleCode(member, label);
     default: {
@@ -232,7 +303,9 @@ function sampleCode(member: PropMember, label: string): PreviewJSON | undefined 
     return sampleImageMetadata();
   }
   if (/\bDate\b/.test(type)) {
-    return '2025-01-15';
+    // JSON has no dates: the route turns this tagged value back into a Date (componentPreview.ts, PREVIEW_ATTEMPT),
+    // since a component typed `Date` checks `instanceof Date` and draws nothing for a string.
+    return sampleDate();
   }
   const list = /^(?:readonly\s+)?(\w+)\[\]$/.exec(type) ?? /^(?:Readonly)?Array<(\w+)>$/.exec(type);
   const itemType = list?.[1];
@@ -273,6 +346,17 @@ function sampleNamedType(typeName: string, name: string, label: string): Preview
   return genericBag(label);
 }
 
+/**
+ * An entry of a content collection as Astro hands one over: its id, its collection and its data, the data
+ * the generic bag of fields a card reads. The preview cannot read the project's entries (nothing here runs
+ * its code), so the instance draws as a sample until an entry is chosen.
+ */
+function sampleEntry(collection: string, label: string): PreviewJSON {
+  assert(collection.length > 0, 'sampleEntry: the collection is named');
+  const fallback: PreviewJSON = { id: 'sample', collection, data: genericBag(label), body: SAMPLE_PARAGRAPH };
+  return { [PREVIEW_ENTRY_TAG]: { collection, index: 0, fallback } };
+}
+
 /** The fields components most often read from an item they are handed; enough for most cards, rows and links. */
 function genericBag(label: string): PreviewJSON {
   return {
@@ -308,9 +392,37 @@ function varied(value: PreviewJSON, index: number, depth = 0): PreviewJSON {
     }
     const copy: Record<string, PreviewJSON> = {};
     for (const [key, entry] of Object.entries(value)) {
-      copy[key] = key === 'id' ? `${String(entry)}-${index + 1}` : varied(entry, index, depth + 1);
+      copy[key] = variedMember(key, entry, index, depth);
     }
     return copy;
   }
   return value;
+}
+
+function variedMember(key: string, entry: PreviewJSON, index: number, depth: number): PreviewJSON {
+  if (key === 'id') {
+    return `${String(entry)}-${index + 1}`;
+  }
+  if (key === PREVIEW_DATE_TAG || key === PREVIEW_IMAGE_TAG) {
+    // A date stays a date and a picture a picture the route can read.
+    return entry;
+  }
+  if (key === PREVIEW_ENTRY_TAG) {
+    // An entry of a list is the collection's next one, not the first with altered words.
+    return indexedEntry(entry, index);
+  }
+  return varied(entry, index, depth + 1);
+}
+
+function indexedEntry(tag: PreviewJSON, index: number): PreviewJSON {
+  assert(Number.isSafeInteger(index), 'An entry index is an integer');
+  assert(index >= 0, 'An entry index is not negative');
+  if (typeof tag !== 'object' || Array.isArray(tag)) {
+    return tag;
+  }
+  const copy: Record<string, PreviewJSON> = {};
+  for (const [name, value] of Object.entries(tag)) {
+    copy[name] = name === 'index' ? index : value;
+  }
+  return copy;
 }

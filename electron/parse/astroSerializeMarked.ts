@@ -6,11 +6,11 @@ import type { Attr } from '../../shared/page/pageNode';
 import { assert } from '../../shared/core/assert';
 import { LIMITS } from '../../shared/core/limits';
 import { PREVIEW_STAMP_ATTRIBUTE, PREVIEW_UNMARKED_ATTRIBUTE, stampData, type PreviewStamp } from '../../shared/page/previewToken';
-import type { ParserNode, MapNode, CondNode } from './astroParserTypes';
+import type { ParserNode, MapNode, CondNode, FunctionNode } from './astroParserTypes';
 import { serializeAttrs } from './astroAttrs';
 import { blockHead } from './astroScan';
 import { isInlineRun, loopBodyWrapper, tagInlineRun, serializeNode } from './astroSerialize';
-import { serializeMapCallback } from './astroMapSerialize';
+import { serializeCodeWithMarkup, serializeMapCallback } from './astroMapSerialize';
 import { iterationMarkerExpression } from '../../shared/page/previewIteration';
 
 // Where one node sits for the marked writer: its path, whether it is slot content (which decides
@@ -177,7 +177,31 @@ function markedText(node: ParserNode, indent: string, place: MarkedPlace): strin
     return body;
   }
   const slotAttr = route.slotAttr;
-  return markedGlue(body, markerFor(path, 's', { inSlotContent: inSlot, slotAttr }), markerFor(path, 'e', { inSlotContent: inSlot, slotAttr }));
+  const start = markerFor(path, 's', { inSlotContent: inSlot, slotAttr });
+  const end = markerFor(path, 'e', { inSlotContent: inSlot, slotAttr });
+  if (printsPairedTag(node, place.depth)) {
+    // Its text opens with `<` and closes with `>`, so there is no whitespace
+    // to keep outside the markers. Reading the text to find that out flattens
+    // the whole subtree's text once per level: quadratic in a deep page.
+    return start + body + end;
+  }
+  return markedGlue(body, start, end);
+}
+
+// Whether markedBody prints `node` as its own tags around its marked children.
+function printsPairedTag(
+  node: ParserNode,
+  depth: number,
+): node is Extract<ParserNode, { readonly kind: 'component' | 'element' }> & { readonly children: ParserNode[] } {
+  if (node.kind !== 'component' && node.kind !== 'element') {
+    return false;
+  }
+  if (node.chunkFile || node.chunkAggregate || !Array.isArray(node.children)) {
+    return false;
+  }
+  // Inline runs serialize as one line — markers between words would break
+  // spacing (each marker's surrounding newlines render as a space).
+  return node.children.length === 0 || !isInlineRun(node.children, depth + 1);
 }
 
 type MarkedRoute = ReturnType<typeof serializeNodeMarkedRoute>;
@@ -188,15 +212,7 @@ function markedBody(node: ParserNode, indent: string, place: MarkedPlace, route:
   // Serialized with the path attribute already on it (see above). <Fragment>
   // and <slot> are left out: neither puts an element on the page, so there is
   // nothing for the attribute to ride on.
-  if (
-    (node.kind === 'component' || node.kind === 'element') &&
-    !node.chunkFile &&
-    !node.chunkAggregate &&
-    Array.isArray(node.children) &&
-    // Inline runs serialize as one line — markers between words would break
-    // spacing (each marker's surrounding newlines render as a space).
-    !(node.children.length > 0 && isInlineRun(node.children, depth + 1))
-  ) {
+  if (printsPairedTag(node, depth)) {
     const children = node.children;
     const open = `<${node.name}${serializeAttrs(route.markedProps, route.attrOrder)}>`;
     const close = `</${node.name}>`;
@@ -222,6 +238,8 @@ function markedBody(node: ParserNode, indent: string, place: MarkedPlace, route:
   switch (node.kind) {
     case 'map':
       return markedMap(node, indent, place);
+    case 'function':
+      return markedFunction(node, place);
     case 'cond':
       return markedCond(node, indent, place);
     case 'branch':
@@ -268,7 +286,15 @@ function markedSiblings(
   assert(nodes.length <= LIMITS.treeNodesMax, 'markedSiblings: node limit');
   // A chunk group is synthetic, not in the page source: it prints nothing and
   // has no gap of its own. Indexes still count it, since paths do.
-  const printed = nodes.flatMap((node, index) => (node.kind === 'chunk-group' ? [] : [{ node, text: markedText(node, layout.indent, placeOf(index)) }]));
+  // A plain loop, not flatMap: this function recurses once per level of the
+  // tree, and a builtin with a callback adds two large frames to every level
+  // of a page as deep as a browser renders (LIMITS.treeDepthMax).
+  const printed: { readonly node: ParserNode; readonly text: string }[] = [];
+  for (const [index, node] of nodes.entries()) {
+    if (node.kind !== 'chunk-group') {
+      printed.push({ node, text: markedText(node, layout.indent, placeOf(index)) });
+    }
+  }
   if (printed.length === 0) {
     return '';
   }
@@ -292,6 +318,16 @@ function markedSiblings(
 }
 
 function markedMap(node: MapNode, indent: string, place: MarkedPlace): string {
+  const text = markedMapCall(node, indent, place);
+  if (node.tail === undefined) {
+    return text;
+  }
+  // The steps after the loop call run in the preview too: a join's spaces are part of what the page shows.
+  assert(text.endsWith('}'), 'markedMap: a loop is written in braces');
+  return text.slice(0, -1) + node.tail + '}';
+}
+
+function markedMapCall(node: MapNode, indent: string, place: MarkedPlace): string {
   const { path, atRoot, depth, stamp, source } = place;
   assert(depth <= LIMITS.treeDepthMax, 'markedMap: depth limit');
   if (node.bodyParts !== undefined) {
@@ -352,6 +388,26 @@ function markedMap(node: MapNode, indent: string, place: MarkedPlace): string {
     ].join('\n');
   }
   return ['{', `${indent}  ${node.head}`, bodyIndent + body, `${indent}  ))`, `${indent}}`].join('\n');
+}
+
+// A function the template calls: its code as written, each piece of markup it returns in a <Fragment>, as a
+// callback loop's roots are (markedMap). In the Fragment the piece is markup wherever it stands, a root or a
+// loop, condition or function in braces, and its markers are slot content. It renders once, so no item marker.
+function markedFunction(node: FunctionNode, place: MarkedPlace): string {
+  const { path, atRoot, depth, stamp, source } = place;
+  assert(depth <= LIMITS.treeDepthMax, 'markedFunction: depth limit');
+  const text = serializeCodeWithMarkup(
+    node.parts,
+    node.children,
+    (child, index) => {
+      const marked =
+        child.kind === 'chunk-group' ? '' : markedText(child, '', { path: `${path}.${index}`, inSlot: true, atRoot, depth: depth + 1, stamp, source });
+      return '<Fragment>' + marked + '</Fragment>';
+    },
+    (part) => part,
+  );
+  assert(text.startsWith('{'), 'markedFunction: a function is written in braces');
+  return text;
 }
 
 function markedCond(node: CondNode, indent: string, place: MarkedPlace): string {
@@ -513,6 +569,7 @@ function writtenVerbatim(node: ParserNode): boolean {
     case 'component':
     case 'element':
     case 'map':
+    case 'function':
     case 'cond':
     case 'branch':
     case 'chunk-group':

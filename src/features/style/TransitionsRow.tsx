@@ -6,7 +6,7 @@ import { clock as centralClock } from '../../ui/central/centralGeometry';
 import { useState } from 'react';
 import { parseHideable, serializeHideable, type Hideable } from './model/hideable';
 import Select, { type SelectOption } from './components/Select';
-import DragSlider from './components/DragSlider';
+import DragSlider from '../../ui/DragSlider';
 import LiveInput from './components/LiveInput';
 import LayerList from './LayerList';
 import LayerPopover from './LayerPopover';
@@ -120,7 +120,7 @@ export function EasingField({
         className="embed-editor_trans-easing-btn"
         onClick={onEditEasing}
         disabled={busy}
-        title={translate('style.transitionsRow.editEasing')}
+        data-tooltip={translate('style.transitionsRow.editEasing')}
         aria-label={translate('style.transitionsRow.editEasing')}
       >
         <EaseCurveIcon timing={value} />
@@ -211,7 +211,7 @@ export function TransitionsRow({ props }: { props: Props }) {
           type="button"
           className="embed-editor_icon-btn"
           disabled={busy}
-          title={translate('style.transitionsRow.addTransition')}
+          data-tooltip={translate('style.transitionsRow.addTransition')}
           aria-label={translate('style.transitionsRow.addTransition')}
           onClick={stack.add}
         >

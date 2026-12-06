@@ -33,14 +33,16 @@ export const messages = {
   'componentCanvas.panel.background': 'Latar belakang',
   'componentCanvas.panel.backgroundVariable': 'Hubungkan ke variabel',
   'componentCanvas.panel.fixed': 'Tetap',
+  'componentCanvas.panel.frame': 'Frame', // same
   'componentCanvas.panel.frames': {
     other: '{count} frame',
   },
   'componentCanvas.panel.height': 'Tinggi',
   'componentCanvas.panel.hug': 'Ikuti isi',
   'componentCanvas.panel.layout': 'Layout', // same
-  'componentCanvas.panel.layout.column': 'Bertumpuk',
-  'componentCanvas.panel.layout.row': 'Berdampingan',
+  'componentCanvas.panel.layout.column': 'Kolom',
+  'componentCanvas.panel.layout.reset': 'Layout dipilih di sini. Tekan untuk mengembalikannya ke bawaan.',
+  'componentCanvas.panel.layout.row': 'Baris',
   'componentCanvas.panel.layout.wrap': 'Bungkus',
   'componentCanvas.panel.mixed': 'Campuran',
   'componentCanvas.panel.overriddenHere': 'Komponen ini punya nilai sendiri, jadi perubahan ini tidak terlihat di sini.',
@@ -50,12 +52,8 @@ export const messages = {
   'componentCanvas.panel.scope.all': 'Semua frame',
   'componentCanvas.panel.scope.component': 'Komponen ini',
   'componentCanvas.panel.scope.frame': 'Frame ini',
-  'componentCanvas.panel.scope.hint':
-    'Tempat berlakunya ukuran, latar belakang, dan nilai prop yang Anda atur: frame ini, setiap frame dengan satu nilai, atau semua frame. Pengaturan milik frame mengalahkan pengaturan yang lebih luas.',
   'componentCanvas.panel.scope.label': 'Terapkan ke',
-  'componentCanvas.panel.scope.part': 'Setiap frame {part}',
   'componentCanvas.panel.scope.project': 'Semua komponen',
-  'componentCanvas.panel.size': 'Ukuran',
   'componentCanvas.panel.transparent': 'Transparan',
   'componentCanvas.panel.width': 'Lebar',
   'componentCanvas.popup.expand': 'Perluas pengaturan frame',

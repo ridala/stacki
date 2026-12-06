@@ -214,7 +214,7 @@ window.steps = (() => {
         fieldFills: new Set(fields.map((field) => getComputedStyle(field).backgroundColor)).size,
         inputsSingleLine: fields.every((field) => field.querySelector('input') !== null && field.querySelector('textarea') === null),
         togglesInsideFind: toggles.length === 3 && toggles.every((toggle) => inside(toggle, find)),
-        toggleLabelled: toggles.every((toggle) => (toggle.getAttribute('title') || '').length > 0 && toggle.getAttribute('aria-label') === toggle.getAttribute('title')),
+        toggleLabelled: toggles.every((toggle) => (toggle.getAttribute('data-tooltip') || '').length > 0 && toggle.getAttribute('aria-label') === toggle.getAttribute('data-tooltip')),
         closeShown: inside(close, card) && close.getAttribute('aria-label').length > 0,
         buttonsInside: inside(primary, card) && inside(secondary, card),
         primaryHeight: Math.round(box(primary).height),
@@ -262,7 +262,7 @@ window.steps = (() => {
         title: popup.querySelector('.audits-fixes-title').textContent,
         insideWindow: rectangle.left >= 0 && rectangle.right <= window.innerWidth && rectangle.top >= 0 && rectangle.bottom <= window.innerHeight,
         sidewaysScroll: popup.scrollWidth > popup.clientWidth + 1,
-        untitledCut: cutTexts.filter((element) => !(element.getAttribute('title') || '').trim()).length,
+        untitledCut: cutTexts.filter((element) => !(element.getAttribute('data-tooltip') || '').trim()).length,
         itemsHaveThreeLines: items.every((item) => item.querySelectorAll('.audits-fix-name, .audits-fix-change, .audits-fix-where').length === 3),
         changeHasArrow: items.every((item) => item.querySelector('.audits-fix-change').textContent.includes('→')),
         infoInsideReady: box(info).right <= box(document.querySelector('.audits-ready')).right + ${EDGE_TOLERANCE_PX} && box(info).width > 0,
@@ -322,7 +322,7 @@ window.steps = (() => {
         listScroll: [list.scrollWidth, list.clientWidth],
         toolbarScroll: [toolbar.scrollWidth, toolbar.clientWidth],
         rows,
-        untitledCut: cutText.filter((element) => !(element.getAttribute('title') || '').trim()).map((element) => element.className + ': ' + element.textContent),
+        untitledCut: cutText.filter((element) => !(element.getAttribute('data-tooltip') || '').trim()).map((element) => element.className + ': ' + element.textContent),
         categoryLabelCut: cut(label),
         categoryLabel: label.textContent,
         controlsInside: [trigger, scope, pill].every((control) => box(control).right <= box(toolbar).right + ${EDGE_TOLERANCE_PX} && box(control).width > 0),
@@ -345,6 +345,7 @@ const HOST =
 
 const PROBE = (directory, locales) => `
 const { app, BrowserWindow } = require('electron');
+const { capturePageRetrying } = require(${JSON.stringify(repoPath('test/helpers/capturePage.js'))});
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -374,11 +375,11 @@ app.whenReady().then(async () => {
         await host('window.mount(' + JSON.stringify(locale) + ', ' + width + ')');
         const ready = await host('window.steps.ready(' + JSON.stringify(locale) + ')');
         const measured = ready.drawn ? await host('window.steps.measure()') : undefined;
-        const image = await win.webContents.capturePage({ x: 0, y: 0, width, height: ${PANE_HEIGHT_PX} });
+        const image = await capturePageRetrying(win.webContents, { x: 0, y: 0, width, height: ${PANE_HEIGHT_PX} });
         fs.writeFileSync(path.join(DIRECTORY, 'audits-' + locale + '-' + width + '.png'), image.toPNG());
         const fixes = ready.drawn ? await host('window.steps.fixesOpen()') : undefined;
         if (fixes && fixes.present) {
-          const image = await win.webContents.capturePage({ x: 0, y: 0, width: width + 320, height: ${PANE_HEIGHT_PX} });
+          const image = await capturePageRetrying(win.webContents, { x: 0, y: 0, width: width + 320, height: ${PANE_HEIGHT_PX} });
           fs.writeFileSync(path.join(DIRECTORY, 'audits-fixes-' + locale + '-' + width + '.png'), image.toPNG());
         }
         const fixesClosed = fixes && fixes.present ? await host('window.steps.fixesClose()') : undefined;
@@ -386,7 +387,7 @@ app.whenReady().then(async () => {
         const measuredFind = found && found.opened ? await host('window.steps.measure()') : undefined;
         const findCard = found && found.opened ? await host('window.steps.measureFind()') : undefined;
         if (found && found.opened) {
-          const image = await win.webContents.capturePage({ x: 0, y: 0, width, height: ${PANE_HEIGHT_PX} });
+          const image = await capturePageRetrying(win.webContents, { x: 0, y: 0, width, height: ${PANE_HEIGHT_PX} });
           fs.writeFileSync(path.join(DIRECTORY, 'audits-find-' + locale + '-' + width + '.png'), image.toPNG());
         }
         const escaped = found && found.opened ? await host('window.steps.escape()') : undefined;

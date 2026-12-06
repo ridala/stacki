@@ -13,6 +13,7 @@ import { relinkMovedDefaults } from '../features/settings/projectMetadata';
 import { describeReplacementRefusal } from '../../vendor/stacki/shared/properties/mediaHosting';
 import { configureRenderPush } from '../features/preview/renderPushServer';
 import { managedAsset, MEDIA_EXT } from '../features/assets/assetStateTypes';
+import { PASTE_REQUEST_BYTES_MAX, importStudioPasteImages } from '../features/assets/pasteImagesServer';
 import { assetFolderPath } from '../features/assets/assetFolders';
 import { readAssetState, saveAssetState } from '../features/assets/assetState';
 import { reauthorizeConnection } from '../features/collaboration/connectionLease';
@@ -21,6 +22,7 @@ import { sourceWatch } from '../features/project/sourceWatch';
 import { parseProfile } from '../features/auth/profile';
 import { requestPerson } from '../features/auth/requestPerson';
 import { GITHUB_PROVIDER_ID, identityProvider } from '../../vendor/stacki/shared/properties/memberIdentity';
+import { parseStudioChunkPath, studioChunkContentType, STUDIO_CHUNK_CACHE_CONTROL, STUDIO_CHUNK_DIRECTORY } from '../shared/studioChunks';
 import type { Duplex } from 'node:stream';
 import type { AstroIntegration } from 'astro';
 import { readFile, writeFile, access, mkdir } from 'node:fs/promises';
@@ -30,16 +32,20 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { markSourceFile } from '../../vendor/stacki/electron/previewServer/previewMarkers';
 import { componentPreviewPlugin, previewSupportFiles, renderComponentPreviewPage } from '../../vendor/stacki/electron/previewServer/componentPreview';
+import { CANVAS_ROUTE_FILE, CANVAS_ROUTE_PATTERN } from '../../vendor/stacki/electron/previewServer/canvasRoute';
 import { createRooms } from '../features/collaboration/rooms';
 import { assert } from '../../vendor/stacki/shared/core/assert';
 import { safePath, preparePath, readSource } from '../features/project/projectServer';
-import { filePath, sourcePath, string, record, MAX_SOURCE } from '../shared/validation';
+import { filePath, sourcePath, string, record } from '../shared/validation';
+import { bodyBytes, routeBody } from './boundedBody';
+import { SOURCE_REQUEST_BYTES_MAX } from '../shared/dataFileLimit';
 import { featureRoutes } from './featureRoutes';
 import { DescribedError } from '../../vendor/stacki/shared/properties/describedError';
 import { ReferencedError } from '../shared/referencedError';
 import { fileStamps, parseFileStampRequest } from '../features/apps/pageFileStamps';
 import { saveAsset } from '../features/storage/assetStorage';
 import { interceptBrowserReloads } from '../features/preview/browserReloads';
+import { slashRedirect } from './pageNavigation';
 import { assertRouteAllowed, connectionRole, requestRole, RoleRefusal, routeRule } from '../features/roles/serverAccess';
 import type { RoleView } from '../../vendor/stacki/shared/properties/projectRoles';
 import { assertEditorRequest, routeReadsBody } from '../features/roles/editorRoutes';
@@ -121,6 +127,8 @@ function studioIntegration(options: Options): AstroIntegration {
             await writeFile(path.join(path.dirname(entrypoint), name), text);
           }
           injectRoute({ pattern: '/__avb/preview', entrypoint });
+          // Canvas pages render on a route of their own, its page written beside (previewServer/canvasRoute.ts).
+          injectRoute({ pattern: CANVAS_ROUTE_PATTERN, entrypoint: path.join(path.dirname(entrypoint), CANVAS_ROUTE_FILE) });
         }
         addMiddleware({
           entrypoint: path.join(options.assets, 'previewMiddleware.mjs'),
@@ -233,7 +241,8 @@ async function handleRequestInWorkspace(
   }
   // Project roles: a write the sender's role does not allow is refused before any handler runs.
   let received: Promise<string> | undefined;
-  const readBody = () => (received ??= body(request));
+  // Each route reads within its own bound; the CMS route's is the data-file one (boundedBody.ts).
+  const readBody = () => (received ??= routeBody(request, url.pathname));
   if (!(await roleAllows(request, response, options.root, url.pathname, readBody))) {
     return;
   }
@@ -279,6 +288,25 @@ async function handleRequestInWorkspace(
   }
   if (url.pathname === '/studio/api/upload' && request.method === 'POST') {
     await uploadAsset(request, response, options, rooms, url);
+    return;
+  }
+  // A paste's images: carried, or fetched under the same rules as Desktop's (features/assets/pasteImagesServer.ts).
+  if (url.pathname === '/studio/api/paste-images' && request.method === 'POST') {
+    const received = (await bodyBytes(request, PASTE_REQUEST_BYTES_MAX)).toString('utf8');
+    json(response, 200, await importStudioPasteImages(options.root, received, (write) => rooms.coordinator.run(write)));
+    return;
+  }
+  const chunk = parseStudioChunkPath(url.pathname);
+  if (chunk !== undefined) {
+    // The name matched a strict pattern with no slash or dot in it, so it cannot leave the chunk directory.
+    const bytes = await readFile(path.join(options.assets, STUDIO_CHUNK_DIRECTORY, `${chunk.name}.${chunk.extension}`)).catch(() => undefined);
+    if (bytes === undefined) {
+      json(response, 404, { error: 'Not found' });
+      return;
+    }
+    response.setHeader('Content-Type', studioChunkContentType(chunk));
+    response.setHeader('Cache-Control', STUDIO_CHUNK_CACHE_CONTROL);
+    response.end(bytes);
     return;
   }
   const name = url.pathname === '/studio' || url.pathname === '/studio/' ? 'index.html' : url.pathname.slice('/studio/'.length);
@@ -373,24 +401,7 @@ function json(response: ServerResponse, status: number, value: unknown) {
   response.end(JSON.stringify(value));
 }
 async function body(request: IncomingMessage) {
-  return (await bodyBytes(request, MAX_SOURCE + 1000)).toString('utf8');
-}
-async function bodyBytes(request: IncomingMessage, maximum: number) {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const input of request) {
-    const value: unknown = input;
-    if (!Buffer.isBuffer(value) && typeof value !== 'string') {
-      throw new Error('Invalid request chunk');
-    }
-    const chunk = Buffer.from(value);
-    size += chunk.length;
-    if (size > maximum) {
-      throw new Error('Request is too large');
-    }
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
+  return (await bodyBytes(request, SOURCE_REQUEST_BYTES_MAX)).toString('utf8');
 }
 
 function configureStudioServer(
@@ -446,7 +457,7 @@ function presence(request: IncomingMessage) {
 
 function configureProjectWatching(server: ViteDevServer, root: string, rooms: ReturnType<typeof createRooms>) {
   server.watcher.on('all', (event, file) => {
-    if (['change', 'add', 'unlink'].includes(event) && /\.(astro|json|md|mdx|mdoc|markdown|[cm]?[jt]sx?|yaml|yml|toml|csv|ndjson)$/.test(file)) {
+    if (['change', 'add', 'unlink'].includes(event) && /\.(astro|json|md|mdx|mdoc|markdown|[cm]?[jt]sx?|yaml|yml|toml|csv|tsv|ndjson)$/.test(file)) {
       server.ws.send({ type: 'custom', event: 'studio:cms-changed' });
     }
   });
@@ -609,6 +620,16 @@ function configureStudioRequests(
       url.pathname = options.trailingSlash === 'always' ? '/__avb/preview/' : '/__avb/preview';
       request.url = url.pathname + url.search;
       next();
+      return;
+    }
+    const fetchMode = request.headers['sec-fetch-mode'];
+    const slashed = slashRedirect(
+      { method: request.method ?? 'GET', pathname, search: url.search, fetchMode: typeof fetchMode === 'string' ? fetchMode : undefined },
+      options.trailingSlash,
+    );
+    if (slashed !== undefined) {
+      response.writeHead(302, { Location: slashed, 'Cache-Control': 'no-store' });
+      response.end();
       return;
     }
     if (pathname !== '/studio' && !pathname.startsWith('/studio/')) {

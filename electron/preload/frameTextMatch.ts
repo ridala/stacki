@@ -1,6 +1,6 @@
 // A source text region is authoritative. A fallback may ignore animation wrappers,
 // but never an authored child element, duplicate text, or changed rendered words.
-import { CANVAS_TEXT_LIMIT, type CanvasTextCatalog, type CanvasTextTarget } from '../../shared/properties/canvasText';
+import { CANVAS_TEXT_LIMIT, type CanvasTextCatalog, type CanvasTextCopy, type CanvasTextTarget } from '../../shared/properties/canvasText';
 import { assert } from '../../shared/core/assert';
 import { elementsWithPath, pathsOf, runsOf } from './frameRegions';
 import { textEditorRoot } from './frameTextSelection';
@@ -30,6 +30,25 @@ export function elementsAt(x: number, y: number, first?: Element): Element[] {
   return found;
 }
 
+/**
+ * Whether `element` lies in the loop copy `copy` names. The copies are the outermost elements carrying the loop's path, in
+ * document order; an element outside every copy, or in another one, is not. A page that draws another number of copies than the
+ * editor counted (one hidden by a condition) cannot be told by position, so every copy passes and the words decide, as for any
+ * text without a position.
+ */
+export function inCopy(copy: CanvasTextCopy | undefined, element: Element): boolean {
+  if (copy === undefined) {
+    return true;
+  }
+  const carriers = elementsWithPath(copy.path).slice(0, 2_000);
+  const roots = carriers.filter((carrier) => !carriers.some((other) => other !== carrier && other.contains(carrier)));
+  roots.sort((left, right) => (left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  if (roots.length !== copy.of) {
+    return true;
+  }
+  return roots.findIndex((root) => root.contains(element)) === copy.index;
+}
+
 export function matchCanvasText(target: CanvasTextTarget, clicked: Element): TextMatch | undefined {
   // Every element carrying the path around the click is on the click's own
   // ancestor chain, so they nest: a component that passes its slot on to a
@@ -37,7 +56,7 @@ export function matchCanvasText(target: CanvasTextTarget, clicked: Element): Tex
   // closest the instance comes to the words.
   const parents = elementsWithPath(target.parent).filter((parent) => parent.contains(clicked));
   const parent = parents.find((outer) => parents.every((inner) => inner === outer || !outer.contains(inner)));
-  if (!parent || (target.kind === 'element' && parent.localName !== target.tag)) {
+  if (!parent || (target.kind === 'element' && parent.localName !== target.tag) || !inCopy(target.copy, parent)) {
     return undefined;
   }
   let ancestor: Element | undefined = clicked;
@@ -88,17 +107,37 @@ export function matchCanvasText(target: CanvasTextTarget, clicked: Element): Tex
 
 // The text node at a position inside HTML a prop rendered (`set:html`), which
 // carries no canvas paths. It must still read what the prop says it reads.
+//
+// A component that prints that HTML on a line of its own (`<Fragment set:html={content} />` between its tags) leaves
+// its template's whitespace in the same element: the canvas markers kept those apart as text nodes of their own, and
+// stay apart once the markers are gone. The prop's positions then start after them, so each count of leading blank
+// nodes is tried, the most first, down to none (HTML that itself begins with a blank run before a tag).
 function segmentMatch(parent: Element, target: CanvasTextTarget, segment: number): TextMatch | undefined {
   const walker = document.createTreeWalker(parent, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  let leading = 0;
   let node = walker.nextNode();
-  for (let index = 0; node && index < segment && index < 1_000; index++) {
+  for (let index = 0; node && index < SEGMENT_NODES_MAX && texts.length <= segment + leading; index++) {
+    if (node instanceof Text) {
+      if (leading === texts.length && leading < PADDING_NODES_MAX && node.data.trim() === '') {
+        leading++;
+      }
+      texts.push(node);
+    }
     node = walker.nextNode();
   }
-  if (!(node instanceof Text) || !sameText([node], target.value)) {
-    return undefined;
+  assert(leading <= PADDING_NODES_MAX, 'The blank nodes skipped stay within their bound');
+  for (let skipped = leading; skipped >= 0; skipped--) {
+    const found = texts[segment + skipped];
+    if (found !== undefined && sameText([found], target.value)) {
+      return { nodes: [found], element: parent };
+    }
   }
-  return { nodes: [node], element: parent };
+  return undefined;
 }
+
+const SEGMENT_NODES_MAX = 1_000;
+const PADDING_NODES_MAX = 4;
 
 // How an element inside the searched scope bears on the words looked for:
 // `authored` — a child the caller wrote, or one that never holds slot text

@@ -12,10 +12,10 @@ export const messages = {
   'cmsBackend.config.notListed': '{collection} отсутствует в collections конфигурации контента.',
   'cmsBackend.config.tooLarge': 'Конфигурация контента слишком велика, чтобы редактировать её здесь.',
   'cmsBackend.connection.cannotTest': 'Это подключение нельзя проверить.',
+  'cmsBackend.content.installing': 'Установка зависимостей… Коллекции контента загрузятся, когда она завершится.',
   'cmsBackend.content.unreadable': 'Не удалось прочитать коллекцию контента.',
   'cmsBackend.data.parseFailed': 'Не удалось разобрать {file} — {detail}',
   'cmsBackend.data.readFailed': 'Не удалось прочитать {file} — {detail}',
-  'cmsBackend.data.tooLarge': '{file} слишком велик, чтобы редактировать его здесь.',
   'cmsBackend.data.unreadableFormat': 'Stacki пока не умеет читать файлы данных {extension}.',
   'cmsBackend.entries.customLoader':
     '{collection} формируется загрузчиком в этом проекте и не хранится в файле. Её записи при каждой синхронизации создаются заново, поэтому всё, что записано здесь, будет перезаписано.',

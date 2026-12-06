@@ -1,5 +1,6 @@
 import { PageRenameButton } from './PageRenameButton';
 import { PageSettingsButton } from './PageSettingsButton';
+import { PageNameLine } from './rendering/ServerPageMark';
 import { TreeDragRow } from '../../ui/TreeDragDrop';
 import { PageOrderGap } from './PageOrderGap';
 import type { PageOrder } from '../../../shared/properties/pageOrder';
@@ -85,7 +86,7 @@ function PageRow({ page, props }: { readonly page: PageTreePage; readonly props:
       className={`list-item ${collection ? 'collection' : ''} ${selection === undefined && props.currentPage?.path === page.path ? 'active' : ''} ${selectionClasses(selection, page.name)}`}
       style={{ paddingInlineStart: 8 + props.depth * 14 }}
       data-order-key={page.name}
-      title={refusal === undefined ? page.route : translate('pages.settings.delete.homeRefused')}
+      data-tooltip={refusal === undefined ? page.route : translate('pages.settings.delete.homeRefused')}
       draggable={!editing && props.reorder.enabled && selection === undefined}
       onDragStart={(event) => {
         startPageDrag(event, page);
@@ -116,7 +117,7 @@ function PageRow({ page, props }: { readonly page: PageTreePage; readonly props:
       )}
       <span className="icon">{pageRowIcon(page.name, { collection })}</span>
       <span className="page-list-copy">
-        <span className="label">{pageDisplayLabel(page, translate)}</span>
+        <PageNameLine page={page}>{pageDisplayLabel(page, translate)}</PageNameLine>
         <span className="sub">{page.route}</span>
       </span>
       {selection === undefined && <PageSettingsButton open={() => props.actions.setEditing({ kind: 'page', key: page.path })} />}
@@ -219,7 +220,7 @@ function FolderGlyph({ collapsed, toggle }: { readonly collapsed: boolean; reado
     <span
       className="icon page-select-folder-toggle"
       role="button"
-      title={translate('pages.select.folderToggle')}
+      data-tooltip={translate('pages.select.folderToggle')}
       aria-label={translate('pages.select.folderToggle')}
       aria-expanded={!collapsed}
       onClick={(event) => {

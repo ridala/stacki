@@ -43,7 +43,7 @@ const INTEGRATION_POINTS: Readonly<Record<string, number>> = {
   'src/features/style/model/inlineDefault.ts': 5,
   'src/features/ai/AiPanel.tsx': 2,
   'src/features/ai/aiHold.ts': 1,
-  'scripts/gate/testSuites.ts': 4,
+  'scripts/gate/testSuites.ts': 6,
 };
 
 function sourceFiles(): readonly string[] {
@@ -101,7 +101,7 @@ const NEVER = [
   /^preview:(atCommit|stop)$/,
   /^studio:(?!status$)/,
   /^emdash:install/,
-  /^ai:(prompt|steer|setup|prewarm|compact|installAgent|trust|remember|review|permission|diff)$/,
+  /^ai:(prompt|steer|setup|prewarm|compact|installAgent|trust|remember|review|permission|diff|billing)$/,
   /^settings:set$/,
   /^recents:(add|remove|refreshThumb)$/,
   /^mcp:(apply|applyCodex|saveText|reveal|revealCodex)$/,

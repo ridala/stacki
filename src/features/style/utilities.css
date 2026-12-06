@@ -670,70 +670,6 @@ body.is-scrubbing * {
   font-variant-numeric: tabular-nums;
 }
 
-/* ──────────────────────────── Drag slider (DragSlider.tsx) ──────────────────────────── */
-/* A thin, whole-track-draggable bar with a small thumb (text-shadow X/Y/Blur, and
-   Opacity). Distinct from .u-slider (which carries an inline label/value). */
-.u-drag-slider {
-  /* Pointer math reads x from the left edge, so the track never mirrors. */
-  direction: ltr;
-  position: relative;
-  flex: 1 1 auto;
-  /* Everything inside it is absolutely positioned, so its content width is 0 —
-     and as the only shrinkable thing in most of its rows, a tight row squeezed
-     it to nothing and left the thumb sitting on its own. A slider narrower than
-     this is not a slider. */
-  min-width: 72px;
-  height: var(--size-control-md);
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  /* A vertical swipe scrolls the panel; a horizontal drag or a held press takes the thumb
-     (DragSlider, ui/touchClaim.ts). */
-  touch-action: pan-y;
-  -webkit-touch-callout: none;
-}
-/* The thin track. */
-.u-drag-slider::before {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  height: 3px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-text-primary) 16%, transparent);
-}
-/* Fill from the left edge to the thumb. */
-.u-drag-slider-fill {
-  position: absolute;
-  left: 0; /* physical: fill follows pointer x math */
-  width: var(--pct, 0%);
-  height: 3px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-text-primary) 34%, transparent);
-}
-.u-drag-slider-thumb {
-  position: absolute;
-  left: var(--pct, 0%); /* physical: thumb follows pointer x math */
-  transform: translateX(-50%);
-  width: 4px;
-  height: 16px;
-  border-radius: 999px;
-  background: var(--color-text-secondary);
-  transition: background var(--transition-fast);
-}
-.u-drag-slider:hover:not(.is-disabled) .u-drag-slider-thumb {
-  background: var(--color-text-primary);
-}
-.u-drag-slider:focus-visible {
-  outline: none;
-}
-.u-drag-slider:focus-visible .u-drag-slider-thumb {
-  box-shadow: 0 0 0 var(--border-width-default) var(--color-border-focus);
-}
-.u-drag-slider.is-disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 /* ──────────────────────────── Select (Select.tsx) ──────────────────────────── */
 /* Custom listbox dropdown (pill button + floating rounded option list), modeled
    on the clip-path preset picker. Options may carry a leading icon. */
@@ -1471,6 +1407,50 @@ body.is-scrubbing * {
 }
 .u-select-option.is-selected .u-select-dot {
   background: var(--color-accent);
+}
+
+/* A list with pins (SelectOption.pin) holds a wider dot column, so the pin has room where the
+   dot sits and every row's pin and dot stand in one column. The pin lies over the dot: at rest
+   the dot shows (this location has styles here); on the highlighted row the pin takes its place;
+   a pinned row shows the filled pin always. Fills, never borders. */
+.u-select-dot-slot.has-pin {
+  position: relative;
+  width: 20px;
+  height: 20px;
+}
+.u-select-row-pin {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  opacity: 0;
+}
+.u-select-option.is-active .u-select-row-pin,
+.u-select-row-pin.is-pinned {
+  opacity: 1;
+}
+.u-select-option.is-active .u-select-dot-slot.has-pin .u-select-dot,
+.u-select-option.is-pinned .u-select-dot-slot.has-pin .u-select-dot {
+  visibility: hidden;
+}
+.u-select-row-pin:hover {
+  background: var(--color-bg-active);
+  color: var(--color-text-primary);
+}
+.u-select-row-pin.is-pinned {
+  color: var(--color-text-primary);
+}
+/* Pinned is the same Central pin, filled: its outline is one closed shape, so a fill reads as
+   the solid pin without a second drawing. */
+.u-select-row-pin.is-pinned svg path {
+  fill: currentColor;
 }
 
 /* A control that acts ON the row (edit, say) rather than picking it. Kept out of

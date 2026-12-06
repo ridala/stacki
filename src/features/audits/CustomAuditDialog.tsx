@@ -74,7 +74,7 @@ export function CustomAuditDialog(props: CustomAuditDialogProps) {
         <>
           <div className="modal-header custom-audit-header">
             <h4>{translate(title)}</h4>
-            <button type="button" className="ghost" aria-label={translate('ui.close')} title={translate('ui.close')} onClick={close}>
+            <button type="button" className="ghost" aria-label={translate('ui.close')} data-tooltip={translate('ui.close')} onClick={close}>
               <CloseIcon size={13} />
             </button>
           </div>
@@ -109,7 +109,12 @@ function AuditList(props: CustomAuditDialogProps & { readonly onOpen: (view: Cus
               <span className="custom-audit-item-icon">
                 <Icon size={14} />
               </span>
-              <button type="button" className="ghost custom-audit-item-name" title={audit.name} onClick={() => props.onOpen({ kind: 'edit', id: audit.id })}>
+              <button
+                type="button"
+                className="ghost custom-audit-item-name"
+                data-tooltip={audit.name}
+                onClick={() => props.onOpen({ kind: 'edit', id: audit.id })}
+              >
                 {audit.name}
                 <span className="custom-audit-item-category">{categoryLabel(audit.category, translate)}</span>
               </button>
@@ -195,13 +200,25 @@ function PresetMenu(props: { readonly label: string; readonly onPick: (preset: C
       menuWidthMin={260}
       placeholder={props.label}
       value=""
-      options={[
-        { value: 'blank', label: translate('customAudits.preset.blank') },
-        ...CUSTOM_AUDIT_PRESETS.map((preset) => ({ value: preset.preset, label: presetName(preset, translate) })),
-      ]}
+      options={presetChoices(translate).map((choice) => ({ value: choice.value, label: choice.label }))}
       onChange={(value) => props.onPick(CUSTOM_AUDIT_PRESETS.find((preset) => preset.preset === value))}
     />
   );
+}
+
+/**
+ * What a new audit can start from, in the language on screen: blank, then each preset. One list for the dialog's Add menu and
+ * the panel's Add audit button, so both offer the same starts.
+ */
+export function presetChoices(
+  translate: Translator,
+): readonly { readonly value: string; readonly label: string; readonly preset: CustomAuditPreset | undefined }[] {
+  const choices = [
+    { value: 'blank', label: translate('customAudits.preset.blank'), preset: undefined },
+    ...CUSTOM_AUDIT_PRESETS.map((preset) => ({ value: preset.preset, label: presetName(preset, translate), preset })),
+  ];
+  assert(choices.length === CUSTOM_AUDIT_PRESETS.length + 1, 'presetChoices: blank and every preset');
+  return choices;
 }
 
 // ----- the editor -------------------------------------------------------------------------------
@@ -423,7 +440,7 @@ function AuditEditor(props: CustomAuditDialogProps & { readonly view: Exclude<Cu
           type="button"
           className="primary"
           disabled={saving}
-          title={problem.ok ? undefined : problemText(problem.error, translate)}
+          data-tooltip={problem.ok ? undefined : problemText(problem.error, translate)}
           onClick={() => void save()}
         >
           {translate('customAudits.save')}
@@ -480,7 +497,7 @@ function PatternField(props: {
   readonly onChange: (value: string) => void;
 }) {
   return (
-    <label title={props.title}>
+    <label data-tooltip={props.title}>
       {props.label}
       <input
         className="custom-audit-code"
@@ -572,7 +589,7 @@ function LiveCount(props: { readonly form: CustomAuditForm; readonly loadFiles: 
       <span className="custom-audit-live-count">{translate(more ? 'customAudits.live.countMore' : 'customAudits.live.count', { count: current.count })}</span>
       {current.samples.map((sample, index) => (
         <div key={`${sample.file}:${sample.line}:${index}`} className="custom-audit-sample">
-          <span className="custom-audit-sample-where" title={`${sample.file}:${sample.line}`}>
+          <span className="custom-audit-sample-where" data-tooltip={`${sample.file}:${sample.line}`}>
             {`${sample.file.split('/').pop() ?? sample.file}:${sample.line}`}
           </span>
           <CodeInline text={sample.text} language={sample.file.endsWith('.astro') && props.form.scope === 'markup' ? 'astro' : 'css'} />

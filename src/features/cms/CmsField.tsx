@@ -12,6 +12,8 @@ import AssetField from '../../ui/AssetField';
 import AutoTextarea from '../../ui/AutoTextarea';
 import CalendarField from '../../ui/DateField';
 import HtmlField from '../../ui/HtmlField';
+import RawCodeView from '../../ui/RawCodeView';
+import { RichFieldFrame } from './RichFieldFrame';
 import { containsHTML } from '../../ui/htmlFieldModel';
 import { calendarValue } from '../../ui/dateFieldModel';
 import ExprInput from '../../ui/ExprInput';
@@ -87,7 +89,9 @@ export default function CmsField({ label, type, depth = 0, ...props }: CmsFieldP
 // any other kind keeps its control under the same label row.
 function LocalField(props: ControlProps) {
   const { type, value, label, onChange } = props;
-  const scalar = localScalar(type, value);
+  // While its code is open a field stays rich text, even once the code holds no tag.
+  const [code, setCode] = useState(false);
+  const scalar = code ? undefined : localScalar(type, value);
   if (scalar !== undefined) {
     return (
       <CmsPropField
@@ -101,6 +105,21 @@ function LocalField(props: ControlProps) {
     );
   }
   const Icon = FIELD_TYPES.find((entry) => entry.value === type)?.Icon ?? VariableTextSizeIcon;
+  if (code || isRichText(type, value)) {
+    return (
+      <RichFieldFrame
+        name={label}
+        help=""
+        icon={<Icon size={12} />}
+        set={hasValue(value)}
+        codeOn={code}
+        onCode={setCode}
+        code={<RawCodeView language="html" value={fieldText(value)} onChange={onChange} />}
+      >
+        <HtmlField value={fieldText(value)} label={label} onChange={onChange} />
+      </RichFieldFrame>
+    );
+  }
   return (
     <CmsFieldFrame name={label} help="" icon={<Icon size={12} />} set={hasValue(value)}>
       <FieldControl {...props} />
@@ -120,6 +139,10 @@ function localScalar(type: FieldType, value: unknown): CmsScalarKind | undefined
     return type === 'longtext' ? 'text' : 'string';
   }
   return undefined;
+}
+
+function isRichText(type: FieldType, value: unknown): boolean {
+  return (type === 'text' || type === 'longtext' || type === 'empty') && containsHTML(fieldText(value));
 }
 
 function scalarValue(value: unknown): CmsScalar | undefined {
@@ -160,7 +183,7 @@ function FieldControl(props: ControlProps) {
     case 'longtext':
       return <AutoTextarea value={fieldText(value)} minRows={3} onChange={(event) => onChange(event.target.value)} />;
     case 'list':
-      return <ListField value={toArray(value) ?? []} onChange={onChange} />;
+      return <ListField label={props.label} value={toArray(value) ?? []} onChange={onChange} />;
     case 'object':
       return <GroupEditor {...context} value={toRecord(value) ?? {}} onChange={onChange} depth={depth + 1} />;
     case 'objects':
@@ -276,14 +299,17 @@ function ColorField({ value, onChange }: ScalarProps) {
 }
 // Plain text and numbers are options to drag, rename and delete; a list holding
 // rich text or dates keeps the editors those values need.
-function ListField(props: ListProps) {
+function ListField(props: ListProps & { readonly label: string }) {
   const rich = props.value.some((entry) => {
     const text = fieldText(entry);
     return containsHTML(text) || calendarValue(text) !== undefined;
   });
-  return rich ? <ListEditor {...props} /> : <CmsListField {...props} />;
+  // Stays so while shown: an entry's open code must not close the moment it holds no tag.
+  const kept = useRef(rich);
+  kept.current ||= rich;
+  return kept.current ? <ListEditor {...props} /> : <CmsListField {...props} />;
 }
-function ListEditor({ value, onChange }: ListProps) {
+function ListEditor({ value, onChange, label }: ListProps & { readonly label: string }) {
   const translate = useTranslate();
   assert(value.length <= BOUNDARY_LIMITS.itemsMax, 'CMS list: item limit exceeded');
   return (
@@ -291,6 +317,7 @@ function ListEditor({ value, onChange }: ListProps) {
       {value.map((entry, index) => (
         <div key={index} className="cms-list-row">
           <ListValue
+            label={`${label} ${index + 1}`}
             value={fieldText(entry)}
             onChange={(text) => {
               const next = typeof entry === 'number' ? Number(text) : text;
@@ -302,7 +329,12 @@ function ListEditor({ value, onChange }: ListProps) {
               onChange(value.map((item, position) => (position === index ? next : item)));
             }}
           />
-          <button className="ghost" title={translate('ui.remove')} onClick={() => onChange(value.filter((_, position) => position !== index))}>
+          <button
+            className="ghost"
+            data-tooltip={translate('ui.remove')}
+            aria-label={translate('ui.remove')}
+            onClick={() => onChange(value.filter((_, position) => position !== index))}
+          >
             <CloseIcon size={10} />
           </button>
         </div>
@@ -319,9 +351,23 @@ function ListEditor({ value, onChange }: ListProps) {
     </div>
   );
 }
-function ListValue({ value, onChange }: { readonly value: string; readonly onChange: (value: string) => void }) {
-  if (containsHTML(value)) {
-    return <HtmlField value={value} onChange={onChange} />;
+function ListValue({ label, value, onChange }: { readonly label: string; readonly value: string; readonly onChange: (value: string) => void }) {
+  // While its code is open an entry stays rich text, even once the code holds no tag.
+  const [code, setCode] = useState(false);
+  if (code || containsHTML(value)) {
+    return (
+      <RichFieldFrame
+        name={label}
+        help=""
+        icon={<VariableTextSizeIcon size={12} />}
+        set={value !== ''}
+        codeOn={code}
+        onCode={setCode}
+        code={<RawCodeView language="html" value={value} onChange={onChange} />}
+      >
+        <HtmlField value={value} label={label} onChange={onChange} />
+      </RichFieldFrame>
+    );
   }
   if (calendarValue(value)) {
     return <CalendarField value={value} onChange={onChange} />;
@@ -408,7 +454,8 @@ function RepeaterEditor(props: RepeaterProps) {
           <span className="cms-repeat-title">{titleOf(entry, index, translate)}</span>
           <button
             className="ghost"
-            title={translate('ui.remove')}
+            data-tooltip={translate('ui.remove')}
+            aria-label={translate('ui.remove')}
             onClick={(event) => {
               event.stopPropagation();
               removeAt(index);
@@ -445,7 +492,7 @@ function NestedItemDialog({ entry, title, onChange, onDelete, onClose, ...contex
         <>
           <div className="modal-header cms-modal-header">
             <span>{title}</span>
-            <button className="ghost" title={translate('ui.close')} onClick={close}>
+            <button className="ghost" data-tooltip={translate('ui.close')} aria-label={translate('ui.close')} onClick={close}>
               <CloseIcon size={12} />
             </button>
           </div>

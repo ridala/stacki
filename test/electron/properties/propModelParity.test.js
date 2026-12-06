@@ -30,11 +30,24 @@ const ZOO = 'test/fixtures/propZoo/';
 
 // Keys the model adds to a schema field; the old reader had no such facts. `itemKind` is the kind of a list's
 // items, read from the declared type or the literal items (a3adcbb6), which draws each row with its own control.
-const ADDED_KEYS = new Set(['deprecated', 'usage', 'itemKind']);
+const ADDED_KEYS = new Set(['deprecated', 'usage', 'itemKind', 'itemVariants', 'valueType']);
+// New facts a shape's members carry: `optional` marks a member declared with `?`, which an object
+// prop's fields leave out until they are given (src/features/props/objectGroupValue.ts).
+const ADDED_MEMBER_KEYS = new Set(['optional']);
 
 // Deliberate differences, keyed `file#reader.prop.key` (`reader` is schema or
 // panel; `names` is the order of the list). Each states the old and new value.
 const INTENDED = {
+  // A collection entry, a Date and an imported picture are types the model now settles (`valueType`, an added
+  // key): the field carries the type it was declared with, so the panel can say what it takes.
+  [`${ZOO}src/components/CollectionEntryProp.astro#schema.post.typeText`]: { old: undefined, new: "CollectionEntry<'blog'>" },
+  [`${ZOO}src/components/DateProp.astro#schema.published.typeText`]: { old: undefined, new: 'Date' },
+  [`${ZOO}src/components/ImageMetadataProp.astro#schema.image.typeText`]: { old: undefined, new: 'ImageMetadata' },
+  // `object` is fields a designer names, built by hand (valueType `shape`), no longer a value only code can give.
+  [`${ZOO}src/components/UnknownAnyProps.astro#schema.thing.codeKind`]: { old: 'opaque', new: undefined },
+  // A Record of numbers holds numbers, built by hand as named fields; attributes are words.
+  [`${ZOO}src/components/RecordProp.astro#schema.totals.type`]: { old: 'attrs', new: 'other' },
+  [`${ZOO}src/components/RecordProp.astro#schema.totals.typeText`]: { old: undefined, new: "Record<'a' | 'b', number>" },
   // `const props = Astro.props; const { level = 2 } = props;`: the panel reads a default destructured from a
   // props object as the default it is (991940ef), where the regex reader saw only `Astro.props` patterns.
   [`${ZOO}src/components/DestructureLater.astro#panel.level.defaultValue`]: { old: '', new: '2' },
@@ -137,7 +150,7 @@ const INTENDED = {
   [`${ZOO}src/components/DirectAccessUntyped.astro#panel.names`]: { old: [], new: ['year', 'label'] },
 };
 
-const shown = (value) => JSON.stringify(value) ?? 'undefined';
+const shown = (value) => JSON.stringify(value, (key, inner) => (ADDED_MEMBER_KEYS.has(key) ? undefined : inner)) ?? 'undefined';
 
 function readNow(file) {
   const absolute = repoPath(file);

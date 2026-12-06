@@ -36,13 +36,20 @@ export function canSettingsTab(role: RoleView, tab: string): boolean {
 /**
  * The views the Settings panel's root lists for `role`, in order. Secrets and MCP need `panel:projectSettings`;
  * Instructions needs `panel:instructions`, the access the Instructions panel had before it moved into Settings,
- * so a role granted only that sees Settings with just that link.
+ * so a role granted only that sees Settings with just that link. robots.txt and Sitemap need `panel:searchFiles`;
+ * Fonts needs `panel:fonts`; Redirects needs `panel:siteSettings` (the permission's id predates Site settings
+ * folding into Config, and roles.json keeps it); Packages needs `panel:packages`; Config needs `panel:config`.
  */
 export function settingsViewsOf(role: RoleView): readonly SettingsViewId[] {
   const project: readonly SettingsViewId[] = can(role, 'panel:projectSettings') ? ['secrets', 'mcp'] : [];
   // Agent definitions are instruction files, so the Agents view follows the same access.
   const instructions: readonly SettingsViewId[] = can(role, 'panel:instructions') ? ['instructions', 'agents'] : [];
-  return [...project, ...instructions];
+  const searchFiles: readonly SettingsViewId[] = can(role, 'panel:searchFiles') ? ['robots', 'sitemap'] : [];
+  const fonts: readonly SettingsViewId[] = can(role, 'panel:fonts') ? ['fonts'] : [];
+  const redirects: readonly SettingsViewId[] = can(role, 'panel:siteSettings') ? ['redirects'] : [];
+  const packages: readonly SettingsViewId[] = can(role, 'panel:packages') ? ['packages'] : [];
+  const config: readonly SettingsViewId[] = can(role, 'panel:config') ? ['config'] : [];
+  return [...project, ...instructions, ...searchFiles, ...fonts, ...redirects, ...packages, ...config];
 }
 
 /** Whether the rail's Settings button shows for `role`: it has at least one view to list. */

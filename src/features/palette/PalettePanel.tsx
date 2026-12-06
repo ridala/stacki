@@ -44,6 +44,8 @@ import { currentRole } from '../../lib/currentRole';
 import { useTranslate, useTranslateDescribed, useTranslateRich } from '../../lib/i18n/useTranslate';
 import { PanelHeader } from '../../ui/PanelHeader';
 import Popup from '../../ui/Popup';
+import { answerComponentRequest, type ComponentRequest } from '../../ui/componentPick';
+import { ComponentPickBanner, pickableFile, useComponentPick } from './ComponentPickBanner';
 
 interface BuildComponentAction {
   /** A project switch dismisses any confirmation that belonged to the previous project. */
@@ -102,7 +104,10 @@ export default function PalettePanel(props: PalettePanelProps) {
   useCreateRequest(props.createRequest ?? 0, props.createFrom, setCreating);
   // The panel is the manual way to add, so it lists what this role may add by hand, an admin's search-hidden ones too, and
   // its own box only narrows that list. A new component's name is still checked against every component (PalettePopups).
-  const listed = useOfferedComponents('browse', props.components);
+  const offered = useOfferedComponents('browse', props.components);
+  // While a Switch component… waits on the panel, it lists only what can replace an imported component: no layouts.
+  const pick = useComponentPick();
+  const listed = useMemo(() => (pick === undefined ? offered : offered.filter((component) => pickableFile(component) !== undefined)), [offered, pick]);
   const list = useMemo(() => rankInsertItems(listed, query), [listed, query]);
   const groups = useMemo(() => groupPaletteComponents(list), [list]);
   const unwrappedFramework = useMemo(() => {
@@ -121,8 +126,10 @@ export default function PalettePanel(props: PalettePanelProps) {
   return (
     <div className="panel-section grow">
       <PaletteHeader source={props.createFrom} setCreating={setCreating} tooltip={tooltip} buildComponent={props.buildComponent} />
+      <ComponentPickBanner pick={pick} />
       <PaletteSearch query={query} setQuery={setQuery} />
       <PaletteList
+        pick={pick}
         groups={groups}
         query={query}
         componentCount={listed.length}
@@ -297,7 +304,7 @@ function BuildComponentButton({ action }: { readonly action: BuildComponentActio
         aria-label={label}
         aria-haspopup="dialog"
         aria-disabled={busy}
-        title={label}
+        data-tooltip={label}
         onClick={() => {
           if (!busy) {
             setOpen(true);
@@ -376,7 +383,12 @@ interface PaletteListProps {
   readonly frameworkComponents: readonly ScanFrameworkComponent[];
   readonly onWrapFrameworkComponent?: (component: ScanFrameworkComponent) => Promise<void>;
   readonly onWrapFrameworkWithAI?: (component: ScanFrameworkComponent) => Promise<void>;
+  /** An open Switch component… (src/ui/componentPick.ts): a click on a row answers it. */
+  readonly pick: ComponentRequest | undefined;
 }
+
+/** How long after a click that picked a double-click still belongs to it, not to an insert. */
+const PICK_DOUBLE_CLICK_MS = 1000;
 
 interface RenameRequest {
   readonly component: ScanComponent;
@@ -437,7 +449,7 @@ function FrameworkComponentsSection({
         type="button"
         className="palette-framework-toggle"
         aria-expanded={open}
-        title={translate('palette.framework.note')}
+        data-tooltip={translate('palette.framework.note')}
         onClick={() => setExpanded((previous) => !previous)}
       >
         <span className={open ? 'palette-framework-chevron is-open' : 'palette-framework-chevron'}>
@@ -452,7 +464,7 @@ function FrameworkComponentsSection({
             const busy = wrapping === component.file;
             const subtitle = component.packageName ?? component.file;
             return (
-              <div key={`${component.file}:${component.name}`} className="palette-framework-item" title={component.file}>
+              <div key={`${component.file}:${component.name}`} className="palette-framework-item" data-tooltip={component.file}>
                 <span className="icon">
                   <ElementComponentIcon size={14} />
                 </span>
@@ -480,7 +492,7 @@ function FrameworkComponentsSection({
                         type="button"
                         className="ghost palette-framework-ai"
                         aria-label={translate('palette.framework.wrapWithAI')}
-                        title={translate('palette.framework.wrapWithAI')}
+                        data-tooltip={translate('palette.framework.wrapWithAI')}
                         disabled={wrapping !== undefined}
                         onClick={() => {
                           void onWrapWithAI(component);
@@ -506,15 +518,32 @@ function PaletteItem({ component, props }: { readonly component: ScanComponent; 
   const unsearched = searchHidden(useCurrentRole(), component);
   const tooltip = useDelayedTooltip();
   const why = unsearched ? translate('palette.panel.searchHidden') : undefined;
+  const picking = props.pick === undefined ? undefined : pickableFile(component);
+  const answeredAtMs = useRef(Number.NEGATIVE_INFINITY);
+  const classes = ['palette-item', unsearched ? 'is-search-hidden' : '', picking !== undefined && picking === props.pick?.current ? 'is-current' : '']
+    .filter((name) => name !== '')
+    .join(' ');
   return (
     <div
-      className={unsearched ? 'palette-item is-search-hidden' : 'palette-item'}
-      draggable
-      title={translate('palette.panel.itemHint')}
+      className={classes}
+      draggable={picking === undefined}
+      data-tooltip={translate(picking === undefined ? 'palette.panel.itemHint' : 'palette.pick.itemHint')}
+      data-pick-file={picking}
+      onClick={(event) => {
+        if (picking !== undefined) {
+          answeredAtMs.current = event.timeStamp;
+          answerComponentRequest(picking);
+        }
+      }}
       onMouseEnter={(event) => props.preview.show(component, event.currentTarget)}
       onDragStart={(event) => startComponentDrag(event, component, props)}
       onDragEnd={clearDrag}
-      onDoubleClick={() => props.onInsert(component.path)}
+      onDoubleClick={(event) => {
+        // A double-click that picked has ended the pick by its second click; it must not also add the component to the page.
+        if (props.pick === undefined && event.timeStamp - answeredAtMs.current > PICK_DOUBLE_CLICK_MS) {
+          props.onInsert(component.path);
+        }
+      }}
     >
       <span
         className="icon"

@@ -1,3 +1,4 @@
+import { usePasteImportHost } from '../../vendor/stacki/src/ui/pasteImportSlot';
 import { useTranslate } from '../../vendor/stacki/src/lib/i18n/useTranslate';
 import { InspectorTabButton } from '../../vendor/stacki/src/app/shell/InspectorTabButton';
 import { inspectorTabOfKey, type InspectorTabId } from '../../vendor/stacki/src/app/inspectorTabKeys';
@@ -31,8 +32,10 @@ import { EditorHeader } from '../features/project/EditorHeader';
 import { SyncNotice } from '../features/github/SyncNotice';
 import { PreviewCanvas } from '../features/preview/PreviewCanvas';
 import { Settings } from '../features/settings/Settings';
+import { collectionOpener, useStudioDataHomes } from '../features/settings/studioDataHomes';
 import { EditorSidebar } from './EditorSidebar';
 import { EditorRail } from './EditorRail';
+import { StudioGitProvider } from '../features/history/GitPanel';
 import type { useEditorView } from './useEditorView';
 import type { Session } from '../features/auth/useSession';
 import type { ComponentFocus, OpenFile } from '../features/project/editorNavigation';
@@ -57,9 +60,13 @@ export interface EditorProps {
   readonly focus: ComponentFocus | undefined;
   readonly refresh: () => void;
   readonly report: (problem: unknown) => void;
+  /** Tells the app when the idle pause starts and ends, so app-wide streams close with the editor's own. */
+  readonly onPausedChange?: (paused: boolean) => void;
 }
 
 export function Editor(props: EditorProps) {
+  // Where a rich text paste's images go: the project, for a role that may add assets (the server holds the same rule).
+  usePasteImportHost(can(props.view.studioRole, 'panel:assets') ? 'studio' : undefined);
   const interactivePreview = useInteractivePreview(props);
   usePanelPrefetch(props.project.workspaceId ?? props.project.name);
   const { panel, setPanel } = props.view;
@@ -68,6 +75,8 @@ export function Editor(props: EditorProps) {
   const [mobileSettings, setMobileSettings] = useState(false);
   const [canPause, setCanPause] = useState(false);
   const session = useIdleSession(canPause);
+  const { onPausedChange } = props;
+  useEffect(() => onPausedChange?.(session.paused), [onPausedChange, session.paused]);
   const model = useEditor(
     props.project,
     props.file,
@@ -109,23 +118,25 @@ export function Editor(props: EditorProps) {
         <DefaultsCanvasBar canvas={defaultsCanvas} />
         <CanvasContextMenu props={props} model={scopedModel} defaultsCanvas={defaultsCanvas} />
         <SyncNotice refresh={props.refresh} report={props.report} />
-        <PreviewWorkspace
-          preview={interactivePreview}
-          size={{ projectName: props.project.name, device: props.view.device, dimensions: props.view.dimensions, onDevice: props.view.setDevice }}
-        >
-          <EditorRail
-            componentOpen={componentOpen}
-            projectPath={props.project.name}
-            panel={panel}
-            toggle={(next) => {
-              setPanel(next);
-              setMobileSettings(false);
-            }}
-          />
-          <Sidebar props={titledProps} model={scopedModel} defaultsCanvas={defaultsCanvas} />
-          <EditorContent props={titledProps} model={scopedModel} mobileSettings={mobileSettings} setMobileSettings={setMobileSettings} />
-          <StudioAppsHost props={titledProps} model={scopedModel} />
-        </PreviewWorkspace>
+        <StudioGitProvider project={props.project}>
+          <PreviewWorkspace
+            preview={interactivePreview}
+            size={{ projectName: props.project.name, device: props.view.device, dimensions: props.view.dimensions, onDevice: props.view.setDevice }}
+          >
+            <EditorRail
+              componentOpen={componentOpen}
+              projectPath={props.project.name}
+              panel={panel}
+              toggle={(next) => {
+                setPanel(next);
+                setMobileSettings(false);
+              }}
+            />
+            <Sidebar props={titledProps} model={scopedModel} defaultsCanvas={defaultsCanvas} />
+            <EditorContent props={titledProps} model={scopedModel} mobileSettings={mobileSettings} setMobileSettings={setMobileSettings} />
+            <StudioAppsHost props={titledProps} model={scopedModel} />
+          </PreviewWorkspace>
+        </StudioGitProvider>
       </div>
     </CodeAccess.Provider>
   );
@@ -315,6 +326,8 @@ function Inspector({
   // Desktop's resize handle and stored width. Collapsed, the inspector floats at that width.
   const resize = usePanelResize('right');
   const mobile = useMobileEditor();
+  // A data picker's Edit row opens the Collections panel where a bound value is kept (studioDataHomes.ts).
+  const dataHomes = useStudioDataHomes(props.file, props.view);
   if (model.collection) {
     return null;
   }
@@ -357,7 +370,7 @@ function Inspector({
             project={props.project}
             selected={model.selected}
             nodes={model.nodes}
-            {...(client ? {} : { openCode })}
+            {...(client ? {} : { openCode, dataHomes, openCollection: collectionOpener(props.view) })}
             error={props.report}
           />
         </KeptTabPanel>

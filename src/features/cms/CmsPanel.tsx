@@ -8,7 +8,7 @@ import { collectionHasContent, collectionOf } from './cmsSchema';
 import { createCmsCollection } from './cmsPanelBridge';
 import { cmsCache, keptCmsConnections, readCmsCatalog } from './cmsCatalog';
 import { assert } from '../../../shared/core/assert';
-import { ChevronRightIcon, CmsIcon, FolderDefaultIcon, GearIcon, PlusIcon } from '../../ui/Icons';
+import { ChevronRightIcon, CmsIcon, FolderDefaultIcon, GearIcon, PagePanelIcon, PlusIcon } from '../../ui/Icons';
 import { listCmsConnections } from '../../ipc/cmsConnectionsBridge';
 import type { CmsConnection } from '../../../shared/properties/cmsConnections';
 import { ASTRO_CONTENT_ID, ASTRO_CONTENT_SOURCE, type CmsSource } from '../../../shared/properties/astroContent';
@@ -19,6 +19,7 @@ import { prefetchConnection } from './remoteCmsCache';
 import { ConnectionLogo, type RemoteCmsSelection } from './remoteCmsShared';
 import { PanelHeader } from '../../ui/PanelHeader';
 import { FileTypeIcon } from '../../ui/ElementIcons';
+import type { RecordSourceUndo } from './sources/sourceUndo';
 
 interface CmsPanelProps {
   readonly project: { readonly path: string };
@@ -44,6 +45,10 @@ interface CmsPanelProps {
   readonly onOpenFileSettings?: ((file: CmsFileSettingsTarget) => void) | undefined;
   /** The person moved to another place in the list (a group, a CMS, back): open file settings close. */
   readonly onNavigate?: (() => void) | undefined;
+  /** The app's undo history, for a CMS source added from the panel; a host that keeps none leaves it out. */
+  readonly onRecordUndo?: RecordSourceUndo | undefined;
+  /** Opens a project file in the code view (a content config written as code); absent where the host has none. */
+  readonly onOpenFile?: ((path: string) => void) | undefined;
 }
 
 /** The data file whose settings open: `consts.ts`, `pages/about.astro`, under src/. */
@@ -82,6 +87,18 @@ export default function CmsPanel(props: CmsPanelProps) {
 function ProjectCmsPanel(props: CmsPanelProps) {
   const connections = useCmsConnections(props.project.path, props.refreshKey);
   const [remote, setRemote] = useState<CmsSource | undefined>(props.selectedRemote?.connection);
+  // A selection made from outside the panel (a data picker's "Edit services in Content Collections") can name another
+  // source than the one shown: the list follows it in the same render, so the open collection is highlighted at once.
+  const [seen, setSeen] = useState(props.selectedRemote);
+  if (props.selectedRemote !== seen) {
+    setSeen(props.selectedRemote);
+    const asked = props.selectedRemote?.connection;
+    if (asked !== undefined) {
+      if (asked.id !== remote?.id) {
+        setRemote(asked);
+      }
+    }
+  }
   if (remote) {
     return (
       <RemoteCmsBrowser
@@ -90,6 +107,8 @@ function ProjectCmsPanel(props: CmsPanelProps) {
         selected={props.selectedRemote}
         onOpen={props.onSelectRemote ?? (() => undefined)}
         onClose={() => setRemote(undefined)}
+        onRecordUndo={props.onRecordUndo}
+        onOpenFile={props.onOpenFile}
       />
     );
   }
@@ -453,11 +472,11 @@ function CmsPanelHeader({
       back={open ? { label: translate('cms.panel.back'), onBack } : undefined}
       actions={
         connect ? (
-          <button className="ghost" title={translate('cms.panel.connect')} onClick={connect}>
+          <button className="ghost" data-tooltip={translate('cms.panel.connect')} aria-label={translate('cms.panel.connect')} onClick={connect}>
             <PlusIcon size={14} />
           </button>
         ) : (
-          <button className="ghost" title={translate('cms.panel.newCollection')} onClick={onCreate}>
+          <button className="ghost" data-tooltip={translate('cms.panel.newCollection')} aria-label={translate('cms.panel.newCollection')} onClick={onCreate}>
             <PlusIcon size={14} />
           </button>
         )
@@ -516,11 +535,22 @@ function GroupList({
           selected={group.items.some((item) => item.rel === selectedRel)}
           onClick={() => onOpen(group.key)}
           onSettings={group.kind === 'file' && onSettings !== undefined ? () => onSettings(group) : undefined}
-          icon={group.kind === 'file' ? <FileTypeIcon name={group.path} /> : <FolderDefaultIcon size={14} />}
+          icon={groupIcon(group)}
         />
       ))}
     </>
   );
+}
+
+// A page's data source wears the Pages icon (the rail's); any other file its type's, a folder its folder.
+function groupIcon(group: CollectionGroup): React.ReactNode {
+  if (group.kind === 'folder') {
+    return <FolderDefaultIcon size={14} />;
+  }
+  if (group.key.startsWith('pages/') && group.key.toLowerCase().endsWith('.astro')) {
+    return <PagePanelIcon size={14} />;
+  }
+  return <FileTypeIcon name={group.path} />;
 }
 
 function GroupRow({
@@ -544,7 +574,7 @@ function GroupRow({
 }) {
   const translate = useTranslate();
   return (
-    <div className={`cms-collection ${selected ? 'on' : ''}`} onClick={onClick} title={title}>
+    <div className={`cms-collection ${selected ? 'on' : ''}`} onClick={onClick} data-tooltip={title}>
       {icon}
       <span className="cms-collection-name">{label}</span>
       {badge && <span className="badge">{badge === 'this page' ? translate('cms.panel.badgeThisPage') : translate('cms.panel.badgeOpen')}</span>}
@@ -557,7 +587,8 @@ function GroupRow({
           <button
             type="button"
             className="ghost cms-collection-settings"
-            title={translate('cms.panel.fileSettings')}
+            data-tooltip={translate('cms.panel.fileSettings')}
+            aria-label={translate('cms.panel.fileSettings')}
             onClick={(event) => {
               event.stopPropagation();
               onSettings();
@@ -591,7 +622,7 @@ function JsonCollectionList({
         broken: collection.error !== undefined,
       })}
       onClick={() => onSelect(collection.rel)}
-      title={`src/${collection.rel}`}
+      data-tooltip={`src/${collection.rel}`}
     >
       <CmsIcon size={14} />
       <span className="cms-collection-name">{collection.label}</span>
@@ -604,7 +635,8 @@ function JsonCollectionList({
         <button
           type="button"
           className="ghost cms-collection-settings"
-          title={translate('cms.panel.collectionSettings')}
+          data-tooltip={translate('cms.panel.collectionSettings')}
+          aria-label={translate('cms.panel.collectionSettings')}
           onClick={(event) => {
             event.stopPropagation();
             if (collection.error === undefined) {

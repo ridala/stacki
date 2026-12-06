@@ -111,6 +111,7 @@ const LABELS = JSON.stringify({ [FRAGMENT]: 'Fragment', [childOf(1)]: 'Fragment'
 
 const PROBE = (directory) => `
 const { app, BrowserWindow, ipcMain } = require('electron');
+const { capturePageRetrying } = require(${JSON.stringify(repoPath('test/helpers/capturePage.js'))});
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -146,7 +147,9 @@ app.whenReady().then(async () => {
     results[name] = {};
     for (const selected of selections) {
       // A window per selection: each starts from a frame that has never been told what to track.
-      const win = new BrowserWindow({ show: false, width: 1000, height: 560, webPreferences: { preload: path.join(DIRECTORY, 'preload.js'), contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true } });
+      // A hidden window is a background page to Chromium: with throttling on, a runner may pause its animation frames,
+      // and the frame script sends its boxes on one (queueRects), so no outline was ever drawn (Windows CI, 2026-11-23/26).
+      const win = new BrowserWindow({ show: false, width: 1000, height: 560, webPreferences: { preload: path.join(DIRECTORY, 'preload.js'), contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, backgroundThrottling: false } });
       await win.loadURL(origin + '/host/' + name + '?path=' + encodeURIComponent(selected) + '&labels=' + encodeURIComponent(${JSON.stringify(LABELS)}));
       let drawn = [];
       for (let attempt = 0; attempt < 100 && drawn.length === 0; attempt++) {
@@ -176,7 +179,7 @@ app.whenReady().then(async () => {
         // The shot shows the selection alone: the pointer leaves the canvas first.
         win.webContents.sendInputEvent({ type: 'mouseMove', x: 999, y: 559 });
         await sleep(150);
-        fs.writeFileSync(path.join(SHOTS, 'fragment-' + name + (selected === ${JSON.stringify(FRAGMENT)} ? '' : '-inner') + '.png'), (await win.webContents.capturePage()).toPNG());
+        fs.writeFileSync(path.join(SHOTS, 'fragment-' + name + (selected === ${JSON.stringify(FRAGMENT)} ? '' : '-inner') + '.png'), (await capturePageRetrying(win.webContents)).toPNG());
       }
       results[name][selected] = seen;
       win.destroy();

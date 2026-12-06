@@ -46,6 +46,9 @@ type OnLog = (text: string) => void;
 // A scaffolder only downloads a template, so a run this long has stalled, and the wizard
 // cannot be closed while it waits.
 const RUN_TIMEOUT_MS = 5 * 60 * 1000;
+// How long a stopped run may take to end its tree before the stop settles anyway; `taskkill /T /F` ends one in well
+// under a second, so this only bounds a process that will not die.
+const STOPPED_WAIT_MS = 10_000;
 /** The message of the error a stopped run rejects with, so a caller can tell a cancel from a failure. */
 export const RUN_CANCELLED = 'The command was cancelled.';
 
@@ -57,6 +60,8 @@ interface RunOptions {
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
   readonly waitForStop?: true;
   readonly outputBytesMax?: number;
+  /** Variables added for this run only (a package manager's own switches, such as Yarn's scripts setting). */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 const run = (cmd: string, args: readonly string[], cwd: string, onLog?: OnLog, options: RunOptions = {}): Promise<string> =>
@@ -71,6 +76,7 @@ const run = (cmd: string, args: readonly string[], cwd: string, onLog?: OnLog, o
         detached: !isWin,
         env: {
           ...(options.environment ?? process.env),
+          ...options.env,
           GIT_TERMINAL_PROMPT: '0',
           FORCE_COLOR: '0',
           NO_COLOR: '1',
@@ -83,33 +89,48 @@ const run = (cmd: string, args: readonly string[], cwd: string, onLog?: OnLog, o
     }
     const child = proc;
     const timeoutMs = options.timeoutMs ?? RUN_TIMEOUT_MS;
-    let stopped: Error | undefined;
-    const stop = (error: Error): void => {
-      if (stopped !== undefined) {
+    // A stopped run settles only once its tree has let go of the folder, or after STOPPED_WAIT_MS at most. Why: the
+    // caller puts the folder back next (a package change restores node_modules), and on Windows a process that
+    // `taskkill` is still ending keeps its working folder and open files locked (EBUSY), and may still write.
+    let stopping: Error | undefined;
+    let closed = false;
+    child.once('close', () => {
+      closed = true;
+    });
+    const stop = (reason: Error): void => {
+      clearTimeout(timer);
+      if (stopping !== undefined) {
         return;
       }
-      stopped = error;
-      if (options.waitForStop === true) {
+      stopping = reason;
+      if (closed) {
+        reject(reason);
+        return;
+      }
+      if (options.waitForStop === true && !isWin && child.pid !== undefined) {
         // The staging folder can only be removed once the process group is done writing to it.
-        if (!isWin && child.pid !== undefined) {
-          try {
-            process.kill(-child.pid, 'SIGKILL');
-            return;
-          } catch {
-            // Fall back to the usual process-tree stop when the group is already gone.
-          }
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          // Fall back to the usual process-tree stop when the group is already gone.
+          stopProcessTree(child);
         }
+      } else {
+        stopProcessTree(child);
       }
-      stopProcessTree(child);
-      if (options.waitForStop !== true) {
-        reject(error);
-      }
+      const settle = setTimeout(() => reject(reason), STOPPED_WAIT_MS);
+      // `close` comes after `exit`, once every process that inherited the output pipes (the tree under a shell) has
+      // ended, so it is the moment nothing of the run is left.
+      child.once('close', () => {
+        clearTimeout(settle);
+        reject(reason);
+      });
     };
     const timer = setTimeout(() => {
       stop(new Error(`${path.basename(cmd)} ${args[0] ?? ''} took over ${Math.round(timeoutMs / 60000)} minutes and was stopped.`));
     }, timeoutMs);
+    // Cancel stops the whole process tree; the `exit` that follows is then ignored by the promise.
     const cancel = (): void => {
-      clearTimeout(timer);
       stop(new Error(RUN_CANCELLED));
     };
     if (options.signal?.aborted === true) {
@@ -121,7 +142,7 @@ const run = (cmd: string, args: readonly string[], cwd: string, onLog?: OnLog, o
     let stdout = '';
     let outputBytes = 0;
     const onOut = (chunk: Buffer): string => {
-      if (stopped !== undefined) {
+      if (stopping !== undefined) {
         return '';
       }
       if (options.outputBytesMax !== undefined) {
@@ -164,11 +185,9 @@ const run = (cmd: string, args: readonly string[], cwd: string, onLog?: OnLog, o
     proc.on('close', (code) => {
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', cancel);
-      if (stopped !== undefined) {
-        reject(stopped);
-        return;
-      }
-      if (code === 0) {
+      if (stopping !== undefined) {
+        // The stop settles the promise, once the tree has closed.
+      } else if (code === 0) {
         resolve(options.stdoutOnly === true ? stdout : tail);
       } else {
         reject(new Error(`${cmd} ${args[0] ?? ''} exited with code ${code}.\n\n${tail}`));

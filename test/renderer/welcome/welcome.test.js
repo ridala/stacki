@@ -113,6 +113,9 @@ export { subscribeErrorToasts } from './src/ui/errorNotices';`,
 
   dom.window.avb = {
     // The window drop's inbox (src/features/welcome/FolderDropHost.tsx): nothing handed over.
+    // The `stacki://` inbox (src/features/deepLink/DeepLinkHost.tsx): nothing handed over.
+    takeDeepLinks: async () => [],
+    onDeepLink: () => () => {},
     takeOpenedFolders: async () => [],
     onFolderOpened: () => () => {},
     listRecents: async () => recents.map((recent) => ({ ...recent })),
@@ -389,10 +392,10 @@ export { subscribeErrorToasts } from './src/ui/errorNotices';`,
     const openShadcn = async () => {
       await act(async () => arrows[1].click());
       check(
-        'the starter menu lists Astro, shadcn and HeroUI in order',
+        'the starter menu lists Astro, shadcn, HeroUI and GitHub in order',
         all('[role=menuitem]')
           .map((item) => item.textContent)
-          .join('|') === 'Start from Astro|Start from shadcn|Start from HeroUI',
+          .join('|') === 'Start from Astro|Start from shadcn|Start from HeroUI|Start from GitHub',
       );
       check('the shadcn action uses its own mark', all('[role=menuitem]')[1].querySelector('svg[aria-hidden="true"][viewBox="0 0 256 256"]') !== null);
       await act(async () => {
@@ -611,6 +614,7 @@ export { subscribeErrorToasts } from './src/ui/errorNotices';`,
     const openHeroUI = async () => {
       await act(async () => key(arrows[1], 'ArrowDown'));
       await act(async () => key(document.activeElement, 'End'));
+      await act(async () => key(document.activeElement, 'ArrowUp'));
       check('the starter menu can focus HeroUI through the keyboard', document.activeElement.textContent === 'Start from HeroUI');
       await act(async () => document.activeElement.click());
     };

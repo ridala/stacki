@@ -13,19 +13,30 @@
 import { assert } from '../core/assert';
 import { boolean, count, digest, list, object, optional, pathText, record, text, type Parser } from '../core/boundary';
 import type { Brand, Digest } from '../core/brand';
+import { PLATFORM_LIMITS } from '../core/limits';
 import { err, ok, type Result } from '../core/result';
 
 export const FILE_EXPLORER_LIMITS = {
-  /** Entries one folder listing returns, folders first; a folder with more reports its total beside these. */
-  listEntriesMax: 5_000,
-  /** UTF-16 units of one file or folder name: every common filesystem stops at 255. */
+  /**
+   * Entries one folder listing may hold. A user's folder may hold any number (AGENTS.md rule 11), so this is the
+   * platform's array ceiling, not a choice: the listing is one array. The panel draws only the rows in view.
+   */
+  listEntriesMax: PLATFORM_LIMITS.arrayLengthMax,
+  /** UTF-16 units of one file or folder name: a filesystem limit (APFS, ext4, NTFS and FAT all stop at 255). */
   nameCharsMax: 255,
-  /** Segments of one project-relative path. */
-  pathSegmentsMax: 128,
-  /** UTF-16 units of one project-relative path. */
+  /** UTF-16 units of one project-relative path: a filesystem limit (Linux PATH_MAX is 4,096; macOS stops at 1,024). */
   pathCharsMax: 4_096,
-  /** Bytes a file may have and still open as text in the editor. */
-  textBytesMax: 8 * 1024 * 1024,
+  /**
+   * Segments of one project-relative path: as many as a path of `pathCharsMax` units can spell (a one-unit name and its
+   * slash each), so folder depth is held only by the filesystem's own path limit.
+   */
+  pathSegmentsMax: 2_048,
+  /**
+   * Bytes a file may have and still open as text in the editor. A user's file may be any size, so this is the
+   * platform's ceiling, not a choice: UTF-8 decodes to at most one UTF-16 unit per byte, and the runtime holds no
+   * string longer than stringUnitsMax units, so a larger file cannot be held as text at all (issue #127).
+   */
+  textBytesMax: PLATFORM_LIMITS.stringUnitsMax,
   /** Bytes read from the start of a file to tell text from binary (a NUL byte there means binary). */
   sniffBytesMax: 8 * 1024,
   /** Items one move, copy, trash or import may name. */
@@ -231,10 +242,8 @@ export interface ExplorerEntry {
 
 export interface ExplorerListing {
   readonly path: ExplorerPath;
-  /** Folders first, then files, each in natural order (`file2` before `file10`), at most `listEntriesMax`. */
+  /** Everything the folder holds, dotfiles included: folders first, then files, each in natural order (`file2` before `file10`). */
   readonly entries: readonly ExplorerEntry[];
-  /** Everything the folder holds, dotfiles included: more than `entries` holds when the folder passes the bound. */
-  readonly totalCount: number;
 }
 
 /** Whether an entry of this kind can be expanded like a folder. */
@@ -247,7 +256,7 @@ export function isFileKind(kind: ExplorerEntryKind): boolean {
   return kind === 'file' || kind === 'link-file';
 }
 
-// One collator for every host, so main's truncation and the renderer's order agree.
+// One collator for every host, so main's order and the renderer's order agree.
 const NATURAL_ORDER = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 /** Folders first, then the rest, each in natural order; ties by code unit, so the order is total. */
@@ -287,14 +296,9 @@ export function parseExplorerEntry(input: unknown): ExplorerEntry {
 export function parseExplorerListing(input: unknown): ExplorerListing {
   const value = record(input);
   const entries = list(parseExplorerEntry)(value['entries']);
-  if (entries.length > FILE_EXPLORER_LIMITS.listEntriesMax) {
-    throw new Error('Explorer listing exceeds its entry bound');
-  }
-  const totalCount = count(value['totalCount']);
-  if (totalCount < entries.length) {
-    throw new Error('Explorer listing: the total is below the entries it holds');
-  }
-  return { path: parseExplorerPath(value['path']), entries, totalCount };
+  // `list` holds the array to the platform's ceiling, which is `listEntriesMax`: a folder of any size crosses whole.
+  assert(entries.length <= FILE_EXPLORER_LIMITS.listEntriesMax, 'An explorer listing is one array');
+  return { path: parseExplorerPath(value['path']), entries };
 }
 
 // ---------------------------------------------------------------------------
@@ -580,6 +584,39 @@ export function parseFileGitStatus(input: unknown): FileGitStatus {
 }
 
 // ---------------------------------------------------------------------------
+// Committed text
+// ---------------------------------------------------------------------------
+//
+// The answer of `files:committedText`: a file's text as the last commit (HEAD) holds it, which the editor compares
+// with its own text to mark the changed lines. Every reason there is nothing to compare with is the same answer,
+// `none`: no repository, no commit yet, a file the commit does not hold (new, or a folder, link or submodule there),
+// or one that would not open as text (binary, or past `textBytesMax`). The editor then marks nothing.
+
+export type FileCommittedText = { readonly kind: 'text'; readonly text: string } | { readonly kind: 'none' };
+
+export function parseFileCommittedText(input: unknown): FileCommittedText {
+  const value = record(input);
+  const kind = text(value['kind']);
+  switch (kind) {
+    case 'none':
+      return { kind };
+    case 'text': {
+      const committed = text(value['text']);
+      // UTF-16 units never outnumber UTF-8 bytes, so this refuses only text main would not have sent.
+      if (committed.length > FILE_EXPLORER_LIMITS.textBytesMax) {
+        throw new Error('File committed text: the text exceeds its bound');
+      }
+      if (committed.startsWith('﻿')) {
+        throw new Error('File committed text: the byte-order mark is not text');
+      }
+      return { kind, text: committed };
+    }
+    default:
+      throw new Error('File committed text: unknown kind');
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Requests
 // ---------------------------------------------------------------------------
 
@@ -680,6 +717,7 @@ export const FILE_EXPLORER_PAYLOADS = {
   'files:find': object({ ...project, query: findQuery }),
   'files:watch': object({ ...project, directories: watchedDirectories }),
   'files:gitStatus': object({ ...project }),
+  'files:committedText': object({ ...project, path: parseExplorerPath }),
   'files:guardClose': object({ unsaved: boolean }),
   'files:allowClose': object({ proceed: boolean }),
 } as const;
@@ -719,6 +757,7 @@ export interface FileExplorerResults {
   readonly 'files:find': ExplorerResult<FindAnswer>;
   readonly 'files:watch': { readonly watching: number };
   readonly 'files:gitStatus': FileGitStatus;
+  readonly 'files:committedText': FileCommittedText;
   readonly 'files:guardClose': { readonly ok: true };
   readonly 'files:allowClose': { readonly ok: true };
 }

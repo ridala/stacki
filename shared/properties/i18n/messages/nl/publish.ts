@@ -12,6 +12,10 @@ export const messages = {
   'publish.account.deviceCode.intro': 'Voer deze eenmalige code in op GitHub om je account te koppelen.',
   'publish.account.deviceCode.label': 'Eenmalige code',
   'publish.account.deviceCode.openFailed': 'De browser kon niet worden geopend. Ga naar github.com/login/device en voer de code in.',
+  'publish.account.error.githubNoAnswer':
+    'GitHub heeft niet geantwoord. Je GitHub CLI is mogelijk verouderd of wacht al op invoer. Werk hem bij en probeer het opnieuw.',
+  'publish.account.error.githubOutdated':
+    'Je GitHub CLI is te oud om nog een account toe te voegen. Werk GitHub CLI bij met Homebrew, winget of je pakketbeheerder en probeer het dan opnieuw.',
   'publish.account.error.inProgress': 'Rond het lopende inloggen op het account af of annuleer het.',
   'publish.account.error.providerSignInExpired': 'Het inloggen bij {provider} is verlopen. Probeer het opnieuw.',
   'publish.account.error.sessionEnded': 'Deze inlogsessie is beëindigd. Probeer het opnieuw.',
@@ -383,7 +387,6 @@ export const messages = {
   'publish.site.hint': 'Optioneel. Gebruikt door de pijl om de site te openen, ook als hosting niet automatisch kan worden gevonden.',
   'publish.site.label': 'URL van de gepubliceerde site',
   'publish.site.saveFailed': 'De link naar de gepubliceerde site kon niet worden opgeslagen. Open de publicatieopties opnieuw om het nogmaals te proberen.',
-  'publish.status.close': 'Sluiten',
   'publish.status.destinationDone': 'Deployment van {label} voltooid',
   'publish.status.destinationPushed': 'Alleen naar de eigen branch gepusht',
   'publish.status.githubDone': 'Wijzigingen naar GitHub gepusht',

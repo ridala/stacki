@@ -1,0 +1,19 @@
+/* The brand mark tile (BrandLogo.tsx). Every mark and every Central fallback icon sits on the same dark tile in both
+   themes, never a light one (src/ui/logoTile.ts, LOGO_TILE_HEX): the mark is drawn in the colour logoFillOf picks, and
+   a fallback icon in a fixed light grey that reads on the tile whatever the theme. */
+.brand-logo {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: #1f1f23;
+  color: #a1a1aa;
+}
+.brand-logo img {
+  display: block;
+  width: 13px;
+  height: 13px;
+}

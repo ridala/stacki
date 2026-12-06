@@ -48,6 +48,8 @@ const saved = (enabled) => ({
   aiTrackChanges: enabled,
   aiReviewChanges: false,
   codeChips: true,
+  showServerStatus: false,
+  formatOnSave: false,
   saved: true,
 });
 

@@ -33,6 +33,7 @@ import {
 import type { InsertChoice, InsertItem } from '../../features/palette/InsertSearch';
 import type { InsertTarget } from '../../editor/insertTarget';
 import { toRecord } from '../../../shared/core/record';
+import { identifierMention } from '../../../shared/page/identifierMention';
 import { type EditorModel } from '../../editor/pageView';
 import {
   onCmsInventoryChanged,
@@ -47,6 +48,7 @@ import { appShortcutRoute } from '../../features/apps/appsRuntime';
 import { newId, routeToPath } from '../model/nodeFactory';
 import { dynamicEntryIndexOf, previewNeedsPath, previewPageFor, previewPathOfPage } from '../model/previewPage';
 import { astroAssetGesture, insertedNode } from '../model/pageGestures';
+import { trackDeleteKeyZone } from '../model/deleteKeyZone';
 import { type AppKeys, handleAppKeyDown, copySelectionTrail, inEditable, type MenuEdits, menuCopy, menuPaste } from '../model/appKeys';
 import { useCoreState } from './appLifecycle';
 import { useLifecycle } from './appNavigation';
@@ -269,7 +271,11 @@ export function useKeyboard(
     };
     const onKeyDown = (event: KeyboardEvent): void => handleAppKeyDown(event, keys);
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    const stopZone = trackDeleteKeyZone(document, window);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      stopZone();
+    };
   }, [
     removeNode,
     copyNode,
@@ -890,7 +896,7 @@ export function useQueryCleanup(routes: ReturnType<typeof useRoutes>, history: R
       const fm = current.extraFrontmatter || '';
       const markup = JSON.stringify(current.nodes || []);
       const dead = markedQueries(fm).filter((query) => {
-        const word = new RegExp(`\\b${query.name}\\b`);
+        const word = identifierMention(query.name);
         const elsewhere = fm.slice(0, query.start) + fm.slice(query.end);
         return !word.test(elsewhere) && !word.test(markup);
       });
@@ -906,12 +912,14 @@ export function useQueryCleanup(routes: ReturnType<typeof useRoutes>, history: R
         // The import goes with the last query that needed it — but only when
         // nothing else in the file mentions it, so an import someone else put
         // there and still uses stays put.
-        const mentions = (text: string) => /\bgetCollection\b/.test(text);
         let imports = pageModel.imports;
-        if (!mentions(next)) {
-          if (!mentions(JSON.stringify(pageModel.nodes || []))) {
-            const needed = (i: ImportDecl) => !(i.name === 'getCollection' && i.path === 'astro:content');
-            imports = pageModel.imports.filter(needed);
+        const markup = JSON.stringify(pageModel.nodes || []);
+        // `getEntry` goes the same way as `getCollection`: an entry chosen for a prop is a marked query too (entryQuery.ts).
+        for (const reader of ['getCollection', 'getEntry']) {
+          const mentions = (text: string) => new RegExp(`\\b${reader}\\b`).test(text);
+          if (!mentions(next) && !mentions(markup)) {
+            const needed = (i: ImportDecl) => !(i.name === reader && i.path === 'astro:content');
+            imports = imports.filter(needed);
           }
         }
         return { ...pageModel, extraFrontmatter: next, imports };

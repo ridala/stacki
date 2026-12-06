@@ -12,6 +12,10 @@ export const messages = {
   'publish.account.deviceCode.intro': '계정을 연결하려면 GitHub에 이 일회용 코드를 입력하세요.',
   'publish.account.deviceCode.label': '일회용 코드',
   'publish.account.deviceCode.openFailed': '브라우저를 열 수 없습니다. github.com/login/device에 접속하여 코드를 입력하세요.',
+  'publish.account.error.githubNoAnswer':
+    'GitHub가 응답하지 않았습니다. GitHub CLI가 오래되었거나 이미 입력을 기다리고 있을 수 있습니다. 업데이트한 후 다시 시도하세요.',
+  'publish.account.error.githubOutdated':
+    'GitHub CLI 버전이 너무 오래되어 다른 계정을 추가할 수 없습니다. Homebrew, winget 또는 사용 중인 패키지 관리자로 GitHub CLI를 업데이트한 후 다시 시도하세요.',
   'publish.account.error.inProgress': '이미 진행 중인 계정 로그인을 완료하거나 취소하세요.',
   'publish.account.error.providerSignInExpired': '{provider} 로그인이 만료되었습니다. 다시 시도하세요.',
   'publish.account.error.sessionEnded': '이 로그인 세션이 종료되었습니다. 다시 시도하세요.',
@@ -369,7 +373,6 @@ export const messages = {
   'publish.site.hint': '선택 사항입니다. 호스팅 감지를 사용할 수 없을 때도 사이트 열기 화살표에 사용됩니다.',
   'publish.site.label': '게시된 사이트 URL',
   'publish.site.saveFailed': '게시된 사이트 링크를 저장할 수 없습니다. 게시 옵션을 다시 열어 재시도하세요.',
-  'publish.status.close': '닫기',
   'publish.status.destinationDone': '{label} 배포가 완료되었습니다',
   'publish.status.destinationPushed': '해당 브랜치에만 푸시했습니다',
   'publish.status.githubDone': 'GitHub에 변경 사항을 푸시했습니다',

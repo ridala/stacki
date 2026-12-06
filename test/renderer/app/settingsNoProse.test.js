@@ -14,12 +14,14 @@ const read = (file) => fs.readFileSync(repoPath(file), 'utf8');
 test('the info hint is a labelled, described button, shown at once on focus, drawn above popups', () => {
   const source = read('src/ui/InfoHint.tsx');
   assert.match(source, /<button[^>]*type="button"/);
-  assert.match(source, /aria-label=\{translate\('settings\.info\.label'\)\}/, 'the name is the translated "More information"');
+  // A caller may name the hint for what it explains (the agent dialog's field tips); otherwise it is "More information".
+  assert.match(source, /aria-label=\{(?:label \?\? )?translate\('settings\.info\.label'\)\}/, 'the name defaults to the translated "More information"');
   assert.match(source, /aria-describedby=\{descriptionId\}/, 'the tip text is the button description');
   assert.match(source, /onFocus=\{[^}]*showNow/, 'keyboard focus shows the tip without the hover wait');
   assert.match(source, /createPortal\(/, 'the tip is drawn on the body so the dialog never clips it');
   assert.match(read('src/ui/infoHint.css'), /\.rail-tooltip\.settings-info-tip\s*\{[^}]*z-index:\s*10001/, 'above popups');
-  for (const tab of ['McpTab.tsx', 'McpAddSection.tsx', 'SecretsTab.tsx']) {
+  // The MCP tab's header, add row and Codex-only label explain themselves in tips on the label, with no (i) mark.
+  for (const tab of ['McpAddSection.tsx', 'McpServerCard.tsx', 'SecretsTab.tsx']) {
     assert.match(read(`src/features/projectSettings/${tab}`), /import InfoHint from '\.\.\/\.\.\/ui\/InfoHint'/, `${tab} uses the shared hint from ui/`);
   }
 });
