@@ -1,15 +1,8 @@
 # Canvas selection and outlines
 
-**A new feature must not change anything in this list.** Each rule has a row in
-`test/helpers/canvasSelectionRows.js`. The rows run in the real app on a real Astro dev server, with real mouse
-input, and compare every outline and name chip on the canvas:
-
-```
-env -u ELECTRON_RUN_AS_NODE npm test -- electron/app/canvasSelection
-```
-
-`STACKI_SELECTION_ROWS=<id,id>` with `node test/electron/app/canvasSelection.test.js` runs single rows (build first).
-The table needs macOS and Studio's packages (`npm --prefix studio ci`); elsewhere it reports itself skipped.
+**A new feature must not change anything in this list.** This table records the expected canvas selection and
+outline behaviours (the slow real-window Electron probe `canvasSelection.test.js` was removed from the automated
+test suite; `test/helpers/canvasSelectionRows.js` still lists the reference scenarios).
 
 ## Behaviours that must hold
 
@@ -41,14 +34,9 @@ The table needs macOS and Studio's packages (`npm --prefix studio ci`); elsewher
 | A read-only sibling holds through a save | `read-only-sibling-after-typing` |
 | Selecting in the Navigator leaves the words; the canvas picks again afterwards | `navigator-then-canvas` |
 
-Related rules keep their own suites: closed-component colours and states (`docs/canvas-closed-component-text.md`),
-bare words beside tags and covered elements (`test/electron/preload/canvasClickCorpus.test.js`), drag and drop
-(`test/electron/preload/canvasDragChromium.test.js`), loop outlines (`test/renderer/preview/outlines.test.js`),
-caret placement (`test/renderer/preview/canvasTextCaretCornerChromium.test.js`).
+Related rules are documented in `docs/canvas-closed-component-text.md` and `docs/template-code.md`.
 A loop's or a Code block's Code row in the Navigator selects that code, which has no box on the canvas, so the canvas
-draws no outline for it; a canvas click afterwards selects as ever, the markup a Code block returns included
-(`test/electron/app/templateCodeNavigator.test.js`). Which function shapes are Code blocks, and which stay one Code
-row, is in `docs/template-code.md`.
+draws no outline for it; a canvas click afterwards selects as ever, the markup a Code block returns included.
 
 ## Who decides what a click selects
 
