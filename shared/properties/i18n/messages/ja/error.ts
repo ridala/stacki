@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'これらのファイルには、アップロード元となるこのコンピューター上のパスがありません。',
   'error.bridge.sanityUnreachable': 'Sanityのサインインに接続できませんでした。もう一度お試しください。',
   'error.cms.connectionSaveFailed': '接続を保存できませんでした。',
-  'error.cms.fileTooLarge': 'このファイルは大きすぎるため、ここでは編集できません（2 MB超）。',
   'error.cms.invalidJson': '有効なJSONではありません：{detail}',
   'error.component.alreadyThere': 'すでにファイルが存在します',
   'error.component.foreignFiles': 'このフォルダにはコンポーネント以外のファイルがあるため、変更しません。',
@@ -42,9 +41,11 @@ export const messages = {
   'error.componentRename.same': '別の名前またはフォルダを選択してください。',
   'error.componentRename.unreadable':
     '{file}はこのコンポーネントを参照していますが、安全に読み取れないため、何も変更しませんでした。先にそのファイルを修正してください。',
+  'error.documents.changedWhileSaving': '保存中に別のプログラムで{name}が変更されたため、あなたの変更は書き込まれませんでした。',
   'error.documents.createFailed': '{file}を作成できませんでした',
   'error.documents.createRaced': '作成中に{file}が変更されました',
   'error.documents.exists': '{file}はすでに存在します',
+  'error.documents.fileInUse': '別のプログラムが{name}を使用しています。少し待ってからもう一度お試しください。',
   'error.documents.flushFailed': '{file}は保存されましたが、フォルダをフラッシュできませんでした：{reason}',
   'error.documents.lockFailed': '{file}をロックできませんでした：{reason}',
   'error.documents.lockHeld': '{file}は別のプログラムが保存中です',
@@ -136,4 +137,6 @@ export const messages = {
   'error.terminal.outsideProject': 'ターミナルは現在のプロジェクト内でのみ開けます。',
   'error.thumbnails.devServerSlow': '開発サーバーが時間内に起動しませんでした',
   'error.thumbnails.noDependencies': 'このプロジェクトにはまだ依存関係がインストールされていません。',
+  'error.project.yarnPlugAndPlay':
+    'このプロジェクトのパッケージは Yarn Plug’n’Play でインストールされていて、Stacki はまだプレビューできません。.yarnrc.yml の nodeLinker を node-modules にして、インストールし直してから開き直してください。',
 } as const satisfies CatalogOf<MessageKey>;

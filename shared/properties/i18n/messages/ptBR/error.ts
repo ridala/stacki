@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'Esses arquivos não têm um caminho neste computador para enviar.',
   'error.bridge.sanityUnreachable': 'Não foi possível acessar o login do Sanity. Tente novamente.',
   'error.cms.connectionSaveFailed': 'Não foi possível salvar a conexão.',
-  'error.cms.fileTooLarge': 'Este arquivo é grande demais para editar aqui (mais de 2 MB).',
   'error.cms.invalidJson': 'JSON inválido — {detail}',
   'error.component.alreadyThere': 'já existe um arquivo ali',
   'error.component.foreignFiles': 'Esta pasta contém arquivos que não são componentes, então ela fica como está.',
@@ -43,9 +42,11 @@ export const messages = {
   'error.componentRename.same': 'Escolha outro nome ou outra pasta.',
   'error.componentRename.unreadable':
     '{file} menciona este componente mas não pode ser lido com segurança, então nada foi alterado. Corrija esse arquivo primeiro.',
+  'error.documents.changedWhileSaving': '{name} mudou em outro programa durante o salvamento, então sua alteração não foi gravada.',
   'error.documents.createFailed': 'Não foi possível criar {file}',
   'error.documents.createRaced': '{file} mudou enquanto era criado',
   'error.documents.exists': '{file} já existe',
+  'error.documents.fileInUse': 'Outro programa está usando {name}. Tente de novo em instantes.',
   'error.documents.flushFailed': '{file} foi salvo, mas a pasta não pôde ser sincronizada: {reason}',
   'error.documents.lockFailed': 'Não foi possível bloquear {file}: {reason}',
   'error.documents.lockHeld': '{file} está sendo salvo por outro programa',
@@ -138,4 +139,6 @@ export const messages = {
   'error.terminal.outsideProject': 'O terminal só pode ser aberto dentro do projeto atual.',
   'error.thumbnails.devServerSlow': 'o servidor de desenvolvimento não iniciou a tempo',
   'error.thumbnails.noDependencies': 'Este projeto ainda não tem dependências instaladas.',
+  'error.project.yarnPlugAndPlay':
+    'Os pacotes deste projeto foram instalados com Yarn Plug’n’Play, que o Stacki ainda não consegue pré-visualizar. Defina nodeLinker como node-modules no .yarnrc.yml, instale de novo e reabra.',
 } as const satisfies CatalogOf<MessageKey>;

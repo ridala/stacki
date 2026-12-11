@@ -184,13 +184,3 @@ export function paletteAppItems(apps: readonly PaletteApp[]): readonly PaletteAp
 function appItem(app: PaletteApp): PaletteAppItem {
   return { type: 'app', app, name: app.name, label: app.name, sub: app.description === '' ? app.id : `${app.id} ${app.description}`, cat: 'apps' };
 }
-
-/** The byline after an app's description, "by <login>"; absent when the app names no author. */
-export function paletteAppByline(app: PaletteApp): string | undefined {
-  assert(app.name.length > 0, 'paletteApps: an app has a name');
-  if (app.author === undefined) {
-    return undefined;
-  }
-  assert(app.author.login.length > 0, 'paletteApps: an author has a login');
-  return `by ${app.author.login}`;
-}

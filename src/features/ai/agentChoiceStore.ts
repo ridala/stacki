@@ -172,11 +172,3 @@ function pendingResolution(choice: AgentChoice): ResolvedAgentChoice {
 export function agentSettingsForSurface(surface: AgentSurface, provider: AgentId): readonly RememberedSetting[] {
   return agentSettingsFor(resolvedChoice(surface), provider);
 }
-
-/** Forgets the window's listeners: for tests and project close. */
-export function resetAgentChoiceStore(): void {
-  unsubscribe?.();
-  unsubscribe = undefined;
-  stored = readStored();
-  update({ projectPath: undefined, choices: choicesFor(stored, ''), definitions: { kind: 'unknown' } });
-}

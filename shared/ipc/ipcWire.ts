@@ -150,6 +150,8 @@ export type WireFileModel = {
   readonly error?: string;
   readonly errorRef?: MessageRef | undefined;
   readonly count?: number;
+  readonly sourceKind?: 'workspace' | 'library';
+  readonly overrideTarget?: string;
   readonly declarations?: ReadonlyArray<WireRule>;
 };
 
@@ -196,6 +198,8 @@ export type WireGitInfo = {
   /** The remote's default branch (origin/HEAD), else main or master: what publishing is expected to send. */
   readonly defaultBranch?: undefined | string;
   readonly dirtyFiles?: ReadonlyArray<string>;
+  /** Lines added plus deleted across the uncommitted work (never negative, capped by main); undefined when it could not be counted. */
+  readonly changedLines?: undefined | number;
   readonly hasUpstream?: boolean;
 };
 
@@ -314,12 +318,17 @@ export type WireSchemaField = {
   readonly shape?: ReadonlyArray<WirePropShapeField>;
   readonly shapeIsList?: boolean;
   readonly itemKind?: 'text' | 'number' | 'switch' | 'choice';
+  readonly itemVariants?: ReadonlyArray<
+    | { readonly kind: 'text' }
+    | { readonly kind: 'object'; readonly shape: ReadonlyArray<WirePropShapeField>; readonly tag?: { readonly key: string; readonly value: string } }
+  >;
   readonly unions?: undefined | ReadonlyArray<WirePropUnion>;
   readonly min?: number;
   readonly max?: number;
   readonly step?: number;
   readonly minExclusive?: boolean;
   readonly maxExclusive?: boolean;
+  readonly forwardedFrom?: string;
 };
 
 export type WireStyleFile = {
@@ -479,6 +488,7 @@ export type WireParserNode =
       readonly headSource?: string;
       readonly body?: ReadonlyArray<string>;
       readonly bare?: boolean;
+      readonly tail?: string | undefined;
     } & {
       readonly name?: never;
       readonly value?: never;
@@ -491,6 +501,29 @@ export type WireParserNode =
       readonly chunkAggregate?: never;
       readonly jsx?: never;
       readonly inner?: never;
+      readonly op?: never;
+      readonly test?: never;
+    })
+  | (WireNodeMetadata & {
+      readonly kind: 'function';
+      readonly parts: ReadonlyArray<string>;
+      readonly children: ReadonlyArray<WireParserNode>;
+    } & {
+      readonly name?: never;
+      readonly value?: never;
+      readonly shorthand?: never;
+      readonly tightClose?: never;
+      readonly closeSource?: never;
+      readonly dynamicTag?: never;
+      readonly astroAsset?: never;
+      readonly chunkFile?: never;
+      readonly chunkAggregate?: never;
+      readonly jsx?: never;
+      readonly inner?: never;
+      readonly head?: never;
+      readonly headSource?: never;
+      readonly body?: never;
+      readonly bare?: never;
       readonly op?: never;
       readonly test?: never;
     })
@@ -584,6 +617,7 @@ export interface WirePropShapeField {
   readonly options?: ReadonlyArray<string>;
   readonly shape?: ReadonlyArray<WirePropShapeField>;
   readonly shapeIsList?: boolean;
+  readonly optional?: boolean;
 }
 
 export type WirePropUnion = {

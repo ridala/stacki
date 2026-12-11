@@ -34,6 +34,7 @@ import { SanityTypeIcon, typeIcons } from './SanityTypeIcon';
 import { pointingAt } from './RemoteAssetInput';
 import { hasReferenceImage, ReferenceIcon, ReferenceImage, referenceTitle, useReferenceOptions } from './RemoteReferenceInput';
 import { RemoteValueEditor, type RemoteValueProps } from './RemoteValueEditor';
+import { RemoteRichField } from './RemoteField';
 import { fieldTitle, remoteKey } from './remoteValues';
 
 type ListProps = RemoteValueProps & { readonly of: readonly RemoteType[] };
@@ -162,7 +163,7 @@ function ItemRow(
   return (
     <div className={`remote-cms-list-item ${props.rowClass}`}>
       <div className={`remote-cms-list-row is-${shape}`} {...props.rowProps} onClick={shape === 'opens' ? props.onToggle : undefined}>
-        <span className="remote-cms-grip" title={translate('cmsRemote.list.dragToReorder')}>
+        <span className="remote-cms-grip" data-tooltip={translate('cmsRemote.list.dragToReorder')} aria-label={translate('cmsRemote.list.dragToReorder')}>
           <DragIcon size={11} />
         </span>
         <span className="remote-cms-list-mark">
@@ -194,7 +195,20 @@ function ItemRow(
       </div>
       {shape === 'opens' && props.open && (
         <div className="remote-cms-list-body">
-          <RemoteValueEditor type={bodyType(member, props.item)} label={props.label} value={props.item} context={context} onChange={props.onItemChange} />
+          {member.kind === 'richText' ? (
+            // A rich text item has no field of its own to put its `{}` on, so it gets one.
+            <RemoteRichField
+              name={props.label}
+              help=""
+              icon={<Icon size={12} />}
+              type={member}
+              value={props.item}
+              context={context}
+              onChange={props.onItemChange}
+            />
+          ) : (
+            <RemoteValueEditor type={bodyType(member, props.item)} label={props.label} value={props.item} context={context} onChange={props.onItemChange} />
+          )}
         </div>
       )}
     </div>
@@ -228,7 +242,8 @@ function RemoveButton(props: { readonly onRemove: () => void }) {
     <button
       type="button"
       className="ghost"
-      title={translate('ui.remove')}
+      data-tooltip={translate('ui.remove')}
+      aria-label={translate('ui.remove')}
       onClick={(event) => {
         event.stopPropagation();
         props.onRemove();

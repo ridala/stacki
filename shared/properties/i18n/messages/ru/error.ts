@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'У этих файлов нет пути на этом компьютере, откуда их можно загрузить.',
   'error.bridge.sanityUnreachable': 'Не удалось связаться со службой входа Sanity. Повторите попытку.',
   'error.cms.connectionSaveFailed': 'Не удалось сохранить подключение.',
-  'error.cms.fileTooLarge': 'Этот файл слишком большой для редактирования здесь (больше 2 МБ).',
   'error.cms.invalidJson': 'Недопустимый JSON — {detail}',
   'error.component.alreadyThere': 'там уже есть файл',
   'error.component.foreignFiles': 'В этой папке есть файлы, не являющиеся компонентами, поэтому она не тронута.',
@@ -50,9 +49,11 @@ export const messages = {
   'error.componentRename.same': 'Выберите другое имя или папку.',
   'error.componentRename.unreadable':
     '{file} упоминает этот компонент, но его нельзя безопасно прочитать, поэтому ничего не изменено. Сначала исправьте этот файл.',
+  'error.documents.changedWhileSaving': 'Пока шло сохранение, {name} изменился в другой программе, поэтому ваше изменение не записано.',
   'error.documents.createFailed': 'Не удалось создать {file}',
   'error.documents.createRaced': '{file} изменился во время создания',
   'error.documents.exists': '{file} уже существует',
+  'error.documents.fileInUse': 'Другая программа использует {name}. Повторите попытку через минуту.',
   'error.documents.flushFailed': '{file} сохранён, но не удалось сбросить на диск его папку: {reason}',
   'error.documents.lockFailed': 'Не удалось заблокировать {file}: {reason}',
   'error.documents.lockHeld': '{file} сохраняется другой программой',
@@ -144,4 +145,6 @@ export const messages = {
   'error.terminal.outsideProject': 'Терминал можно открыть только внутри текущего проекта.',
   'error.thumbnails.devServerSlow': 'сервер разработки не запустился вовремя',
   'error.thumbnails.noDependencies': 'В этом проекте ещё не установлены зависимости.',
+  'error.project.yarnPlugAndPlay':
+    'Пакеты проекта установлены через Yarn Plug’n’Play, а Stacki пока не умеет показывать такой предпросмотр. Задайте в .yarnrc.yml nodeLinker: node-modules, переустановите пакеты и откройте проект снова.',
 } as const satisfies CatalogOf<MessageKey>;

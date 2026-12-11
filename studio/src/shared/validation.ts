@@ -12,10 +12,19 @@ export function filePath(value: unknown): string {
 }
 export function sourcePath(value: unknown): string {
   const path = filePath(value);
-  if (!/\.(astro|json|md|mdx|mdoc|markdown|css|scss|sass|less|[cm]?[jt]sx?|yaml|yml|toml|csv|ndjson)$/i.test(path)) {
+  if (!/\.(astro|json|md|mdx|mdoc|markdown|css|scss|sass|less|[cm]?[jt]sx?|yaml|yml|toml|csv|tsv|ndjson)$/i.test(path)) {
     throw new Error('Unsupported source file');
   }
   return path;
+}
+/** Whether `value` is a file the editor opens as text. */
+export function supportedSource(value: string): boolean {
+  try {
+    sourcePath(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 export function textChange(before: string, after: string) {
   let start = 0;

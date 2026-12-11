@@ -13,6 +13,7 @@ import { canvasTextSourceMatches, pathsOf } from './frameRegions';
 import { matchCanvasText, textRunsAround, type TextMatch, type TextRun } from './frameTextMatch';
 import { openNativeText, showTypedWords, type NativeTextResult } from './frameTextNative';
 import { holdsInlineWords, openRichText, type RichTextKept, type RichTextPlace } from './frameRichText';
+import { receiveRichImage } from './frameRichImages';
 import { textEditorRoot, textSelection, type TextOffsets } from './frameTextSelection';
 
 interface ActiveText {
@@ -31,6 +32,7 @@ export function createCanvasTextSession(post: (message: unknown) => void) {
   // What is being typed in, and where: its words may no longer match the catalog's.
   let typing: { readonly key: string; readonly element: Element } | undefined;
   let focus: ReadonlySet<string> = new Set();
+  let focusCopy: number | undefined;
   let openedAtMs = -Infinity;
   let rich: ReturnType<typeof openCanvasRich>;
   const finish = (action: 'apply' | 'cancel') => {
@@ -40,6 +42,7 @@ export function createCanvasTextSession(post: (message: unknown) => void) {
   return {
     catalog: () => catalog,
     focus: () => focus, // The selected node's page path.
+    focusCopy: () => focusCopy, // Which of its copies is selected; undefined when the selection is of every copy.
     editing: () => (active ? typing?.key : undefined),
     editingElement: () => (active ? typing?.element : undefined),
     contains: (event: MouseEvent) => (rich ? rich.contains(event) : (active?.editor.contains(event) ?? false)),
@@ -63,6 +66,10 @@ export function createCanvasTextSession(post: (message: unknown) => void) {
       }
     },
     receive: (input: unknown) => {
+      // A pasted image's answer reaches whichever editor waits for it, one already closed too.
+      if (receiveRichImage(input)) {
+        return;
+      }
       if (isRichMessage(input, 'avb:rich-hold')) {
         rich?.hold();
         return;
@@ -88,6 +95,7 @@ export function createCanvasTextSession(post: (message: unknown) => void) {
       }
       if (request.kind === 'focus') {
         focus = new Set(request.value.paths);
+        focusCopy = request.value.occurrence;
         return;
       }
       if (request.kind === 'close') {
@@ -219,6 +227,8 @@ function openCanvasRich(context: CanvasRichContext, post: (message: unknown) => 
         }
         post({ type: 'avb:text-inactive', session: context.session() });
       },
+      images: (images, dropped) => post({ type: 'avb:rich-images', session: context.session(), edit: context.name, images, dropped }),
+      later: (html, base) => post({ type: 'avb:rich-save', session: context.session(), key: context.target.key, html, base, edit: context.name }),
       unsaved: context.again,
       unconfirmed: () =>
         // i18n-ignore: the English fallback beside the stable `reason` code, which the editor words in the person's language (useCanvasText); a frame older than the editor sends only this text.

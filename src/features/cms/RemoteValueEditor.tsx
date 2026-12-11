@@ -31,6 +31,8 @@ export interface RemoteEditContext {
   readonly addAsset: (asset: RemoteAsset) => void;
   /** The folder of the project file the document is stored in, when it is one. */
   readonly folder: string | undefined;
+  /** That project file itself, when it is one: its extension says the format a list or group opens as code in. */
+  readonly file: string | undefined;
   readonly depth: number;
 }
 
@@ -228,6 +230,7 @@ function RichTextControl(props: {
   const own = emitted.current?.value === props.value ? emitted.current?.html : undefined;
   return (
     <HtmlField
+      pasteAs="portable"
       value={own ?? (portableTextHTML(props.value) || '<p></p>')}
       label={props.label}
       onChange={(html) => {

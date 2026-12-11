@@ -13,6 +13,7 @@ import { LIMITS } from '../../../../shared/core/limits';
 import { editInlineStyle, readInlineStyle, type InlineDeclaration } from '../../../../shared/engine/inlineStyle';
 import type { StyleDeclaration } from '../../../../shared/engine/intent';
 import type { HostNode } from './host';
+import { styleForwardingOf } from './componentStyleForwarding';
 import { readableStyleCode, readableStyleText, styleExpressionSpanInSource } from './inlineCode';
 import { alwaysBranchLabel, readStyleBranches, type StyleBranch } from './inlineBranches';
 
@@ -128,11 +129,6 @@ export function selectedBranch(style: Extract<InlineStyle, { kind: 'branched' }>
   return style.branches.find((branch) => branch.key === key) ?? first;
 }
 
-/** Whether the chip is shown: the attribute holds something. */
-export function hasInlineChip(style: InlineStyle): boolean {
-  return style.kind !== 'none';
-}
-
 /**
  * The style the chip stands for. A node's own attribute first; a component
  * instance with none of its own has the one its component writes on the element
@@ -161,6 +157,11 @@ export function chipInlineStyle(
     return own;
   }
   const component = rendered.component;
+  // A component that writes the instance's style after its own: the instance has a style of its own to write,
+  // empty so far. What renders is the component's, which is not the instance's to edit.
+  if (component !== undefined && styleForwardingOf(component.text) === 'combines') {
+    return { kind: 'declarations', text: '', declarations: [] };
+  }
   const span = component === undefined ? undefined : styleExpressionSpanInSource(component.text);
   if (component === undefined || span === undefined) {
     // Without the component's file, what the canvas rendered, read-only.

@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': '이 파일들은 이 컴퓨터에 업로드할 경로가 없습니다.',
   'error.bridge.sanityUnreachable': 'Sanity 로그인에 연결할 수 없습니다. 다시 시도하세요.',
   'error.cms.connectionSaveFailed': '연결을 저장할 수 없습니다.',
-  'error.cms.fileTooLarge': '이 파일은 너무 커서 여기서 편집할 수 없습니다(2 MB 초과).',
   'error.cms.invalidJson': '유효한 JSON이 아닙니다. {detail}',
   'error.component.alreadyThere': '해당 위치에 이미 파일이 있습니다',
   'error.component.foreignFiles': '이 폴더에는 컴포넌트가 아닌 파일이 있어 그대로 둡니다.',
@@ -41,9 +40,11 @@ export const messages = {
   'error.componentRename.restored': '이름 변경이 실패하여 모든 파일을 복원했습니다: {detail}',
   'error.componentRename.same': '다른 이름이나 폴더를 선택하세요.',
   'error.componentRename.unreadable': '{file}이(가) 이 컴포넌트를 참조하지만 안전하게 읽을 수 없어 아무것도 변경하지 않았습니다. 먼저 해당 파일을 수정하세요.',
+  'error.documents.changedWhileSaving': '저장하는 동안 다른 프로그램에서 {name}이(가) 변경되어 내 변경 사항이 기록되지 않았습니다.',
   'error.documents.createFailed': '{file}을(를) 만들 수 없습니다',
   'error.documents.createRaced': '{file}을(를) 만드는 동안 변경되었습니다',
   'error.documents.exists': '{file}이(가) 이미 있습니다',
+  'error.documents.fileInUse': '다른 프로그램이 {name}을(를) 사용하고 있습니다. 잠시 후 다시 시도하세요.',
   'error.documents.flushFailed': '{file}은(는) 저장되었지만 폴더를 플러시할 수 없습니다: {reason}',
   'error.documents.lockFailed': '{file}을(를) 잠글 수 없습니다: {reason}',
   'error.documents.lockHeld': '다른 프로그램이 {file}을(를) 저장하고 있습니다',
@@ -135,4 +136,6 @@ export const messages = {
   'error.terminal.outsideProject': '터미널은 현재 프로젝트 안에서만 열 수 있습니다.',
   'error.thumbnails.devServerSlow': '개발 서버가 제시간에 시작되지 않았습니다',
   'error.thumbnails.noDependencies': '이 프로젝트에는 아직 의존성이 설치되지 않았습니다.',
+  'error.project.yarnPlugAndPlay':
+    '이 프로젝트의 패키지는 Yarn Plug’n’Play로 설치되어 있어 Stacki에서 아직 미리 볼 수 없습니다. .yarnrc.yml에서 nodeLinker를 node-modules로 설정하고 다시 설치한 뒤 다시 여세요.',
 } as const satisfies CatalogOf<MessageKey>;

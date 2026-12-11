@@ -346,10 +346,6 @@ export function parseEmDashEntries(input: unknown): readonly EmDashEntrySummary[
   return entries;
 }
 
-export interface EmDashTemplateRequest {
-  readonly collection: string;
-}
-
 /** A project path request is checked where it enters; the collection name here, since it becomes a string in code. */
 export function parseEmDashCollectionName(input: unknown): string {
   const name = text(input);

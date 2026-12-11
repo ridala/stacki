@@ -1,0 +1,248 @@
+/* Settings as calm, plain lists (SettingsRow). Rows are plain text, set apart by spacing; a row never changes its background (only a field shows focus). Never a
+   card, a border or a divider. One layout at every width, the Props panel's: the label (and its "?") over a
+   full-width control; a switch sits beside its label on one line. All sides are logical (inline-start/end), so the
+   lists mirror in right-to-left languages. */
+
+/* How many settings a fold holds that the config decides (Config's "More options"). */
+.settings-group-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--text-dim);
+  font-size: 10px;
+  letter-spacing: 0;
+}
+
+/* The row: label over control in a narrow group; a switch beside its label. */
+.settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+/* The head wraps: in a narrow panel the cues and actions move to their own line rather than squeeze the label. */
+.settings-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 20px;
+}
+.settings-row-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 16px;
+  /* Not `anywhere`: that lets a squeezed label break between every letter; this breaks a word only when it alone
+     is wider than the line. */
+  overflow-wrap: break-word;
+}
+.settings-row-cues {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+.settings-row-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+.settings-row-control {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  min-width: 0;
+}
+.settings-row-below {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.settings-row[data-control='switch'] .settings-row-head {
+  grid-column: 1;
+  /* A long label wraps its own words; the row's small actions stay on its line, beside the switch. */
+  flex-wrap: nowrap;
+}
+.settings-row[data-control='switch'] .settings-row-control {
+  grid-row: 1;
+  grid-column: 2;
+}
+.settings-row[data-control='switch'] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.settings-row[data-control='switch'] > .settings-row-actions {
+  grid-row: 1;
+  grid-column: 3;
+  margin-inline-start: 0;
+}
+/* The "?" right after the label (src/ui/PropTip.tsx): the label and its tip stay together on one line. */
+.settings-row input::placeholder {
+  color: var(--text-faint);
+}
+.settings-row-tip {
+  display: inline-flex;
+  /* Centred on the label's line; the icon keeps its own 5px gap (PropTip's), as it has beside a prop's name. */
+  vertical-align: middle;
+  line-height: 0;
+}
+.settings-match {
+  border-radius: 2px;
+  background: color-mix(in srgb, #f5a623 35%, transparent);
+  color: inherit;
+}
+
+/* Every field control fills its place at one height, so the left and right edges line up row after row. */
+.settings-row[data-control='field'] .settings-row-control > * {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.settings-row .dd-trigger.settings-dropdown {
+  width: 100%;
+  min-height: 28px;
+  padding-block: 4px;
+  padding-inline: 8px 6px;
+}
+.settings-row input.settings-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding-block: 4px;
+  /* Addresses and codes read left to right even in a right-to-left screen. */
+  unicode-bidi: plaintext;
+}
+.settings-row input:disabled {
+  opacity: 0.7;
+}
+.settings-read-only {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding-block: 3px;
+  padding-inline: 8px 3px;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.settings-read-only[data-tone='code'] .settings-read-only-text {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.settings-read-only[data-tone='quiet'] .settings-read-only-text {
+  color: var(--text-faint);
+}
+/* Words in place of a missing control: plain helper text on no fill, so it never reads as a disabled field. */
+.settings-read-only[data-tone='note'] {
+  padding-inline: 0;
+  background: none;
+}
+.settings-read-only-lead {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+.settings-read-only-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-block: 2px;
+  overflow-wrap: anywhere;
+  /* A value takes its direction from its own text, so a package name reads right in a right-to-left screen. */
+  unicode-bidi: plaintext;
+}
+
+.settings-value {
+  unicode-bidi: plaintext;
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.settings-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--text-dim);
+  font-size: 10.5px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.settings-chip[data-tone='warn'] {
+  background: color-mix(in srgb, #f5a623 18%, transparent);
+  color: var(--text);
+}
+.settings-chip:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+.settings-row-action {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.settings-row-action:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.settings-row-action:focus-visible,
+.settings-icon-action:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+.settings-icon-action {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+}
+.settings-icon-action[data-presence='hover'] {
+  color: var(--text-faint);
+  opacity: 0;
+}
+/* Quiet until the row is in use, so a list of settings does not read as a list of buttons. */
+.settings-row:hover .settings-icon-action,
+.settings-row:focus-within .settings-icon-action {
+  opacity: 1;
+}
+.settings-icon-action:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+/* A touch screen has no hover: the action stays shown. */
+@media (pointer: coarse) {
+  .settings-icon-action[data-presence='hover'] {
+    opacity: 1;
+  }
+}

@@ -55,96 +55,10 @@ test('the complete channel inventory matches real main and terminal registration
   context.after(harness.dispose);
   const terminal = fs.readFileSync(path.resolve('dist/electron/terminal/terminal.js'), 'utf8');
   const terminalChannels = [...terminal.matchAll(/ipcMain\.handle\(['"]([^'"]+)['"]/g)].map((match) => match[1]);
-  // Step 8 retired page:writeRaw; step 9 added page:previewEdit; step 10
-  // retired page:write and page:serialize, the Markdown whole-model save.
-  // Publishing and its availability check, project settings, canvases, and history are scoped.
-  // Account sign-in adds one project-scoped channel for start, status, and cancellation.
-  // Published-site discovery has its own channel so remote lookups cannot block local status.
-  // Git pull and its background incoming check each have a project-scoped channel.
-  // CMS connections add four (list, save, remove, Sanity login) and the connected-CMS
-  // panel twelve (collections, documents, one document, write, create, delete, move,
-  // references, upload, publish/discard/unpublish, history, restore).
-  // The binding picker samples a page's own import calls (content:sampleValue).
-  // Content collections in the CMS panel add two: their reads and their edits. A new
-  // item's template (its collection's fields, edited before it is created) adds one.
-  // The Selectors panel adds three: finding unused selectors, removing them, and
-  // restoring what a removal changed. A gesture's several edits are written as
-  // one (page:editBatch), so the dev server never renders the page between them.
-  // Undo of creating a component takes its file back (component:discard).
-  // Settings → Folders picks a project folder in the system dialog (project:pickFolder).
-  // The history panel's author pictures add one (git:avatars), answered in main so the
-  // GitHub credential never reaches the renderer.
-  // Project roles add one (roles:identity): the GitHub login roles resolve for.
-  // The Roles tab's member suggestions add one (github:searchUsers), answered in main so the
-  // GitHub credential never reaches the renderer.
-  // Stacki Apps add ten: list, the file pick, the GitHub stage, the account's repositories and a
-  // repository's releases (answered in main so the account's token never reaches the renderer),
-  // commit, discard, uninstall, the update check and applying an update.
-  // The official marketplace adds three: reading its index and installing an approved version
-  // (answered in main, which downloads and checks the digest), and each app's auto-update switch.
-  // Sharing and publishing apps add eight, answered in main so the publishing account's token never
-  // reaches the renderer: the secret scan, a repository's status, making it public, adding its MIT
-  // license, the share, switching an app to its release, the marketplace's check and the submission.
-  // App settings add two: reading and writing them, so secrets stay in main's vault.
-  // App storage and the person add six: a stored value's read, write and keys, watching the project's
-  // data folder, the person (main applies the privacy preference) and the host's version for app.info.
-  // An app's page index adds one (apps:fileStamps): the stamps it caches other pages' trees by.
-  // Apps added as a folder add two: the folders that do not read as an app, and showing one in the
-  // file manager.
-  // App project files and sign-ins add five: the file call (main checks each path and the role's
-  // code:edit), and connecting, reading, handing out and forgetting a sign-in, so tokens stay in main.
-  // Where an installed app lives adds one (apps:repositoryVisibility): its GitHub repository's
-  // visibility, read in main with the publishing account's token.
-  // Requests through the host add one (apps:netFetch): main calls an app's declared hosts for it,
-  // signed with its sign-in, so services without CORS work and the token stays in main.
-  // The people an app may mention add one (apps:people): role members and commit authors, read in
-  // main, which applies the privacy preference.
-  // An element's snapshot adds one (apps:canvasSnapshot): main photographs the region of the
-  // sender's own window the renderer measured, the one capture API the renderer lacks.
-  // The AI chat panel adds twenty-one (shared/ipc/aiChat.ts): agents and their install, trusting the
-  // project, the chat list and one chat's create, update, delete and read, a prompt, steering a running
-  // turn, compacting, forking, moving a chat and sectioning the list, one turn's file diff, @ mention
-  // candidates, stopping it, a permission answer, a setting, keeping or undoing one file’s change, and
-  // the guided setup.
-  // Settings adds secrets:* and mcp:* (project .env values and MCP servers) and the microphone adds three
-  // (microphone:status, :request and :openSettings), and the interface language is mirrored to main (locale:set); the AI panel adds a prewarm (ai:prewarm) and a remembered setting (ai:remember), and a CMS connection can be checked before it is saved (cmsConnections:check), 268 in all.
-  // Breakpoint sync adds four (breakpointSync:scan, :usage, :apply and :restore) and EmDash projects five (emdash:project,
-  // :installPlan, :install, :installCancel and :adminUrl), 277 in all.
-  // Preview health adds one (dev:inspect); the palette row menu adds three (component:duplicate, :remove and
-  // :restoreRemoved), renaming or moving a component three (component:planRename, :rename and :revertRename),
-  // and deleting a prop across the site one (component:previewPropertyRemoval), 285 in all.
-  // Deleting a component with its instances and imports adds its plan (component:planRemove), 286 in all.
-  // The Page settings dialog adds five (page:planSettings, :applySettings, :revertSettings, :readTemplate and
-  // :retargetTemplate), 291 in all.
-  // The Pages panel's Select mode adds two (page:planRemoveMany and page:removeMany), 298 in all.
-  // Create component's "Move styles" adds five: which files use each class (component:classUsage) and the move's
-  // journal (styleMove:record, :clear, :pending and :resolve), 296 in all.
-  // Changing an installed Studio's sign-in type adds one (studio:setAuth), 299 in all.
-  // The in-app update popup adds two (update:read, update:act), 301 in all.
-  // The Studio box's upgrade adds three (studio:upgradeCheck, studio:upgrade and studio:restore), 304 in all.
-  // Settings > Agents adds three (agents:list, :save and :delete, shared/ipc/projectAgentChannels.ts) and the AI
-  // composer's screenshot one (ai:screenshot: main captures the sender's own window, as apps:canvasSnapshot does), 308 in all.
-  // On-device dictation adds four (dictation:status, :download, :cancel and :remove; shared/properties/voice/dictationModel.ts), 312 in all.
-  // The composer's screen recording and the CMS constants add three more, 315 in all.
-  // The AI panel's auto-compact threshold adds two (ai:autoCompactGet and :autoCompactSet), 317 in all.
-  // The phone preview adds two (dev:network and dev:setNetwork; shared/ipc/devNetwork.ts), 319 in all.
-  // Settings > Dictation's "Show in Finder" adds one (dictation:reveal), 320 in all.
-  // "Open from folder" on a plain website adds three (project:openSiteDialog, :checkAstroCopy and :createAstroCopy;
-  // shared/ipc/astroCopy.ts), 323 in all.
-  // Publish's Add Worker setup adds one (publish:workerSetup), 324 in all.
-  // A folder from outside the app adds two (project:inspectFolder for a window drop, project:takeOpenedFolders for
-  // the icon and the command line; shared/ipc/folderOpen.ts), 326 in all.
-  // The Files panel adds thirteen (files:list, :read, :write, :create, :rename, :transfer, :trash, :import, :reveal, :find,
-  // :watch, :guardClose and :allowClose; shared/ipc/fileExplorer.ts), 339 in all.
-  // The AI panel's comment pins add two (ai:pinsRead and :pinsWrite, the board kept under userData), 341 in all.
-  // Design mode adds one (design:session; docs/design-mode/REMOVE.md), 342 in all.
-  // Publish's Add site for Netlify adds one (publish:netlifySite), 343 in all.
-  // The code editor's intelligence adds one (codeIntel:request; shared/ipc/codeIntel.ts), 344 in all.
-  // Signing in to MCP servers adds one (ai:mcpAuth; shared/properties/mcp.ts), 345 in all.
-  // The Files panel's git marks add one (files:gitStatus; shared/ipc/fileExplorer.ts), 346 in all.
-  // The shadcn wizard adds one (project:inspectShadcnPreset) and shadcn project settings add two, 349 in all.
-  // Existing Astro setup adds a read-only scan and a witnessed apply (project:setupScan and :setupApply), 351 in all.
-  assert.equal(harness.handlers.size, 351); // Design mode (experimental): docs/design-mode/REMOVE.md
+  // Every channel main registers, by name, is one the payload table parses, and the reverse: the deepEqual below. A
+  // handler count here grew with every feature (416 after the Fonts screen's package fonts) and proved nothing the
+  // named comparison does not, so it is gone (AGENTS.md, Testing expectations: no count that grows with each feature).
+  assert.ok(harness.handlers.size > 0, 'main registered its handlers in the harness');
   assert.equal(terminalChannels.length, 4);
   assert.deepEqual([...Object.keys(IPC_PAYLOADS)].sort(), [...harness.handlers.keys(), ...terminalChannels].sort());
   // One-way `send` listeners bypass the invoke registrar, so each must name
@@ -246,9 +160,13 @@ test('disk parsers validate known shapes and fail on corrupt data', () => {
     aiTrackChanges: true,
     aiReviewChanges: false,
     codeChips: true,
+    showServerStatus: false,
+    formatOnSave: true,
     localePreference: 'system',
     httpCacheCleanupVersion: 0,
   });
+  // Format on save is on unless the person turned it off, and their off is kept.
+  assert.equal(parseSettings({ sound: true, formatOnSave: false }).formatOnSave, false);
   assert.equal(parseSettings({ sound: true, appsPersonHidden: true }).appsPersonHidden, true);
   assert.equal(parseSettings({ sound: true, aiAskBeforeTrust: true }).aiAskBeforeTrust, true);
   assert.throws(() => parseSettings({ sound: true, aiAskBeforeTrust: 'yes' }), /boolean/);
@@ -275,6 +193,11 @@ test('disk parsers validate known shapes and fail on corrupt data', () => {
   assert.equal(parseSettings({ sound: true }).codeChips, true);
   assert.equal(parseSettings({ sound: true, codeChips: false }).codeChips, false);
   assert.equal(parseSettings({ sound: true, codeChips: true }).codeChips, true);
+  // The server status dot is quiet unless the person turned it on; a damaged value is off again, the rest kept.
+  assert.equal(parseSettings({ sound: true }).showServerStatus, false);
+  assert.equal(parseSettings({ sound: true, showServerStatus: true }).showServerStatus, true);
+  assert.equal(parseSettings({ sound: true, showServerStatus: 'yes', codeChips: false }).showServerStatus, false);
+  assert.equal(parseSettings({ sound: true, showServerStatus: 'yes', codeChips: false }).codeChips, false);
   for (const bad of ['yes', 'false', 0, 1, {}]) {
     assert.equal(parseSettings({ sound: true, codeChips: bad, aiTrackChanges: false }).codeChips, true, JSON.stringify(bad));
     assert.equal(parseSettings({ sound: true, codeChips: bad, aiTrackChanges: false }).aiTrackChanges, false);
@@ -306,6 +229,8 @@ test('disk parsers validate known shapes and fail on corrupt data', () => {
       aiTrackChanges: true,
       aiReviewChanges: false,
       codeChips: true,
+      showServerStatus: false,
+      formatOnSave: true,
       localePreference: 'system',
       httpCacheCleanupVersion: 0,
     },

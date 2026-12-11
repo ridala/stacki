@@ -10,7 +10,16 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { CHECK_OPERATING_SYSTEMS, CHECK_SHARD_COUNT, REQUIRED_CHECK_JOBS, shardJobName, STATIC_CHECK_OPERATING_SYSTEMS, staticJobName, studioJobName } from '../../../scripts/release/releaseStatus.mts';
+import {
+  CHECK_OPERATING_SYSTEMS,
+  CHECK_SHARD_COUNT,
+  REQUIRED_CHECK_JOBS,
+  shardJobName,
+  STATIC_CHECK_OPERATING_SYSTEMS,
+  staticJobName,
+  studioJobName,
+  WINDOWS_RISK_JOB,
+} from '../../../scripts/release/releaseStatus.mts';
 
 type Node = Readonly<Record<string, unknown>>;
 
@@ -41,7 +50,9 @@ function steps(job: unknown): readonly Node[] {
 }
 
 function runs(file: Node): readonly string[] {
-  return Object.values(jobs(file)).flatMap((job) => steps(job).map((step) => step['run'])).filter((run): run is string => typeof run === 'string');
+  return Object.values(jobs(file))
+    .flatMap((job) => steps(job).map((step) => step['run']))
+    .filter((run): run is string => typeof run === 'string');
 }
 
 const WORKFLOWS = readdirSync('.github/workflows').filter((name) => name.endsWith('.yml'));
@@ -79,7 +90,11 @@ test('the post chain runs only scripts, and passes inputs through the environmen
     assert.ok(allowed, `release-post.yml: "${run}" is logic in YAML; put it in a script`);
     assert.doesNotMatch(run, /\$\{\{/, 'release-post.yml: interpolate nothing into a shell line; pass it as an env variable');
   }
-  assert.equal(existsSync('.github/workflows/release-go.yml'), false, 'the Release button needed settings that never existed; npm run release:ship replaced it');
+  assert.equal(
+    existsSync('.github/workflows/release-go.yml'),
+    false,
+    'the Release button needed settings that never existed; npm run release:ship replaced it',
+  );
 });
 
 test('the post chain follows release.yml by name and never calls the npm publish as a reusable workflow', () => {
@@ -109,20 +124,34 @@ test('candidate.yml: the plan gates every build; nothing is published or reteste
   for (const name of ['build-mac', 'build-windows', 'build-linux']) {
     const commands = steps(candidate[name]).map((step) => String(step['run'] ?? ''));
     assert.ok(commands.includes('npm run build'), `${name} builds what it packages`);
-    assert.ok(commands.some((command) => /^npx electron-builder --(mac|win|linux) --publish never$/.test(command)), `${name} packages without publishing`);
+    assert.ok(
+      commands.some((command) => /^npx electron-builder --(mac|win|linux) --publish never$/.test(command)),
+      `${name} packages without publishing`,
+    );
   }
   const windows = steps(candidate['build-windows']);
   const normalize = windows.findIndex((step) => String(step['run'] ?? '').includes('candidate.mts --stage=normalize --directory=release'));
   assert.ok(normalize >= 0, 'the Windows installer takes the dashed name latest.yml gives it');
-  assert.ok(
-    normalize < windows.findIndex((step) => step['uses'] === 'actions/upload-artifact@v6'),
-    'renamed before it is kept',
-  );
-  const linux = steps(candidate['build-linux']).map((step) => String(step['run'] ?? '')).join('\n');
+  assert.ok(normalize < windows.findIndex((step) => String(step['uses']).startsWith('actions/upload-artifact@')), 'renamed before it is kept');
+  const linux = steps(candidate['build-linux'])
+    .map((step) => String(step['run'] ?? ''))
+    .join('\n');
   assert.match(linux, /linuxSmoke\.js \/opt\/Stacki\/stacki/, 'the deb install smoke test stays');
   assert.match(linux, /squashfs-root\/AppRun/, 'the AppImage smoke test stays');
+  const install = steps(candidate['build-linux']).find((step) => asNode(step['with'] ?? {}, 'with')['name'] === 'linux-install-smoke');
+  assert.match(String(asNode(install?.['with'], 'with')['path']), /dist\/scripts\/release\/packagedSmoke\.js/, 'the install job gets the module linuxSmoke.js loads');
+  // macOS and Windows start the real packaged app after it is signed (and notarized), before it is kept.
+  const mac = steps(candidate['build-mac']);
+  const macSmoke = mac.findIndex((step) => /^node dist\/scripts\/release\/packagedSmoke\.js "release\/mac-arm64\/Stacki\.app\/Contents\/MacOS\/Stacki"$/.test(String(step['run'] ?? '')));
+  assert.ok(macSmoke > mac.findIndex((step) => String(step['run'] ?? '').startsWith('npx electron-builder --mac')), 'the macOS smoke test runs on the signed app');
+  assert.ok(macSmoke < mac.findIndex((step) => String(step['uses']).startsWith('actions/upload-artifact@')), 'and before the files are kept');
+  const windowsSmoke = windows.findIndex((step) => /packagedSmoke\.js/.test(String(step['run'] ?? '')));
+  assert.ok(windowsSmoke > normalize, 'the Windows smoke test installs the installer the release ships');
+  assert.match(String(windows[windowsSmoke]?.['run']), /'\/S', "\/D=\$target"/, 'a silent install into a known folder');
+  assert.ok(windowsSmoke < windows.findIndex((step) => String(step['uses']).startsWith('actions/upload-artifact@')));
   const final = asNode(candidate['candidate'], 'candidate');
   assert.deepEqual(final['needs'], ['plan', 'build-mac', 'build-windows', 'build-linux', 'test-linux-install', 'build-studio']);
+  assert.equal(candidate['nightly-suites'], undefined, 'since 1.4.25 no suite blocks a candidate: they run locally and nightly');
   assert.equal(final['if'], undefined, 'skipped builds skip the final job, which is what promote.mts reads');
   assert.ok(steps(final).some((step) => String(step['run'] ?? '').includes('candidate.mts --stage=assets')));
 });
@@ -135,13 +164,13 @@ test('release.yml: proves the candidate first, rebuilds and retests nothing, and
   const commands = publish.map((step) => String(step['run'] ?? ''));
   assert.ok(!commands.some((command) => /\bnpm (test|ci|run build)\b|electron-builder/.test(command)), 'promotion never rebuilds or retests');
   const prove = publish.findIndex((step) => step['id'] === 'prove');
-  const firstDownload = publish.findIndex((step) => step['uses'] === 'actions/download-artifact@v7');
+  const firstDownload = publish.findIndex((step) => String(step['uses']).startsWith('actions/download-artifact@'));
   const firstUpload = publish.findIndex((step) => String(step['run'] ?? '').includes('gh release upload'));
   assert.ok(prove >= 0);
   assert.ok(prove < firstDownload, 'the proof comes before any download');
   assert.ok(firstDownload < firstUpload, 'the files come from the candidate run');
   assert.match(String(publish[prove]?.['run']), /^node --experimental-strip-types scripts\/release\/promote\.mts /);
-  for (const step of publish.filter((candidate) => candidate['uses'] === 'actions/download-artifact@v7')) {
+  for (const step of publish.filter((candidate) => String(candidate['uses']).startsWith('actions/download-artifact@'))) {
     assert.equal(asNode(step['with'], 'with')['run-id'], '${{ steps.prove.outputs.candidate_run_id }}');
   }
   for (const step of publish.filter((candidate) => /gh release (upload|edit|create)|gh workflow run/.test(String(candidate['run'] ?? '')))) {
@@ -158,41 +187,120 @@ test('release.yml: proves the candidate first, rebuilds and retests nothing, and
 });
 
 test('publish-create-stacki: the plan switches only the suite; build, pack and publish always run', () => {
-  const publish = steps(jobs(workflow('publish-create-stacki.yml'))['publish']);
-  const planIndex = publish.findIndex((step) => step['id'] === 'plan');
-  const testIndex = publish.findIndex((step) => String(step['run'] ?? '').includes('npm test'));
+  const file = jobs(workflow('publish-create-stacki.yml'));
+  const build = steps(file['build']);
+  const publish = steps(file['publish']);
+  const planIndex = build.findIndex((step) => step['id'] === 'plan');
+  const testIndex = build.findIndex((step) => String(step['run'] ?? '').includes('npm test'));
   assert.ok(planIndex >= 0);
   assert.ok(planIndex < testIndex);
-  assert.equal(publish[testIndex]?.['if'], "steps.plan.outputs.run_tests == 'true'");
-  for (const command of ['npm run create-stacki:build', 'npm pack --dry-run', 'npm publish --access public']) {
-    const step = publish.find((candidate) => candidate['run'] === command);
-    assert.ok(step !== undefined, command);
-    assert.equal(step['if'], undefined, `${command} is never skipped`);
+  assert.equal(build[testIndex]?.['if'], "steps.plan.outputs.run_tests == 'true'");
+  for (const step of [
+    build.find((candidate) => candidate['run'] === 'npm run create-stacki:build'),
+    build.find((candidate) => candidate['id'] === 'pack'),
+    publish.find((candidate) => String(candidate['run'] ?? '').startsWith('npm publish "./package/${TARBALL}" --access public')),
+  ]) {
+    assert.ok(step !== undefined, 'the build, the pack and the publish each have a step');
+    assert.equal(step['if'], undefined, 'never skipped');
   }
 });
 
-test('check.yml: the shard matrix is the count the release scripts expect, under the aggregate names they read', () => {
-  const check = jobs(workflow('check.yml'));
-  const shard = asNode(check['shard'], 'shard');
+test('publish-create-stacki: only jobs that run no dependency code can publish', () => {
+  const file = workflow('publish-create-stacki.yml');
+  assert.deepEqual(file['permissions'], { contents: 'read' }, 'no job inherits the publish permission');
+  const build = asNode(jobs(file)['build'], 'build');
+  assert.deepEqual(build['permissions'], { contents: 'read', actions: 'read' });
+  for (const name of ['preflight', 'publish']) {
+    const job = asNode(jobs(file)[name], name);
+    assert.deepEqual(job['permissions'], { 'id-token': 'write' }, `${name} holds only the publish permission`);
+    for (const step of steps(job)) {
+      assert.doesNotMatch(String(step['uses'] ?? ''), /^actions\/checkout@/, `${name} checks out no code`);
+      for (const line of String(step['run'] ?? '').split('\n')) {
+        if (/\bnpm (ci|install|i|exec|run|test)\b|\bnpx\b/.test(line)) {
+          assert.match(line, /^npm install --global npm@\d+\.\d+\.\d+ --ignore-scripts$/, `${name} installs only an exact npm`);
+        }
+      }
+    }
+  }
+  assert.equal(asNode(jobs(file)['publish'], 'publish')['needs'], 'build');
+});
+
+test('every action is pinned to a full commit SHA', () => {
+  for (const name of WORKFLOWS) {
+    for (const job of Object.values(jobs(workflow(name)))) {
+      for (const step of steps(job)) {
+        if (step['uses'] !== undefined) {
+          assert.match(String(step['uses']), /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/, `${name}: pin ${String(step['uses'])} to a commit`);
+        }
+      }
+    }
+  }
+});
+
+test('check.yml is the release gate: the jobs release:ship and promote.mts require, no macOS runner, no shard', () => {
+  const file = workflow('check.yml');
+  const on = asNode(file['on'], 'on');
+  assert.ok('pull_request' in on, 'every pull request');
+  assert.deepEqual(asNode(on['push'], 'push'), { branches: ['main'] });
+  const check = jobs(file);
+  const names = Object.values(check).map((job) => String(asNode(job, 'job')['name'] ?? ''));
+  assert.deepEqual(['policy', ...names.filter((name) => name.length > 0)], [...REQUIRED_CHECK_JOBS], 'one job per required name, under that name');
+  assert.deepEqual(Object.keys(check), ['policy', 'static', 'windows-risk']);
+  for (const [name, job] of Object.entries(check)) {
+    assert.ok(Number(asNode(job, name)['timeout-minutes']) <= 20, `${name} is bounded and fast`);
+    assert.notEqual(asNode(job, name)['runs-on'], 'macos-latest', `${name}: Check holds no macOS runner, so the Candidate macOS build never queues behind it`);
+    assert.ok(!steps(job).some((step) => /--shard=|--checks=studio|--tier=/.test(String(step['run'] ?? ''))), `${name}: the full suite is suite.yml's`);
+  }
+  assert.ok(steps(check['policy']).some((step) => step['run'] === 'node --experimental-strip-types scripts/release/windowsRiskScan.mts'), 'the Windows risk scan runs on every push');
+  assert.ok(steps(check['static']).some((step) => String(step['run'] ?? '').endsWith('npm test -- --checks=desktop')));
+  const risk = asNode(check['windows-risk'], 'windows-risk');
+  assert.equal(risk['name'], WINDOWS_RISK_JOB);
+  assert.equal(risk['runs-on'], 'windows-latest');
+  const riskSteps = steps(risk);
+  const list = riskSteps.findIndex((step) => step['run'] === 'node --experimental-strip-types scripts/release/windowsRiskSuites.mts');
+  const runSuites = riskSteps.findIndex((step) => step['run'] === 'npm test -- $SUITES');
+  assert.ok(list >= 0);
+  assert.ok(list < runSuites, 'the list is made, then run');
+  assert.equal(riskSteps[list]?.['id'], 'risk');
+  assert.deepEqual(riskSteps[runSuites]?.['env'], { SUITES: '${{ steps.risk.outputs.suites }}' }, 'the list arrives through the environment, never interpolated');
+  assert.equal(riskSteps[runSuites]?.['shell'], 'bash', 'bash splits the list into suite names on Windows too');
+});
+
+test('suite.yml: the full suite nightly and on demand, the shard matrix and the aggregate names checkShards reads; never a release gate', () => {
+  const file = workflow('suite.yml');
+  const on = asNode(file['on'], 'on');
+  assert.deepEqual(Object.keys(on).sort(), ['schedule', 'workflow_dispatch'], 'not on push or pull request: it blocks nothing');
+  const suite = jobs(file);
+  const shard = asNode(suite['shard'], 'shard');
   const matrix = asNode(asNode(shard['strategy'], 'strategy')['matrix'], 'matrix');
-  assert.deepEqual(matrix['shard'], Array.from({ length: CHECK_SHARD_COUNT }, (_, index) => index + 1));
+  assert.deepEqual(
+    matrix['shard'],
+    Array.from({ length: CHECK_SHARD_COUNT }, (_, index) => index + 1),
+  );
   assert.deepEqual(matrix['os'], [...CHECK_OPERATING_SYSTEMS]);
   assert.equal(String(shard['name']).replace('${{ matrix.os }}', 'ubuntu-latest').replace('${{ matrix.shard }}', '2'), shardJobName('ubuntu-latest', 2));
-  const checks = asNode(check['static'], 'static');
+  const checks = asNode(suite['static'], 'static');
   assert.equal(String(checks['name']).replace('${{ matrix.os }}', 'ubuntu-latest'), staticJobName('ubuntu-latest'));
-  assert.deepEqual(asNode(asNode(checks['strategy'], 'strategy')['matrix'], 'matrix')['os'], [...STATIC_CHECK_OPERATING_SYSTEMS], 'static checks on Linux only');
+  assert.deepEqual(
+    asNode(asNode(checks['strategy'], 'strategy')['matrix'], 'matrix')['os'],
+    [...STATIC_CHECK_OPERATING_SYSTEMS],
+    'static checks on Linux only',
+  );
   assert.ok(steps(checks).some((step) => String(step['run'] ?? '').endsWith('npm test -- --checks=desktop')));
-  const studio = asNode(check['studio'], 'studio');
+  const studio = asNode(suite['studio'], 'studio');
   assert.equal(String(studio['name']).replace('${{ matrix.os }}', 'windows-latest'), studioJobName('windows-latest'));
   assert.ok(steps(studio).some((step) => String(step['run'] ?? '').endsWith('npm test -- --checks=studio')));
   assert.ok(Number(studio['timeout-minutes']) >= 25, 'Studio verify has room above its 25-minute gate limit');
-  const aggregate = asNode(check['test'], 'test');
+  const aggregate = asNode(suite['test'], 'test');
   assert.deepEqual(aggregate['needs'], ['static', 'studio', 'shard'], 'the aggregate waits for the checks and every shard');
   assert.equal(aggregate['name'], 'test (${{ matrix.os }})');
   assert.equal(aggregate['if'], '${{ !cancelled() }}');
   assert.deepEqual(asNode(asNode(aggregate['strategy'], 'strategy')['matrix'], 'matrix')['os'], [...CHECK_OPERATING_SYSTEMS]);
-  assert.deepEqual(REQUIRED_CHECK_JOBS, ['policy', ...CHECK_OPERATING_SYSTEMS.map((os) => `test (${os})`)]);
   const shardRuns = steps(shard).map((step) => String(step['run'] ?? ''));
   assert.ok(shardRuns.some((run) => run.endsWith('npm test -- --shard=${{ matrix.shard }}/4')));
-  assert.equal(CHECK_SHARD_COUNT, 4, 'the `/4` in check.yml and this count change together');
+  assert.equal(CHECK_SHARD_COUNT, 4, 'the `/4` in suite.yml and this count change together');
+  assert.deepEqual(asNode(suite['report'], 'report')['needs'], ['test'], 'a red night is reported');
+  for (const name of ['check.yml', 'candidate.yml', 'release.yml', 'release-post.yml']) {
+    assert.doesNotMatch(readFileSync(`.github/workflows/${name}`, 'utf8'), /workflows\/suite\.yml|needs:.*suite/, `${name} does not wait for the full suite`);
+  }
 });

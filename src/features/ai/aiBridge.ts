@@ -5,12 +5,14 @@
 import { err, type Result } from '../../../shared/core/result';
 import { count } from '../../../shared/core/boundary';
 import { parseIpcPayload, type IpcPayloads } from '../../../shared/ipc/ipcPayloads';
+import { parseClaudeBillingReply, type ClaudeBillingReply, type ClaudeBillingRequest } from '../../../shared/ipc/claudeBillingChannel';
 import {
   parseAgentAvailability,
   parseAiAgentsReply,
   parseAiEventsPush,
   parseAiResult,
   parseAiStatusPush,
+  parseChatImageReply,
   parseChatList,
   parseChatTranscript,
   parseCompactStarted,
@@ -31,6 +33,7 @@ import {
   type AiEventsPush,
   type AiFailure,
   type AiStatusPush,
+  type ChatImageReply,
   type ChatTranscript,
   type DiffReply,
   type ReviewOutcome,
@@ -153,6 +156,12 @@ export function aiPinsWrite(input: IpcPayloads['ai:pinsWrite']): Promise<AiReply
 }
 
 /** The saved "Auto-compact at" percentage (undefined: the agent's default). */
+/** Who pays for Claude: reads the choice, or changes it (shared/ipc/claudeBillingChannel.ts). Never carries a key back. */
+export function aiBilling(request: ClaudeBillingRequest): Promise<AiReply<ClaudeBillingReply>> {
+  const payload = parseIpcPayload('ai:billing', request);
+  return call(() => window.avb.aiBilling(payload), parseClaudeBillingReply);
+}
+
 export function aiAutoCompactGet(): Promise<AiReply<AutoCompactReply>> {
   const payload = parseIpcPayload('ai:autoCompactGet', {});
   return call(() => window.avb.aiAutoCompactGet(payload), parseAutoCompactReply);
@@ -185,6 +194,11 @@ export function aiSections(input: IpcPayloads['ai:sections']): Promise<AiReply<C
 }
 
 /** A pending file's text before and after a turn. */
+export function aiChatImage(input: IpcPayloads['ai:chatImage']): Promise<AiReply<ChatImageReply>> {
+  const payload = parseIpcPayload('ai:chatImage', input);
+  return callResult(() => window.avb.aiChatImage(payload), parseChatImageReply);
+}
+
 export function aiDiff(input: IpcPayloads['ai:diff']): Promise<AiReply<DiffReply>> {
   const payload = parseIpcPayload('ai:diff', input);
   return callResult(() => window.avb.aiDiff(payload), parseDiffReply);

@@ -19,7 +19,9 @@ export const platformFetch: Fetcher = (input, init) => fetch(input, init);
 export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit): Promise<Result<unknown, FetchFailure>> {
   let response: Response;
   try {
-    response = await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(FETCH_LIMITS.timeoutMs) });
+    // `manual`, not `error`: the Workers runtime throws on `redirect: 'error'` ("won't be implemented"), which made
+    // every discovery, key and token fetch a network failure. A 3xx answer is not ok, so it is still refused below.
+    response = await fetcher(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(FETCH_LIMITS.timeoutMs) });
   } catch {
     return err({ kind: 'network' });
   }
@@ -36,21 +38,6 @@ export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit
     return ok(value);
   } catch {
     return err({ kind: 'invalid' });
-  }
-}
-
-/** An OAuth error code (`invalid_grant`) from a non-2xx token answer, or undefined. Only the bounded code is returned. */
-export async function oauthErrorCode(response: Response): Promise<string | undefined> {
-  const text = await readBounded(response);
-  if (text === undefined) {
-    return undefined;
-  }
-  try {
-    const value: unknown = JSON.parse(text);
-    const code: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, 'error') : undefined;
-    return typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : undefined;
-  } catch {
-    return undefined;
   }
 }
 

@@ -22,6 +22,8 @@
      their own pair; the track is always transparent. */
   --scrollbar-thumb: rgba(255, 255, 255, 0.12);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.2);
+  /* The bar's thickness: the room a one-row sideways scroller keeps under its line (embedEditor.css). */
+  --scrollbar-size: 8px;
   /* Text, high to low emphasis. Each step clears WCAG AA (4.5:1) on the panel,
      the canvas, and the #232323 popovers with a hover or input fill on them:
      #666 was 2.4:1 on a popover's section fill, too faint to read. Pinned by
@@ -60,6 +62,10 @@
   --flow-purple: #c4afff;
   --flow-purple-soft: rgba(146, 116, 255, 0.32);
   --red: #ff453a;
+  /* A field whose value has an issue (fieldIssue.css): its label and mark in the danger red, which reads at 5.5:1 on
+     --bg-panel and 5.2:1 on --bg (WCAG AA for text is 4.5:1), and the soft fill only the mark takes while pointed at. */
+  --danger-text: var(--red);
+  --danger-soft: rgba(255, 69, 58, 0.16);
   --amber: #ffd60a;
   /* What git says happened to a file: VS Code's dark colours, shared by the Files panel's marks (files.css) and the Git
      panel's file badges. Its deleted red is lightened a step to stay readable on a selected row. */
@@ -485,6 +491,11 @@ html[data-platform='win32'] .titlebar {
   line-height: 1.55;
   color: var(--text-dim);
   white-space: pre-line;
+}
+.confirm-body .paste-changes {
+  max-height: 50vh;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .confirm-body strong {
   color: var(--text);
@@ -1140,6 +1151,7 @@ html[data-platform='win32'] .titlebar {
   color: var(--text-faint);
 }
 .list-field-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1148,9 +1160,6 @@ html[data-platform='win32'] .titlebar {
   padding-inline: 4px 6px;
   font-size: 12px;
   min-width: 0;
-  /* The line a drop would land on is drawn on the row itself, so a list that
-     scrolls cannot leave one behind. */
-  box-shadow: none;
 }
 .list-field-row + .list-field-row {
   border-top: 1px solid var(--border);
@@ -1161,11 +1170,29 @@ html[data-platform='win32'] .titlebar {
 .list-field-row.is-dragging {
   opacity: 0.4;
 }
-.list-field-row.is-before {
-  box-shadow: inset 0 1px 0 0 var(--accent);
+/* Where a dragged row would land, in every reorderable list (DropLine.tsx DropGap): the Navigator's insertion line
+   (.drop-indicator) in a zero-height gap on the row's top or bottom edge, starting where the row starts, so a nested
+   list's line is indented with it. Inside the row, a list that scrolls cannot leave one behind, and the row's own
+   fill, border and size never change. A list field's first row's top and last row's bottom hold the line one pixel
+   in, so the list's rounded clip never cuts it. */
+.drop-gap {
+  position: absolute;
+  inset-inline: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 2;
 }
-.list-field-row.is-after {
-  box-shadow: inset 0 -1px 0 0 var(--accent);
+.drop-gap.is-before {
+  top: 0;
+}
+.drop-gap.is-after {
+  bottom: 0;
+}
+.list-field-row:first-child > .drop-gap.is-before {
+  top: 1px;
+}
+.list-field-row:last-child > .drop-gap.is-after {
+  bottom: 1px;
 }
 .list-field-grip {
   display: flex;
@@ -1971,7 +1998,6 @@ html[data-platform='win32'] .titlebar {
   position: relative;
   overflow: hidden;
   background: var(--bg-panel-2);
-  border: 1px solid var(--border);
   border-radius: 8px;
 }
 .insert-surface-card {
@@ -1988,10 +2014,33 @@ html[data-platform='win32'] .titlebar {
   box-shadow: inset 0 0 0 2px var(--text);
   pointer-events: none;
 }
+/* The card's background: the component's page (or band) colour once known, else the surface's own. It never flashes
+   another colour first; a first colour change eases with the component's fade. */
 .insert-snapshot {
   position: absolute;
   inset: 0;
-  background: #f2f2f2;
+  transition: background-color 0.18s ease-out;
+}
+/* The live component: the card's own frame of the dev server, fitted like the picture. It takes the pointer, so a
+   hover style works; the page inside refuses clicks and reports them, and the card inserts. Unseen until it answers. */
+.insert-live {
+  position: absolute;
+  left: 0; /* physical: scaled frame from top-left origin */
+  top: 0;
+  transform-origin: 0 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.insert-snapshot[data-live='true'] .insert-live {
+  opacity: 1;
+  pointer-events: auto;
+}
+.insert-snapshot[data-live='true'][data-fade='true'] .insert-live {
+  transition: opacity 0.18s ease-out;
+}
+.insert-live-frame {
+  display: block;
+  background: transparent;
 }
 /* The rendered component, cut to its own box and fitted into the tile (previewSnapshot.ts fitSnapshot). */
 .insert-snapshot-clip {
@@ -2013,26 +2062,12 @@ html[data-platform='win32'] .titlebar {
   opacity: 1;
   transition: opacity 0.18s ease-out;
 }
-/* The tile before its picture exists: the tile's own size, so the picture replaces it without anything moving. */
-.insert-skeleton {
+/* The card while its component loads: nothing drawn, only the card's steady background; it names the wait for a
+   screen reader. */
+.insert-pending {
   position: absolute;
   inset: 0;
-  background: linear-gradient(100deg, var(--bg-panel-2) 30%, var(--bg-hover) 50%, var(--bg-panel-2) 70%);
-  background-size: 300% 100%;
-  animation: insert-skeleton 1.6s ease-in-out infinite;
-}
-@keyframes insert-skeleton {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .insert-skeleton {
-    animation: none;
-  }
+  pointer-events: none;
 }
 .insert-surface-retry {
   margin-top: 2px;
@@ -2057,6 +2092,17 @@ html[data-platform='win32'] .titlebar {
   gap: 8px;
   color: var(--text-faint);
   font-size: 11.5px;
+}
+/* The reason a tile has no picture, in at most three lines: the whole of it is the tile's tooltip. */
+.insert-surface-note-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  max-width: 100%;
+  padding-inline: 12px;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 .insert-footer {
   display: flex;
@@ -2530,8 +2576,8 @@ html[data-platform='win32'] .titlebar {
   gap: 10px;
   align-items: center;
   padding: 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: 6px;
+  background: var(--bg-input);
 }
 .af-thumb {
   width: 56px;
@@ -2624,6 +2670,19 @@ html[data-platform='win32'] .titlebar {
   font-weight: 600;
   color: var(--text);
 }
+/* "2 of 3" and previous/next, when the window was opened at one of several places in its file (CodeSpotStepper.tsx). */
+.code-window-spots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: default;
+}
+.code-window-spots-position {
+  padding-inline-end: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
 .code-window-body {
   flex: 1;
   min-height: 0;
@@ -2704,6 +2763,7 @@ html[data-platform='win32'] .titlebar {
   user-select: none;
 }
 .rail-btn {
+  position: relative;
   touch-action: none;
   width: 32px;
   height: 32px;
@@ -2712,6 +2772,27 @@ html[data-platform='win32'] .titlebar {
   background: transparent;
   border-radius: 8px;
   color: var(--text-dim);
+}
+/* A tab with something waiting (an app update, a reminder to commit): a small accent dot in its corner. A count is the
+   Apps tab's own pill (.apps-rail-count, apps.css), which the dot then sits below. */
+.rail-badge {
+  position: absolute;
+  top: 5px;
+  inset-inline-end: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+/* The Git tab's dot while changes only wait (commitReminderDot.ts, Desktop and Studio): grey and a size smaller, so the
+   accent dot it turns into when the reminder to commit is due reads as a change without colour too. */
+.rail-badge.is-pending {
+  top: 6px;
+  inset-inline-end: 6px;
+  width: 5px;
+  height: 5px;
+  background: var(--text-faint);
 }
 /* The line between the panels and the apps a role pinned (railOverflow.ts counts its height). */
 .rail-separator {
@@ -2876,6 +2957,19 @@ html[data-platform='win32'] .titlebar {
   margin-inline-start: 6px;
   opacity: 0.6;
 }
+/* A tip with a second sentence (the Git tab's note on what its dot means): it wraps, within the window. */
+.rail-tooltip-noted {
+  display: block;
+  max-width: min(260px, calc(100vw - 16px));
+  white-space: normal;
+  line-height: 1.45;
+}
+.rail-tooltip-note {
+  display: block;
+  margin-block-start: 2px;
+  font-weight: 400;
+  opacity: 0.75;
+}
 /* Variant shown below its anchor (arrow points up, centered). */
 .rail-tooltip.below {
   transform: translateX(-50%);
@@ -3036,11 +3130,6 @@ html[data-platform='win32'] .titlebar {
   padding: 0;
 }
 /* The point the editor's right-click menu opens from. */
-.code-panel-menu-anchor {
-  position: fixed;
-  width: 0;
-  height: 0;
-}
 .code-panel-editor,
 .code-panel-editor .cm-host,
 .code-panel-editor .cm-editor {
@@ -3597,6 +3686,42 @@ body > .embed-editor_provenance {
 .dp-item-nav .dp-step:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
 }
+/* The words naming the item a pager shows ("Dogs"): its own row is not drawn, so it is said beside the number. */
+.dp-item-label {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font-size: 10.5px;
+}
+/* Only matching, at the end of the search row: small words and the app's switch. */
+.dp-only-matching {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+.dp-only-matching-label {
+  color: var(--text-faint);
+  font-size: 10.5px;
+  white-space: nowrap;
+  cursor: default;
+}
+/* Nothing the field takes: one muted line, its way back to everything at its end. */
+.dp-empty-fit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dp-empty-action {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-active);
+  color: var(--text);
+  font-size: 10.5px;
+}
 .dp-item-count {
   font-size: 10px;
   color: var(--text-faint);
@@ -3739,10 +3864,12 @@ body > .embed-editor_provenance {
   color: var(--text-faint);
   font-size: 10.5px;
 }
-/* A choice that cannot work here: still read, never picked. */
+/* A choice that cannot work here: still read, never picked. Greyed as a disabled
+   menu item is (button:disabled, controls.css), name, icon and value alike, so it
+   reads as unavailable at a glance beside the rows that can be picked. */
 .dp-row.disabled {
   cursor: default;
-  opacity: 0.55;
+  opacity: 0.4;
 }
 .dp-row.disabled:hover {
   background: transparent;
@@ -3797,6 +3924,14 @@ body > .embed-editor_provenance {
   color: var(--text-dim);
   font-size: 10.5px;
   text-align: end;
+}
+/* Markup in the value column: its start, highlighted as code, cut with an ellipsis like any value. */
+.dp-val.dp-markup .code-inline {
+  display: inline;
+  padding: 0;
+  background: transparent;
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 .dp-val.kind {
   color: var(--text-faint);
@@ -3890,6 +4025,28 @@ body > .embed-editor_provenance {
 }
 /* A part of a group from elsewhere in the same file (a component's
    frontmatter under its props): quiet words, no fill of its own. */
+.dp-section.nested {
+  margin-inline-start: 10px;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.dp-section.nested.collapsible:hover {
+  background: var(--bg-hover);
+}
+/* How many roots a heading holds, as a quiet pill after its name. */
+.dp-section-count {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--bg-active);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-dim);
+}
 .dp-subsection {
   padding: 6px 8px 2px;
   font-size: 10px;
@@ -4041,6 +4198,19 @@ body > .embed-editor_provenance {
   background: var(--bg-hover);
   color: var(--text);
 }
+/* The component a Switch component… is replacing, while the panel picks its successor (ComponentPickBanner.tsx). */
+.palette-item.is-current {
+  background: var(--accent-soft);
+}
+/* The pick prompt is set apart by its fill alone, never a rule (the shared .asset-picking draws one). */
+.asset-picking.component-picking {
+  border: 0;
+}
+/* A row that answers a pick on a click: a pointer, not the drag hand. */
+.palette-item[data-pick-file],
+.palette-item[data-pick-file]:active {
+  cursor: pointer;
+}
 .palette-item:hover .icon {
   color: var(--accent);
 }
@@ -4082,6 +4252,110 @@ body > .embed-editor_provenance {
   /* Loading and zero counts are information, so retain the normal text contrast. */
   opacity: 1;
   cursor: default;
+}
+
+.palette-framework-section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.palette-framework-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.palette-framework-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-dim);
+}
+.palette-framework-chevron {
+  display: inline-flex;
+  transition: transform 0.14s ease;
+}
+.palette-framework-chevron.is-open {
+  transform: rotate(90deg);
+}
+.palette-framework-heading {
+  flex: 1;
+  text-align: start;
+}
+.palette-framework-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.palette-framework-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  margin: 1px 0;
+  border-radius: 6px;
+  color: var(--text-dim);
+}
+.palette-framework-item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.palette-framework-item .icon {
+  display: flex;
+  align-items: center;
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+.palette-framework-item .label {
+  flex: 1;
+  font-weight: 500;
+  line-height: 1.25;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.palette-framework-item .sub {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--text-faint);
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-framework-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.palette-framework-wrap {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.palette-framework-wrap:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.palette-framework-wrap:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.palette-framework-ai {
+  padding: 3px;
 }
 
 /* Where a component is used — pages and components, each a way in. */
@@ -4504,16 +4778,41 @@ body > .embed-editor_provenance {
 .navigator .panel-body.is-drag-over .nav-gap.nav-gap-overlay {
   pointer-events: auto;
 }
-.drop-indicator {
-  /* The marker must not move the gap or become a new drag target. */
+/* The insertion line, the one look every reorderable list shows where a dragged row would land (DropLine.tsx).
+   The owner's rule: a list is reordered by dragging, and the drop is this line between rows, never a row's border,
+   outline or fill (docs/ui-conventions.md). A row a list marks `.drop-before` or `.drop-after` (useListReorder.ts
+   rowClass) draws the same line on that edge from this same rule, so no list keeps a look of its own. */
+.drop-indicator,
+.drop-before::before,
+.drop-after::after {
+  /* The marker must not move the gap or the row, or become a new drag target. */
   position: absolute;
-  inset: 50% 0 auto;
-  transform: translateY(-50%);
   pointer-events: none;
   height: 2px;
   border-radius: 1px;
   background: var(--accent);
   box-shadow: 0 0 6px rgba(0, 153, 255, 0.6);
+}
+.drop-indicator {
+  inset: 50% 0 auto;
+  transform: translateY(-50%);
+}
+/* A marked row holds its line; `:where` so a row that is already positioned (absolute, sticky) keeps its own. */
+:where(.drop-before, .drop-after) {
+  position: relative;
+}
+.drop-before::before,
+.drop-after::after {
+  content: '';
+  inset-inline: 0;
+  z-index: 2;
+}
+/* Inside the row's own edge, so a row that clips its content (rounded, overflow hidden) never cuts the line. */
+.drop-before::before {
+  top: 0;
+}
+.drop-after::after {
+  bottom: 0;
 }
 .drop-zone-empty {
   border: 1px dashed var(--border-strong);
@@ -4602,15 +4901,18 @@ body > .embed-editor_provenance {
    panel gives a page's route, and the check stays at the end of the row. An
    icon takes its own column at the left, centred across both lines; a row
    without one leaves that column empty (zero wide), so labels still line up.
-   Every child is placed, so none can wrap onto a third line. The height is
-   STACKED_OPTION_HEIGHT in Dropdown.tsx. */
+   Every child is placed. The menu keeps a bounded width (Dropdown.tsx
+   `stackedMenuSpan`), so a long description wraps onto a second line, never a
+   third: 40px tall for one line, up to STACKED_OPTION_HEIGHT for two. */
 .dd-stacked .dd-option {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto 22px;
   grid-template-rows: auto auto;
   align-content: center;
   gap: 0;
-  height: 40px;
+  min-height: 40px;
+  height: auto;
+  padding-block: 4px;
 }
 .dd-stacked .dd-icon {
   grid-area: 1 / 1 / 3 / 2;
@@ -4626,7 +4928,15 @@ body > .embed-editor_provenance {
   font-weight: 500;
   line-height: 1.2;
 }
+/* A row with no description ("Build once (SSG)" in Page settings > Rendering) has one line, so its label spans
+   both rows and is centred across them, on the same centre line as the icon and the check. Left in the first row,
+   it sat 4px above them: the taller icon had stretched the empty second row beneath it. */
+.dd-stacked .dd-option:not(.described) .dd-option-label {
+  grid-row: 1 / 3;
+  align-self: center;
+}
 .dd-stacked .dd-description {
+  display: -webkit-box;
   grid-area: 2 / 2;
   overflow: hidden;
   margin-top: 3px;
@@ -4634,7 +4944,9 @@ body > .embed-editor_provenance {
   font-size: 10px;
   line-height: 1.3;
   opacity: 0.55;
-  text-overflow: ellipsis;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .dd-stacked .dd-option.highlight .dd-description {
   opacity: 0.8;
@@ -4692,19 +5004,25 @@ body > .embed-editor_provenance {
   background: var(--bg-active);
   cursor: help;
 }
-/* Required: a small dot after the name of a prop the component needs (no `?`
-   and no default). Quiet while a value is given; red when the instance is
-   missing it, with the note under the field saying so. */
+/* Required: an asterisk after the name of a prop the component needs (no `?`
+   and no default). A glyph in the label's own font, sitting on its baseline,
+   so it is crisp at every size; it takes the label's colour in every state
+   (set, inherited, deprecated, hover) and turns red only while the instance is
+   missing the value, with the label and the warning mark at the end of the row
+   (fieldIssue.css) saying so. */
 .prop-required {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin-inline-start: 2px;
-  border-radius: 50%;
-  background: var(--text-faint);
+  display: inline;
+  margin-inline-start: 1px;
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  vertical-align: baseline;
+}
+.prop-required::before {
+  content: '*';
 }
 .prop-required.missing {
-  background: var(--red);
+  color: var(--danger-text);
 }
 /* A colour prop: the swatch opens the system picker (the native input fills
    it, invisible), and the text beside it holds any CSS colour or token. */
@@ -4743,21 +5061,40 @@ body > .embed-editor_provenance {
   cursor: pointer;
 }
 
-/* The `{}` beside a prop's name: the switch between the control the field
-   normally shows and a plain expression. It sits quiet — the weight of the `?`
-   next to it — until the field is hovered, and turns purple, the colour a
-   binding is written in, while the expression is the thing on screen. */
+/* The `{}` button (src/ui/CodeBraceButton.tsx), every one in the app: the
+   Props panel's switch beside a prop's name, and each header's, section's and
+   row's way to its code. It sits quiet — the weight of the `?` next to it —
+   until its field is hovered, and turns purple, the colour a binding is
+   written in, while the code is the thing on screen. The box is stated in full
+   (18px: a 12px glyph and 3px of padding, the plain button's 2px padding and
+   1px transparent edge drawn without the edge) so no row, header or footer
+   rule for plain buttons can stretch it. */
 .prop-expr-toggle {
   display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  min-width: 0;
+  min-height: 0;
   vertical-align: middle;
   margin-inline-start: 4px;
-  padding: 2px;
+  padding: 3px;
+  border: 0;
   border-radius: 4px;
   background: transparent;
   color: var(--text-faint);
+  line-height: 0;
 }
 .props-field:hover > label > .prop-expr-toggle,
 .props-field:hover > label > .prop-field-actions > .prop-expr-toggle {
+  color: var(--text-dim);
+}
+/* A settings row's or a settings header's `{}` brightens with its row, as a prop's does with its field. */
+.settings-row:is(:hover, :focus-within) .prop-expr-toggle:not(.on),
+.seo-head-row:hover > .prop-expr-toggle:not(.on) {
   color: var(--text-dim);
 }
 .prop-expr-toggle:hover:not(:disabled) {
@@ -5749,6 +6086,13 @@ body > .embed-editor_provenance {
   display: block;
   margin-bottom: 5px;
 }
+/* Beats `.modal-body label { display: block }`, which collapsed every SwitchRow in a dialog (Switch.tsx) and left
+   its label against the switch: the row stays the switch's own flex row, label first, switch at the end. */
+.modal-body label.ui-switch-row {
+  display: flex;
+  margin-bottom: 0;
+  font-size: 12px;
+}
 .modal-footer {
   padding: 12px 16px;
   display: flex;
@@ -6446,9 +6790,12 @@ body > .embed-editor_provenance {
   color: #fff;
 }
 
+/* Every bar in the app is drawn here, once. Never set `scrollbar-width` (other than `none`) or `scrollbar-color`
+   outside the Firefox block below: Chromium 121 and later then ignores all of these rules on that element and draws
+   the operating system's bar (test/renderer/ui/scrollbarStyle.test.js). */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
 }
 ::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
@@ -6467,6 +6814,14 @@ body > .embed-editor_provenance {
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
+}
+/* Firefox (Studio and the demo) has none of the pseudo-elements above: the same colours on its thin bar. Chromium and
+   Safari know the selector, so they never read this. `:where` keeps a `scrollbar-width: none` rule ahead of it. */
+@supports not selector(::-webkit-scrollbar) {
+  :where(*) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -6648,7 +7003,7 @@ body > .embed-editor_provenance {
   outline-width: 2px;
 }
 /* One state machine for a closed component around its own words (src/features/preview/textOwnerState.ts, docs/canvas-closed-component-text.md):
-   - field (pointer on the words): a faint thick outline and no name tag;
+   - field (pointer on the words): the component's own hover outline and faded fill, and no name tag (below);
    - resting (words picked): the same faint thick outline with a light name tag;
    - body-hover (words picked, pointer on the component's body): the plain solid green hover (`.sel.parent.tinted`, below).
    The faintness is in the outline's colour, never in the element's opacity, so the tag stays solid. No fill in any of them. */
@@ -6669,9 +7024,18 @@ body > .embed-editor_provenance {
 .node-outline.sel.parent.text-owner {
   outline-color: color-mix(in srgb, var(--green) 22%, transparent);
 }
-.node-outline.hover.component.text-owner,
-.node-outline.sel.tinted.text-owner {
-  background: none;
+/* The pointer anywhere inside a component whose words are hovered or picked (textOwnerState.ts `context-fill`): the
+   component keeps its faded green fill, whatever inside it the pointer is on, so the words read against their context. */
+.node-outline.component.context-fill {
+  background: rgba(48, 193, 88, 0.14);
+}
+/* The pointer on words inside an unselected component: the component keeps its own hover look (the 1px green outline and
+   the faded green fill), so the context the words sit in stays visible; only its tag gives way to the words' one label. */
+.node-outline.hover.component.text-owner {
+  outline-width: 1px;
+  outline-offset: -1px;
+  outline-color: var(--green);
+  background: rgba(48, 193, 88, 0.14);
 }
 /* Text editing reuses the selection outline; no second field border covers the page.
    Plain text steps back while it is typed into: the tag would cover the line
@@ -7129,12 +7493,6 @@ body:has(#stacki-canvas-text-editor[data-shared='variable']) .node-outline.sel .
   background: var(--bg-active);
   color: var(--text);
 }
-.cms-item.drop-before {
-  border-top-color: var(--accent);
-}
-.cms-item.drop-after {
-  border-bottom-color: var(--accent);
-}
 .cms-item-title {
   flex: 1;
   min-width: 0;
@@ -7330,6 +7688,10 @@ body:has(#stacki-canvas-text-editor[data-shared='variable']) .node-outline.sel .
   gap: 4px;
   margin-bottom: 4px;
 }
+.cms-list-row > .props-field {
+  flex: 1;
+  min-width: 0;
+}
 .cms-list-row .ghost {
   padding: 3px;
   color: var(--text-faint);
@@ -7384,12 +7746,6 @@ body:has(#stacki-canvas-text-editor[data-shared='variable']) .node-outline.sel .
 }
 .cms-option-row:hover {
   background: var(--bg-hover);
-}
-.cms-option-row.drop-before {
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-.cms-option-row.drop-after {
-  box-shadow: inset 0 -2px 0 var(--accent);
 }
 .cms-option-row.is-dragging {
   opacity: 0.4;
@@ -7516,12 +7872,6 @@ body:has(#stacki-canvas-text-editor[data-shared='variable']) .node-outline.sel .
   color: var(--text);
   background: var(--bg-hover);
 }
-.cms-repeat-row.drop-before {
-  border-top-color: var(--accent);
-}
-.cms-repeat-row.drop-after {
-  border-bottom-color: var(--accent);
-}
 .cms-repeat-title {
   flex: 1;
   min-width: 0;
@@ -7647,12 +7997,6 @@ body:has(#stacki-canvas-text-editor[data-shared='variable']) .node-outline.sel .
   border: 1px solid transparent;
   border-radius: 8px;
   background: var(--bg-input);
-}
-.cms-schema-row.drop-before {
-  border-top-color: var(--accent);
-}
-.cms-schema-row.drop-after {
-  border-bottom-color: var(--accent);
 }
 .cms-schema-grip {
   color: var(--text-faint);
@@ -8247,6 +8591,9 @@ body:has(#stacki-canvas-text-editor[data-shared='variable']) .node-outline.sel .
   flex: 1;
   min-width: 0;
 }
+.content-rich-item > .cms-field-head {
+  justify-content: flex-end;
+}
 .content-open-item {
   padding: 10px;
   margin: 2px 0 6px;
@@ -8626,6 +8973,22 @@ body:has(#stacki-canvas-text-editor[data-shared='variable']) .node-outline.sel .
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A menu's quiet first line above its rows (MoreMenu `header`): what the thing is, not something to do. Muted type on
+   the menu's own surface, never a filled box inside the menu (a card in a card); nothing in it is clickable, so it takes
+   no hover. */
+.more-menu-header {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  gap: 2px;
+  padding: 4px 8px 6px;
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: default;
+  user-select: text;
+}
 /* Each row owns its grid: labels stay fixed, while value tracks share the same
    width bounds so headings and cells resize together. */
 .vars-row {
@@ -8709,12 +9072,6 @@ body:has(#stacki-canvas-text-editor[data-shared='variable']) .node-outline.sel .
 .vars-row.is-dragging {
   background: rgba(255, 255, 255, 0.09);
   opacity: 0.75;
-}
-.vars-row.drop-before {
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-.vars-row.drop-after {
-  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .vars-name {
@@ -9581,6 +9938,49 @@ body:has(#stacki-canvas-text-editor[data-shared='variable']) .node-outline.sel .
 .git-panel-controls button.git-change:focus-visible {
   background: var(--bg-hover);
 }
+.git-change-item {
+  display: flex;
+  align-items: center;
+}
+.git-panel-controls .git-change-item > .git-change {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+}
+/* Discard sits at the row's end and shows on hover and focus for a pointer, always for a finger, which has no hover to
+   find it with. Its fill is the row's: no border, as everywhere in the panel. */
+.git-change-discard {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  opacity: 0;
+}
+.git-change-item:hover .git-change-discard,
+.git-change-discard:focus-visible {
+  opacity: 1;
+}
+.git-change-discard:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+@media (pointer: coarse), (hover: none) {
+  .git-change-discard {
+    opacity: 1;
+    width: 44px;
+    height: 44px;
+  }
+  .git-panel-controls .git-change-item > .git-change {
+    min-height: 44px;
+    height: auto;
+  }
+}
 .git-change-icon {
   display: flex;
   flex: none;
@@ -9884,6 +10284,15 @@ body:has(#stacki-canvas-text-editor[data-shared='variable']) .node-outline.sel .
 }
 .history-diff-code {
   padding-inline-end: 16px;
+}
+/* The words that changed inside an edited line (ui/DiffCode.tsx): a stronger fill of the line's own colour. */
+.history-diff-line.added .history-diff-word {
+  background: rgba(48, 193, 88, 0.3);
+  border-radius: 2px;
+}
+.history-diff-line.deleted .history-diff-word {
+  background: rgba(255, 69, 58, 0.3);
+  border-radius: 2px;
 }
 
 /* Branch rows keep their actions visible. Hover-revealed icons meant that
@@ -10934,6 +11343,31 @@ viewBox='0 0 16 16' fill='none' stroke='%23999999' stroke-width='1.5'%3E\
 }
 .git-commit-files-dialog .modal-footer {
   flex-shrink: 0;
+}
+
+/* The reminder to commit (features/git/GitChipView.tsx). The line once due: an accent dot and the sentence the branch chip shows. The sentence has a column of its own that
+   never outgrows the panel: it wraps under itself, never under the dot, and a word too long for the column breaks
+   rather than sticking out. At the panel's narrowest, every language fits in two lines (commitReminderChromium.test.js). */
+.git-commit-reminder {
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 6px;
+  width: 100%;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+/* The dot sits on the middle of the first line. */
+.git-commit-reminder::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-top: calc((1.45em - 6px) / 2);
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 /* Keep the main action prominent while file selection stays within the same row. */

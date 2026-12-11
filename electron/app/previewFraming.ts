@@ -68,11 +68,6 @@ export const loopbackFramingRule: ResponseHeaderRule = ({ url, resourceType, hea
 const rules: ResponseHeaderRule[] = [loopbackFramingRule];
 const installed = new WeakSet<object>();
 
-/** Adds a rule to every session this module serves, already installed or not. */
-export function addResponseHeaderRule(rule: ResponseHeaderRule): void {
-  rules.push(rule);
-}
-
 /** Installs the one listener on a session, once; it runs the rules as they are at the time of each response. */
 export function installResponseHeaderRules(target: Pick<Session, 'webRequest'>): void {
   if (installed.has(target)) {

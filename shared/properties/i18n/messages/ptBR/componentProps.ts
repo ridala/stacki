@@ -34,7 +34,6 @@ export const messages = {
   'componentProps.default.writeExpression': 'Escrever uma expressão padrão',
   'componentProps.defaults.badCode': 'O padrão de {value} não é um código válido.', // review
   'componentProps.defaults.computed': 'Calculado', // review
-  'componentProps.defaults.conditional': 'Definir por condições', // review
   'componentProps.defaults.discard': 'Descartar alterações',
   'componentProps.defaults.entryRead': 'O código lê {value} de {name} diretamente. Altere no código-fonte.', // review
   'componentProps.defaults.insertedWithoutAsset': 'Inserido sem {file}, que não está mais no projeto. Defina novamente os padrões deste componente.',
@@ -106,8 +105,6 @@ export const messages = {
   'componentProps.problem.minAboveMax': 'O mínimo é maior que o máximo.',
   'componentProps.problem.nameShape': 'Use um nome como title, imageUrl ou isVisible.',
   'componentProps.problem.typeMissing': 'Dê um tipo à propriedade.',
-  'componentProps.reorder.hint': 'Arraste para reordenar (ou use as setas)',
-  'componentProps.reorder.label': 'Reordenar {name}',
   'componentProps.settings.auto': 'Auto', // same
   'componentProps.settings.decimals': 'Casas decimais',
   'componentProps.settings.decimalsHint': 'Quantas casas decimais o número mantém: 0 é um inteiro, no máximo {max}.',

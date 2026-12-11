@@ -1,22 +1,27 @@
 # Releasing Desktop, Studio, and create-stacki
 
-> Releasing is `npm run release:ship -- --confirm`; [release-runbook.md](./release-runbook.md) has the
-> stages and what to do when one stops, [release-speed.md](./release-speed.md) the design and its
-> measurements. This file is the history and rules reference.
+> Releasing is `npm run release:preflight`, then `npm run release:ship -- --confirm`;
+> [release-runbook.md](./release-runbook.md) has the stages and what to do when one stops,
+> [release-speed.md](./release-speed.md) the design and its measurements. This file is the history
+> and rules reference.
 
 These are separate publication paths. A successful `Check` run publishes nothing:
 
 - While the version on `main` is unreleased, every push starts `.github/workflows/candidate.yml`:
-  Desktop installers (signed, notarized), Linux install checks and the Studio browser test, kept as
-  that run's artifacts. A version tag starts `.github/workflows/release.yml`, which publishes exactly
-  those files, and only when Check and the candidate are green on the tag's commit.
+  Desktop installers (signed, notarized, and started on macOS, Windows and Linux by a smoke test),
+  Linux install checks and the Studio browser test, kept as that run's artifacts. A version tag
+  starts `.github/workflows/release.yml`, which publishes exactly those files, and only when Check
+  and the candidate are green on the tag's commit.
 - `.github/workflows/publish-create-stacki.yml` is dispatched from the same tested tag by
   `.github/workflows/release-post.yml` once the desktop release is public.
   See [create-stacki publication](./create-stacki.md) for authentication and registry verification.
 
-Wait for Check and Candidate on GitHub before tagging. Candidate runs the separate Studio browser
-scenario and the Linux release preflight. A failure blocks publication of that commit. The preflight
-covers common Linux release failures:
+Wait for Check and Candidate on GitHub before tagging. Since 1.4.25, Check runs the static checks,
+Windows risk scan, desktop static checks, and the Windows risk set (`windowsRiskSuites.mts`), while
+Candidate builds, signs, notarizes, runs packaged-app smoke tests on macOS, Windows, and Linux, and
+verifies update feeds (`suite.yml` and `nightly.yml` run the full and nightly suites on schedule or
+on demand). A failure in Check or Candidate blocks publication of that commit. The Linux release
+preflight covers common Linux release failures:
 
 - relative imports and package or workflow paths match their files' case exactly (macOS ignores
   case, Linux does not), and no two tracked paths differ only in case;
@@ -39,6 +44,422 @@ timing in Studio, the packaged deb and AppImage installs, and native module buil
 Use an isolated checkout when other tasks are editing the working directory. Match the root,
 Studio, Studio release manifest, and npm starter versions. Never move an existing release tag to
 include later changes.
+
+## 1.4.25
+
+- Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.25.
+- **Features**
+  - parse: read a loop with trailing join steps as a visual loop
+  - props: show a loop's trailing steps as a read-only Then row
+  - ui: one app tooltip for every data-tooltip element
+  - formatting: format .astro with Prettier's Astro plugin
+  - robots: calm one-line rows, summary, presets and dialogs
+  - seo: keep a failed build's words and link editors to robots.txt
+  - i18n: add the Sitemap panel's strings in every language
+  - redirects: test an address, paste a list, move rules
+  - ui: app undo for Redirects, custom tooltip on MoreMenu
+  - redirects: redesign the panel as one calm, fixable list
+  - code: format code with the project's own Prettier
+  - packages: update several packages as one change; registry facts
+  - formatting: add the formatter registry, detection and setting
+  - formatting: route code:format by the project's formatter
+  - formatting: format every code editor; Formatter in Settings
+  - packages: lead with Add and "Keep things up to date"
+  - studio: list Packages as a Desktop-only notice
+  - packages: list every package, a window at a time when long
+  - fonts: read and write every Astro font provider from one registry
+  - fonts: browse Bunny, Fontshare, Adobe projects and font packages
+  - fonts: offer every provider in the provider lists, with marks
+  - fonts: draw Google Fonts, Fontsource and Fontshare by their marks
+  - packages: one-surface details; checks in place, no popover
+  - lint: reject fixed caps on user content (rule 11)
+  - parse: read an Astro template's tree without the compiler
+  - robots: pick rule paths from the site's pages, no control tips
+  - props: type-driven editors for collection entries, dates, types
+  - cms: `{}` only where it works: lists and groups as YAML or JSON
+  - redirects: pick From and To from the site's pages and folders
+  - packages: install a project's dependencies when it opens
+  - config: constants edited in place; page addresses; multi-pick
+  - props: open paged lists onto their item, show only fitting rows
+  - packages: split the up-to-date box into calm cards
+  - welcome: start a new site from a GitHub repository
+  - config: a set value is a blue label with its reset menu
+  - fonts: offer in Advanced only what the font supports
+  - packages: one calm setup card; Vite+ and tool logos
+  - config: image patterns editor; empty never looks disabled
+  - config: constant resets in place; image widths as tags
+  - markdown: read GFM footnotes, bare links, figures and MDX Image
+  - palette: live component cards, kept frames, band fill
+  - packages: compact Astro, Updates and Security cards
+  - props: build records, lists and shape unions by hand
+  - richtext: format gating, code and HTML blocks, heading ids
+  - richtext: image popover, GFM tables, task lists and footnotes
+  - richtext: drag table rows and columns; flat image settings
+  - richtext: MDX components and expressions; menu, ranking, previews
+  - style: pin a style location so every write goes there
+  - richtext: MDX imports row, flat cards, inline chips, search
+- **Fixes**
+  - formatting: keep Studio in budget and match the chord by key
+  - props: keep image imports pickable for a src field
+  - assets: collapse glyph pairs with expand on panel toggles
+  - ui: replace every native title with the app's own tooltip
+  - props: import the moved PropTip in the loop Then row
+  - cms-table: reorder sorts by dragging, never with arrows
+  - cms-table: hang the Grid/Table toggle's tips below it
+  - cms-table: custom tips instead of native title tooltips
+  - ui: catch titles in string markup and editor decorations
+  - cms-table: one-surface cell editors, columns never rest clipped
+  - cms-table: the table's back and close buttons use custom tips
+  - redirects: open each window on its field, not its "?"
+  - redirects: never cap a list; read whole, draw a window
+  - merge: clear the static gate findings the merges left
+  - studio: leave Desktop-only words out of Studio's catalogs
+  - merge: align the suites with the merged branches
+  - rich-text: bound rich DOM walks by the content, not 20,000 nodes
+  - paste: list every change in What changed, not the first 40
+  - paste: read and write pastes of any size
+  - props: bound prop walks by the source, not 200,000 nodes
+  - props: hold prop sources, names and lists to the platform only
+  - props: read any number of variant groups and options
+  - props: read every doc comment and shared type a prop has
+  - files: list every entry of a folder, however many
+  - i18n: mark Formatter as the same word in Dutch and Indonesian
+  - parse: read and write deep pages without recursing per level
+  - limits: let a page nest as deep as the browser renders
+  - recipes: resolve recipes of any size, memoised, cycles by name
+  - files: size the editor inside the Format menu's wrapper
+  - merge: register formatting.json and clear the Windows risk findings
+  - fonts: fixes from the provider capture: tiles, ID row, carry-over
+  - config: read astro.config and redirects of any size
+  - robots: one help tip, whole names and an edge-bound Presets menu
+  - cms: one app tip for a formatted cell, never the preview's own too
+  - fonts: flatten Advanced, align disclosures, On | Off for switches
+  - cms: show a collection's own name field as the table's title column
+  - palette: draw every component card, recipe and defaults first
+  - canvas: fit the drawn frames, not the world's padded box
+  - project: treat a project opened through a symlink as its real path
+  - frontmatter: give asset thumbnails room inside their rows
+  - seo: keep a notice's action button compact, centred in its card
+  - properties: walk large pages with Stacki's reader, not the compiler
+  - props: show an instance's values at every depth of the picker
+  - create: swap the template's formatter for the chosen one
+  - code-intel: contain an Astro compiler trap in the utility process
+  - sitemap: real build progress, no skeleton bars or one-tab control
+  - ui: quiet first focus in dialogs, keyboard-only tips, still rows
+  - create: rewrite the template's formatter scripts on a swap
+  - richtext: place a chosen image, and draw the code view as the field
+  - canvas: show edits ahead of the write over a port
+  - save: send a discrete edit's write before the editor re-renders
+  - main: tell the dev server of a write before parsing the reply
+  - config: no title tip on open, a nameless code shown once
+  - robots: give a Custom path its own line in the narrow left panel
+  - config: keep a dialog's edits when opening code; quiet first focus
+  - robots: whole crawler names in the 260px left panel
+  - canvas: outline a prop's text however its component shows it
+  - content: bundle the content config in a process of its own
+  - canvas: send a prop pick's preview over the fast lane too
+  - palette: real entries, page context and pictures in cards
+  - ui: no tooltip over an open menu; Astro module rows edit code
+  - packages: check dependencies once main knows the open project
+  - palette: no dark box around a shaped button on a card
+  - canvas: hover prop text before selecting; keep hidden copies
+  - packages: Turn on allows both online checks and runs them
+  - insert: start required props on their first choice
+  - canvas: pick HTML prop text, keep section tint, no list dashes
+  - canvas: blue ring on picked prop, keep owner fill, read defaults
+  - richtext: an HTML block's preview hides the code under it
+  - frontmatter: code variable icon; Stacki query lines shown
+  - props: flat rows for records, literals indented under their tag
+  - props: import SegSwitch from src/ui after the fonts move
+  - palette: component cards appear once and hold still on hover
+  - ui: read a modal's first focus with the window's HTMLElement
+  - ui: rich text tools and computed answers survive a bare document
+  - i18n: translate or mark the strings left as English in 1.4.25
+  - welcome: say how to reach a private repository in a tip
+  - studio: review schema.org in the client's external hosts
+  - palette: cards draw the insert recipe and never snap in size
+  - palette: rendered cards never turn blank; head-only and text cards
+  - deps: keep node-gyp on tar 7 so a Linux npm ci builds node-pty
+  - windows: settle a stopped run after its tree ends; hold fonts open
+  - candidate: smoke the app page; let the preview exit before idling
+- **Performance**
+  - trace: measure which panels render per edit, and for how long
+  - panels: render each editor panel only when its data changes
+  - style: the hidden Style panel sleeps until it is shown
+  - panels: keep the shown tree when the reply shows the same one
+  - navigator: an edit redraws only the rows whose node changed
+  - navigator: a selection redraws only the rows it moved between
+- **Changes under the hood**
+  - config: one field layout, one language home, quiet code rows
+  - ui: share the props "?" help tip as HelpTip
+  - sitemap: redesign the panel around the real built sitemap
+  - config: small topics, language picker, env with Secrets
+  - fonts: name the font provider marks fontProviderLogos.tsx
+  - i18n: name the Fonts screen's provider strings fontOrigins
+- **Documentation**
+  - contracts: state MapNode.tail and the steps it may hold
+  - tooltips: write the AGENTS.md rule and lint rule for approval
+  - agents: hover text is always the app tooltip
+  - rule-11: record what fix/rule-11-caps converted
+  - perf: edit latency before and after, and its regression test
+  - richtext: what an Astro body can hold, by format
+  - perf: panel redraws before and after
+  - perf: panel redraws after the second round
+- **CI and build**
+  - studio: raise the release byte target to 31,800,000
+  - studio: stop vendoring nine shared files Studio never imports
+  - apps: regenerate the app UI kit after the Popup focus fix
+- **Maintenance**
+  - canvas: Frame settings in the Props look; Fit fills beside it
+  - frontmatter: one calm list at Navigator density
+  - canvas: Background value takes its field's fill, not black
+  - deps: upgrade ESLint 9 to 10.16 in Desktop and Studio
+  - preview: merge config polish
+  - preview: merge 73fe537ee
+  - preview: merge rich text Astro core
+  - preview: merge rich text images and tables
+  - preview: merge rich text MDX components and polish
+- **Reverts**
+  - formatting: take out the first code formatting merge
+
+## 1.4.24
+
+- Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.24.
+- **Features**
+  - cms: draw formatting in rich table cells
+  - icons: add Central brackets-1 and open-quote-2 icons
+  - chips: text wears quotes, a list square brackets
+  - picker: open on the chip's data, with a kind icon on every row
+  - safe-fetch: add a font content kind for web font downloads
+  - csv: make the table-file loader a recognised CMS source
+  - fonts: read fonts in a separate process, journal multi-file writes
+  - fonts: search Fontsource's catalog and preview faces via safeFetch
+  - cms: add, edit and undo CSV sources in the content service
+  - fonts: change, remove, connect and move fonts with one undo each
+  - page: model markup a template function returns as nodes
+  - navigator: give a Code block its Code row and data scope
+  - seo: read what code makes of robots.txt and the sitemap
+  - seo: show what code makes, and simplify the sitemap panel
+  - seo: translate the generated result and sitemap panel words
+  - packages: add the Packages contract, versions, health and limits
+  - safe-fetch: send one JSON body by POST, never redirected
+  - packages: read, plan and run package changes safely
+  - packages: serve the Packages screen over IPC on Desktop
+  - cms: add a spreadsheet file as a CMS source from the panel
+  - cms: edit a CSV source's rows and columns in the table, undoably
+  - packages: add the Packages screen and Project health to Settings
+  - studio: undo a CSV source's table gestures in Studio
+  - icons: draw feed sources with Central's live-full waves
+  - cms: parse Google Sheets and CSV links into one fetch address
+  - i18n: add the sheet link source's strings in 18 languages
+  - cms: add, refresh and list Google Sheet sources on Desktop
+  - cms: add a Google Sheet or CSV link from the Add source menu
+  - fonts: redesign the Fonts screen around fonts drawn in themselves
+  - feed: add a bounded RSS and Atom reader shared with the loader
+  - files: mark lines changed since the last commit, as VS Code does
+  - cms: preview, add, refresh and remove feed sources in the service
+  - cms: add the REST API source's reader, contract and loader text
+  - ipc: add the preview restart contract
+  - cms: fetch, plan, add, refresh and remove REST sources in main
+  - preview: watch the files a running preview never loads
+  - preview: restart on request and stop only what Stacki started
+  - i18n: add the preview server strings in 18 languages
+  - settings: add Show server status, off by default
+  - preview: restart the preview after config and package changes
+  - cms: add an API (JSON link) as a CMS source from the panel
+  - cms: add a blog or news feed from the Add source dialog
+  - i18n: translate the feed source's words into 17 languages
+  - pages: show and switch how each page is built (SSG or SSR)
+  - cms: show a dropdown chevron on editable choice cells
+  - git: grey dot on the Git tab from the first uncommitted change
+  - fonts: contract for advanced settings and loose-file previews
+  - site: redesign Site settings as calm lists with icons
+  - settings: show the view's icon in its sub-screen header
+  - fonts: read and write a font's advanced settings
+  - packages: calm, one-line Packages screen with per-check health
+  - fonts: preview and set up font files nothing sets up yet
+  - packages: Add cautions, per-person notice and a short pill
+  - agents: pick an agent's tools by name in plain words
+  - sitemap: calmer header, one build button, a list easy to scan
+  - robots: edit the robots.txt route in place, with brand marks
+  - picker: nest frontmatter imports under the frontmatter group
+  - fonts: one-row fonts, code view, advanced settings, set-up rows
+  - config: add Settings > Config with every astro.config option
+  - props: open the data picker's Edit row where the data is kept
+  - frontmatter: manage a page's imports and variables in Settings
+  - studio: run the commit reminder with the Git panel closed
+  - agents: open New agent and Edit fields as a dialog with (i) tips
+  - packages: opened rows with parts, file names and one tile rule
+  - mcp: switch the MCP view with the {} toggle, as elsewhere
+  - site: calmer Site settings: one row layout, Basics first, find
+  - config: Config screen in Site settings' second-pass design
+  - git: grey changes dot from the first change, Desktop and Studio
+  - brand-logos: owner's Bing and white OpenAI marks on crawler rows
+  - robots: inheriting rows, honest path rules and a detected sitemap
+  - frontmatter: section header icons; drop the row usage badge
+  - settings: open set-in-code settings at their lines, trace source
+  - site: make hosting mode, adapter and add-on options editable
+  - fonts: polish the opened font card
+  - config: Config screen as a calm index of section dialogs
+  - sitemap: hide and show pages, add pages, view the built file
+  - packages: details window; Used in opens at the line, centred
+- **Fixes**
+  - style: draw overflow Scroll with a Central icon
+  - seo: say when a build made no such file, and keep what was shown
+  - packages: one safe installer; detect managers within the project
+  - cms: keep a page address column text, not a reference to itself
+  - fonts: show a changed config entry without its file indentation
+  - merge: drop the duplicate parseExplorerPath import
+  - cms: line up the API step's labels and its copy switch
+  - cms: open a feed in the browser through the content bridge
+  - canvas: carry every style and script a page gives a component
+  - cms: make every web source refresh, warn and offer its menu alike
+  - studio: never hand Studio's server a fetch for sheet sources
+  - merge: count the REST request channel in the IPC total
+  - cms: put the view toggle after the Select button
+  - data: image icon for image sources, picture for image imports
+  - canvas: root Layout lays out whole canvas; root class beats wrapper
+  - toasts: take down toasts that are no longer true
+  - preview: never draw a placeholder page over the canvas
+  - pages: refuse a write that empties a page; guard stray deletes
+  - test: inventory the new write sites and loader templates
+  - props: edit HTML a heading holds as one line of marked words
+  - preview: resolve the fonts merge in the IPC count
+  - ai: open Claude's sign-in page only once its address is whole
+  - assets: expand as a header icon, compact By folder switch
+  - code: open file windows in their own language, chips in .astro
+  - merge: clear the integration's static gate findings
+  - preview: keep the component preview stage style inline
+  - merge: bring nine suites in line with the merged features
+  - frontmatter: compact square row menu button
+  - i18n: say a traced plain value can be edited in place
+  - config: highlight a set-in-code row's code again
+  - fonts: name custom axis messages so the catalog parser accepts them
+  - merge: clear second-pass static findings, trim dead strings
+  - i18n: remove 78 message keys no code reads
+  - packages: keep npm's ^ range on Windows, where cmd.exe ate it
+  - packages: keep the pill's count whole beside the manager chip
+  - content: let callers wait for config runners to exit
+  - welcome: mark the root in the same commit as the drop fill
+- **Changes under the hood**
+  - cms: place CSV column gestures by field, share problem words
+  - diff: share the line diff and the changed-word marks
+  - logos: one brand-logo set, one dark tile, one drawing
+  - ui: one file chip for the Robots, Sitemap and MCP headers
+  - site: trace add-on options with the shared setting trace
+  - config: open "Open as code" at the traced lines
+- **Documentation**
+  - packages: map the Packages screen and its IPC contract
+  - cms: describe the CSV source contract; drive it in the real app
+  - cms: describe the sheet link source, its contract and limits
+  - fonts: map the changes, search, recovery; translate the new text
+  - cms: describe the feed source, its contract and its loader
+  - cms: describe the REST source; drive it in the real app
+  - cms: index the CMS sources and align docs and translations
+- **Maintenance**
+  - studio: share the CMS source registry with Studio
+  - merge: regenerate the app UI kit bundle
+  - build: regenerate the app UI kit bundle
+  - studio: review the hosts the web source steps name
+  - packages: neutral section headings; colour only on marks
+  - studio: wrap the long allowed-host line Prettier flags
+- **Reverts**
+  - git: take the first grey Git tab dot out of the integration
+
+## 1.4.23
+
+- Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.23.
+- **Features**
+  - git: remind to commit once work has stayed uncommitted
+  - studio: split the editor bundle into hashed chunks
+  - canvas: edit text printed from loop items and collections
+  - studio: undo/redo buttons, per-file discard and restore
+  - canvas: tell loop copies apart by position, refuse per copy
+  - ai: opt-in Claude API key billing in the AI panel
+  - git: remind to commit after an hour or 200 changed lines
+  - cms: add images and a {} code view to rich text fields
+- **Fixes**
+  - canvas: draw the hover on a data-bound text's dashed mark
+  - studio: keep the editor bundle's non-ASCII text as UTF-8
+  - studio: fetch identity services with redirect: 'manual'
+  - studio: open pages on sites with trailingSlash: 'always'
+  - studio: keep the passkey runtime with the Durable Object instance
+  - studio: run the passkey page's script after the elements it reads
+  - studio: mount one ConfirmHost for the whole editor
+  - studio: do not share the roles read between requests
+  - canvas: hover only the selected loop copy's bound text
+  - canvas: mark the first copy's text for a pick that names no copy
+  - deps: resolve nine Dependabot alerts in dev dependencies
+  - publish: stop GitHub sign-in spinning forever on an old gh
+  - ai: unique billing contract name and state-based test waits
+  - deps: keep root typescript-eslint at 8.70.0, override minimatch
+  - i18n: keep the German and Dutch git messages in key order
+  - i18n: keep restore text outside the new plural entry
+  - studio: show Undo and Redo only on touch screens
+  - deps: restore the lockfile and Astro 7.4 prop ranking
+  - canvas: pick read-only prop text with a single click
+  - chips: keep quotes in prop and variable chip values
+  - parse: keep parsing fast on long comment and blank-line runs
+  - pages: change only links on rename and homepage swap
+  - richtext: keep a trailing backslash from escaping formatting
+  - code: match whole identifiers and skip self-closing scripts
+- **Documentation**
+  - verification: propose an approach to improve verification
+  - verification: cut the plan to what never slows a change
+- **CI and build**
+  - ui: regenerate the app UI kit bundle for the combined sources
+
+## 1.4.22
+
+- Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.22.
+- **Features**
+  - roles: add per-role editing options, up to read only
+  - publish: add custom hosting and a staging destination
+  - welcome: find websites inside a picked folder
+  - preview: an optional key so only scanned devices get in
+  - ai: open every chat image large, after a restart too
+  - roles: group permissions by panel and canvas controls
+  - style: edit an instance's inline style where it takes effect
+  - preview: phone preview starts with only-via-this-code on
+  - publish: add any number of labelled publish destinations
+- **Fixes**
+  - studio: survive server restarts and batch pull downloads
+  - studio: ship one catalog per language and gate publish setup
+  - design: a frame's page never loses width to its own scrollbar
+  - preview: no frame narrows its page, whatever the page's CSS
+  - canvas: hide the page's scrollbar before the first paint
+  - security: harden Desktop app files, permissions, IPC and package
+  - studio: keep code to code roles and Studio secrets from the site
+  - studio: check release downloads against GitHub's asset digest
+  - security: keep the permissions previews already had
+  - studio: check restricted edits quickly and keep editor actions
+  - shared: assert the new path parsers' invariants
+  - studio: let the process exit while the page compiler is idle
+  - release: leave Intel terminal files out of the arm64 Mac app
+  - preview: keep the code-only guard up and its redirect on site
+  - publish: show each setting only once it can be filled in
+  - style: never start Design mode on a read-only inline style
+  - style: keep Inline styles the default, and lock what it can't edit
+  - preview: never leave the canvas blank when the preview dies
+  - ai: show a subscriber Claude's current models
+  - fixtures: keep an instance's style in the Lumos components
+  - preview: a restart on purpose never shows the preview as offline
+  - canvas: mark text in the selected copy only, solid on hover
+  - design: lock a style target only where the edit would be lost
+  - studio: keep shared pages to text and the room queue running
+  - studio: judge page code as the site's compiler reads it
+  - publish: refuse when a host reply cannot prove no clash
+  - publish: find a saved deploy link under any spelling of a folder
+  - style: keep code editors from saving stale text over an edit
+  - preview: end preview processes reliably, in tests and on Windows
+  - popup: keep a close asked before the first effects run
+- **Documentation**
+  - publish: describe destinations and their safety checks
+- **CI and build**
+  - publish: publish create-stacki from a job that installs nothing
+  - studio: share the new draft hook with Studio
+- **Maintenance**
+  - security: pin actions, add SECURITY.md and CODEOWNERS
 
 ## 1.4.21
 

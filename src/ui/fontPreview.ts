@@ -72,11 +72,6 @@ export function releaseFontPreview(key: string): void {
   }
 }
 
-/** How many faces are held now; for tests and the cap. */
-export function heldFontPreviewCount(): number {
-  return held.size;
-}
-
 async function loadFace(family: string, sources: readonly string[]): Promise<FontFace | undefined> {
   for (const source of new Set(sources)) {
     try {

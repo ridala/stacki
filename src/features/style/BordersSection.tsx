@@ -240,7 +240,7 @@ function StyleSegments({ shown, busy, pick }: { shown: string; busy: boolean; pi
       aria-checked={shown === seg.value}
       className={`embed-editor_display-seg ${shown === seg.value ? 'is-selected' : ''}`}
       disabled={busy}
-      title={seg.ariaLabel}
+      data-tooltip={seg.ariaLabel}
       aria-label={seg.ariaLabel}
       onClick={() => pick(seg.value)}
     >
@@ -251,7 +251,7 @@ function StyleSegments({ shown, busy, pick }: { shown: string; busy: boolean; pi
 
 // Focus the custom field once its `unset` write settles (the input is disabled
 // mid-save). Returns the request to make when entering custom mode.
-function useFocusOnceReady({ customMode, busy, inputRef }: { customMode: boolean; busy: boolean; inputRef: React.RefObject<HTMLInputElement> }) {
+export function useFocusOnceReady({ customMode, busy, inputRef }: { customMode: boolean; busy: boolean; inputRef: React.RefObject<HTMLInputElement> }) {
   const wantFocus = useRef(false);
   useEffect(() => {
     if (customMode && wantFocus.current && !busy) {

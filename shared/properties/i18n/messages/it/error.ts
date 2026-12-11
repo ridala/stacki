@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'Questi file non hanno un percorso su questo computer da cui caricarli.',
   'error.bridge.sanityUnreachable': 'Impossibile raggiungere l’accesso a Sanity. Riprova.',
   'error.cms.connectionSaveFailed': 'Impossibile salvare la connessione.',
-  'error.cms.fileTooLarge': 'Questo file è troppo grande per essere modificato qui (oltre 2 MB).',
   'error.cms.invalidJson': 'JSON non valido: {detail}',
   'error.component.alreadyThere': 'esiste già un file',
   'error.component.foreignFiles': 'Questa cartella contiene file che non sono componenti, quindi viene lasciata intatta.',
@@ -43,9 +42,11 @@ export const messages = {
   'error.componentRename.same': 'Scegli un altro nome o un’altra cartella.',
   'error.componentRename.unreadable':
     '{file} cita questo componente ma non può essere letto in sicurezza, quindi non è stato modificato nulla. Correggi prima quel file.',
+  'error.documents.changedWhileSaving': '{name} è cambiato in un altro programma durante il salvataggio, quindi la tua modifica non è stata scritta.',
   'error.documents.createFailed': 'Impossibile creare {file}',
   'error.documents.createRaced': '{file} è cambiato durante la creazione',
   'error.documents.exists': '{file} esiste già',
+  'error.documents.fileInUse': 'Un altro programma sta usando {name}. Riprova tra un momento.',
   'error.documents.flushFailed': '{file} è stato salvato, ma non è stato possibile scrivere su disco la sua cartella: {reason}',
   'error.documents.lockFailed': 'Impossibile bloccare {file}: {reason}',
   'error.documents.lockHeld': '{file} è in fase di salvataggio da parte di un altro programma',
@@ -138,4 +139,6 @@ export const messages = {
   'error.terminal.outsideProject': 'Il terminale può aprirsi solo all’interno del progetto corrente.',
   'error.thumbnails.devServerSlow': 'il server di sviluppo non si è avviato in tempo',
   'error.thumbnails.noDependencies': 'In questo progetto non sono ancora installate dipendenze.',
+  'error.project.yarnPlugAndPlay':
+    'I pacchetti di questo progetto sono stati installati con Yarn Plug’n’Play, di cui Stacki non può ancora mostrare l’anteprima. Imposta nodeLinker su node-modules in .yarnrc.yml, reinstalla e riapri.',
 } as const satisfies CatalogOf<MessageKey>;

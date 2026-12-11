@@ -465,11 +465,6 @@ export function setMentionComponents(components: readonly MentionComponent[] | u
   }
 }
 
-/** The components as last handed over, for code outside React (the store's send check). */
-export function currentMentionComponents(): readonly MentionComponent[] | undefined {
-  return current;
-}
-
 // The store refuses a send whose component chips no longer match; it asks here, so it needs no import of this feature's model.
 registerMentionCheck((segments) => invalidMentions(segments, current));
 

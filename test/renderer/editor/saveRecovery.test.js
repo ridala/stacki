@@ -1,6 +1,10 @@
 // Goal: a brief Windows sharing violation must not strand a visible edit in memory.
-// Method: drive the real App against scratch files and document actors, reject the
-// atomic renames with EPERM, then release the lock or exercise the persistent retry UI.
+// Method: drive the real App against scratch files and document actors, refuse the
+// staging of the save's temporary file with EPERM, then release the lock or exercise
+// the persistent retry UI. Staging, not the rename: main already retries a held rename
+// itself on Windows (electron/documents/replaceRetry.ts) and answers in plain words, so
+// the renderer resends only refusals that still carry a system code (src/ipc/saveRetry.ts).
+// A refused rename would test main's retry on Windows and this one elsewhere.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -52,6 +56,10 @@ async function fixture(context, build, beforeEdit = async () => {}) {
   return { app, file };
 }
 
+// The save as a person sees it: the edit in the file, and the failure notice the editor shows while one is unsaved.
+const saved = (file) => fs.readFileSync(file, 'utf8') === SOURCE.replace('Before', 'After');
+const failureShown = () => /has not been saved/.test(document.body.textContent);
+
 async function waitForSave(app, ready, message) {
   // Poll observable state with a fixed bound; runner speed must not determine correctness.
   for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -78,16 +86,17 @@ test('an edit reaches disk after a brief file lock without another edit', async 
     }
   });
   context.after(() => releaseRetry());
-  const rename = fs.renameSync;
+  const open = fs.openSync;
   let attempts = 0;
-  context.mock.method(fs, 'renameSync', (from, to) => {
-    if (String(from).includes('.stacki-write-')) {
+  context.mock.method(fs, 'openSync', (file, ...rest) => {
+    // Only the exclusive create that stages the bytes; reading the temporary back opens it too.
+    if (String(file).includes('.stacki-write-') && rest[0] === 'wx') {
       attempts += 1;
       if (attempts === 1) {
         throw Object.assign(new Error('EPERM: file temporarily held open'), { code: 'EPERM' });
       }
     }
-    return rename(from, to);
+    return open(file, ...rest);
   });
   await gesture(app, async () => __panels.PropsPanel.onSetContent('After'));
   await waitForSave(app, () => retryWaiting, 'the automatic retry reaches the bridge');
@@ -95,31 +104,31 @@ test('an edit reaches disk after a brief file lock without another edit', async 
   assert.equal(fs.readFileSync(file, 'utf8'), SOURCE);
   assert.equal(attempts, 1);
   await app.act(async () => releaseRetry());
-  await waitForSave(app, () => __panels.StructurePanel.pageState.save.tag === 'clean', 'the released retry finishes saving');
+  await waitForSave(app, () => saved(file), 'the released retry finishes saving');
   assert.equal(fs.readFileSync(file, 'utf8'), SOURCE.replace('Before', 'After'));
   assert.equal(attempts, 2, 'the same edit is retried after the lock releases');
-  assert.equal(__panels.StructurePanel.pageState.save.tag, 'clean');
+  assert.equal(failureShown(), false, 'no failure is shown');
 });
 
 test('a failed save stays visible and Retry saves the retained edit', async (context) => {
   const { app, file } = await fixture(context, 'save-recovery-permanent');
-  const rename = fs.renameSync;
+  const open = fs.openSync;
   let attempts = 0;
   let locked = true;
-  context.mock.method(fs, 'renameSync', (from, to) => {
-    if (String(from).includes('.stacki-write-')) {
+  context.mock.method(fs, 'openSync', (file, ...rest) => {
+    // Only the exclusive create that stages the bytes; reading the temporary back opens it too.
+    if (String(file).includes('.stacki-write-') && rest[0] === 'wx') {
       attempts += 1;
       if (locked) {
         throw Object.assign(new Error('EPERM: file temporarily held open'), { code: 'EPERM' });
       }
     }
-    return rename(from, to);
+    return open(file, ...rest);
   });
   await gesture(app, async () => __panels.PropsPanel.onSetContent('After'));
-  await waitForSave(app, () => __panels.StructurePanel.pageState.save.tag === 'failed', 'exhausted retries expose the failed save');
+  await waitForSave(app, failureShown, 'exhausted retries expose the failed save');
   assert.equal(attempts, 4, 'automatic retries have a fixed bound');
   assert.equal(fs.readFileSync(file, 'utf8'), SOURCE);
-  assert.equal(__panels.StructurePanel.pageState.save.tag, 'failed');
   assert.match(document.body.textContent, /has not been saved/);
   // Ordinary errors disappear after five seconds. An unsaved edit must not.
   await app.act(() => new Promise((resolve) => setTimeout(resolve, 5300)));
@@ -131,8 +140,7 @@ test('a failed save stays visible and Retry saves the retained edit', async (con
   await app.act(async () => {
     retry.click();
   });
-  await waitForSave(app, () => __panels.StructurePanel.pageState.save.tag === 'clean', 'manual retry finishes saving');
+  await waitForSave(app, () => saved(file) && !failureShown(), 'manual retry finishes saving');
   assert.equal(fs.readFileSync(file, 'utf8'), SOURCE.replace('Before', 'After'));
-  assert.equal(__panels.StructurePanel.pageState.save.tag, 'clean');
   assert.doesNotMatch(document.body.textContent, /has not been saved/);
 });

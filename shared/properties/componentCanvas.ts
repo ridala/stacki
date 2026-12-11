@@ -300,9 +300,16 @@ function withLevelLayouts(components: Readonly<Record<string, ComponentCanvas>>,
   if (entries.length > CANVAS_LIMITS.componentsMax) {
     throw new Error(`Component canvas: more than ${CANVAS_LIMITS.componentsMax} components have layouts`);
   }
-  const laidOut = entries.map(([name, layouts]): readonly [string, ComponentCanvas] => {
+  const laidOut = entries.flatMap(([name, layouts]): readonly (readonly [string, ComponentCanvas])[] => {
     const file = canvasComponentFile(name);
-    return [file, { ...components[file], layouts: parseLayouts(layouts, file) }];
+    const parsed = parseLayouts(layouts, file);
+    const own = components[file];
+    // Layouts of no level are kept only beside an `arrange`, where they say every level is at its default; with every
+    // value unknown and no `arrange`, the component is as if it had none.
+    if (Object.keys(parsed).length === 0 && own?.arrange === undefined) {
+      return own === undefined ? [] : [[file, own]];
+    }
+    return [[file, { ...own, layouts: parsed }]];
   });
   const merged = { ...components, ...Object.fromEntries(laidOut) };
   assert(
@@ -315,32 +322,36 @@ function withLevelLayouts(components: Readonly<Record<string, ComponentCanvas>>,
   return merged;
 }
 
+// A level whose stored value is none of the choices (a hand edit, a later version's new layout) is read as no choice:
+// that level draws its default and the rest of the file stands. Refusing the value refused the whole file, so the
+// canvas would not open at all, every other setting lost with it, over one layout. A malformed level key, or too many,
+// is still refused: those are not a layout but a broken file.
 function parseLayouts(input: unknown, file: string): Readonly<Record<string, CanvasArrangement>> {
   const entries = Object.entries(record(input));
   if (entries.length > CANVAS_LIMITS.entriesMax) {
     throw new Error(`Component canvas: ${file} lays out more than ${CANVAS_LIMITS.entriesMax} levels`);
   }
-  return Object.fromEntries(
-    entries.map(([level, value]) => {
-      const arrangement = CANVAS_ARRANGEMENTS.find((candidate) => candidate === value);
-      if (arrangement === undefined) {
-        throw new Error(`Component canvas: ${file} arranges its frames as row, column or wrap`);
-      }
-      return [parseLevel(level), arrangement];
-    }),
+  const known = entries.flatMap(([level, value]): readonly (readonly [string, CanvasArrangement])[] => {
+    const name = parseLevel(level);
+    const arrangement = CANVAS_ARRANGEMENTS.find((candidate) => candidate === value);
+    return arrangement === undefined ? [] : [[name, arrangement]];
+  });
+  assert(known.length <= entries.length, 'Reading the layouts adds no level');
+  assert(
+    known.every(([, value]) => CANVAS_ARRANGEMENTS.includes(value)),
+    'Every level read is laid out one of the canvas’s ways',
   );
+  return Object.fromEntries(known);
 }
 
 // A stored arrangement: one of the choices. The default is written as no key at all, and read as none if a person
-// wrote it by hand, so the file still says one thing one way.
+// wrote it by hand, so the file still says one thing one way. Any other value is no choice either (parseLayouts).
 function parseArrangement(input: unknown, file: string): ComponentCanvas['arrange'] {
+  assert(file.length > 0, 'An arrangement is read for a component');
   if (input === 'column' || input === 'wrap') {
     return input;
   }
-  if (input === DEFAULT_ARRANGEMENT) {
-    return undefined;
-  }
-  throw new Error(`Component canvas: ${file} arranges its frames as row, column or wrap`);
+  return undefined;
 }
 
 function parseLevel(level: string): string {
@@ -794,10 +805,6 @@ export function unionAllows(unions: readonly PropUnion[], prop: string, held: (n
   return true;
 }
 
-// ----- What a frame shows -----
-
-export type FrameField = 'width' | 'height' | 'background';
-
 export interface ResolvedFrame {
   readonly props: Readonly<Record<string, CanvasValue>>;
   readonly unset: ReadonlySet<string>;
@@ -892,15 +899,6 @@ function layEntry(values: HeldMaps, entry: FrameEntry): readonly string[] {
     values.unset.add(name);
   }
   return [...names, ...(entry.unset ?? [])];
-}
-
-/** Whether the entry itself says anything about the prop. */
-export function entryHolds(entry: FrameEntry | undefined, name: string): boolean {
-  if (entry === undefined) {
-    return false;
-  }
-  const valued = Object.hasOwn(entry.props ?? {}, name) || Object.hasOwn(entry.assets ?? {}, name) || Object.hasOwn(entry.literals ?? {}, name);
-  return valued || entry.unset?.includes(name) === true;
 }
 
 /** One setting of a frame: a prop's preview value (`prop:name`), the slot content or a frame field. */
@@ -1294,11 +1292,6 @@ function keepsSetting(key: string, value: unknown): boolean {
     return true;
   }
   return Object.values(value as object).some((held) => held !== undefined);
-}
-
-/** The file with the project's canvas background set, or cleared with `undefined` (the app's own grey again). */
-export function withProjectBackground(file: ComponentCanvasFile, background: string | undefined): ComponentCanvasFile {
-  return withRootEdit(file, PROJECT_ROOT, { kind: 'background', value: background });
 }
 
 /** Where a canvas root setting is written: the project's default, or one component's own. */

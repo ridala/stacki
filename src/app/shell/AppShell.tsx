@@ -1,7 +1,9 @@
 import { ErrorToast } from '../../ui/ErrorToast';
+import { ChipKindBody } from '../../ui/chipKind/ChipKinds';
 import { useCodeIntel } from '../../features/codeIntel/useCodeIntel';
 import { PREVIEW_SHORTCUT, railShortcutLabel } from '../railShortcuts';
 import { FilesTab, useGitChangesHost } from './DesktopFiles';
+import { revealInFiles } from '../../features/files/fileEditorControl';
 import { FilesKeeper } from '../../features/files/FilesKeeper';
 import { DesktopPageSettings } from './PageSettingsDesktop';
 import { CanvasTextFormatBar } from './CanvasTextFormatBar';
@@ -30,15 +32,16 @@ import PagesPanel from '../../features/pages/PagesPanel';
 import { usePageBulkRemoveHost } from './pageBulkRemoveDesktop';
 import { ConnectSanity } from '../../features/cmsConnections/ConnectSanity';
 import PalettePanel from '../../features/palette/PalettePanel';
-import { requestBuildComponent } from '../../lib/agentTasks';
+import { requestBuildComponent, requestWrapFrameworkComponent } from '../../lib/agentTasks';
 import AddElementsPanel from '../../features/palette/AddElementsPanel';
 import { navigatorShown, useElementDragNavigator } from '../state/elementDragNavigator';
 import { useComponentRoleRules } from '../roles/componentRoleRules';
 import StructurePanel from '../../features/structure/StructurePanel';
 import PanelBoundary from '../../ui/PanelBoundary';
 import GitChip from '../../features/git/GitChip';
+import { CopyOpenLinkMenu } from '../../features/deepLink/CopyOpenLinkMenu';
 import { GitSessionDialogs } from '../../features/git/GitSessionDialogs';
-import { DesktopGitContext, TitleBarPull, useDesktopGit, useDesktopGitControls } from './DesktopGitPull';
+import { DesktopGitContext, TitleBarPull, useDesktopGit, useDesktopGitControls, useCommitReminderText } from './DesktopGitPull';
 import HistoryPanel from '../../features/history/HistoryPanel';
 import { ConfirmHost, confirmDialog } from '../../ui/ConfirmDialog';
 import { UpdatePopupHost } from '../../features/update/UpdatePopup';
@@ -46,12 +49,13 @@ import LeftRail from '../LeftRail';
 import PageSwitcher from '../../features/pages/PageSwitcher';
 import DynamicPicker from '../DynamicPicker';
 import { DesktopInsertSearch } from './DesktopInsertSearch';
-import { usePreviewPrewarm } from '../../features/palette/previewTiles';
 import AssetsPanel from '../../features/assets/AssetsPanel';
+import { AssetsCover, AssetsTab, useAssetsRail, useFillingPanel } from './DesktopAssets';
 import TerminalDock from '../../features/terminal/TerminalDock';
 import { cleanError, cleanErrorKeepingReference } from '../../lib/cleanError';
-import { translateErrorText, translateReference } from '../../lib/i18n/translateErrorText';
+import { translateErrorText } from '../../lib/i18n/translateErrorText';
 import { historyFileLabel } from '../../features/history/historyModel';
+import { discardFileChanges, restoreFileFromCommit, type RestoreFileHost } from '../../features/git/restoreFileFlow';
 import { PlayIcon, RefreshIcon, ExternalIcon, ChevronLeftIcon, ElementComponentIcon, TerminalIcon } from '../../ui/Icons';
 import { openAppSettings } from '../settings/LazySettings';
 import { AssetPickOverlay } from '../../ui/AssetPickOverlay';
@@ -61,9 +65,16 @@ import { useDelayedTooltip } from '../../ui/delayedTooltip';
 import FittedTooltip from '../../ui/FittedTooltip';
 import { type LeftTab } from '../appTypes';
 import type { CodeReveal, SourceRange } from '../../features/code/codePanelModel';
-import { openExternalURL, restoreProjectFile, restoreProjectVersion } from '../../ipc/appBridge';
+import { openExternalURL, restoreProjectVersion, wrapProjectFrameworkComponent } from '../../ipc/appBridge';
 import { PhonePreviewButton } from '../../features/preview/phone/PhonePreviewMenu';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import { memoPanel } from '../../lib/memoPanel';
+import { useSameValue } from '../../lib/sameValue';
+import { sameShownTree } from '../../editor/shownTree';
+import { assert } from '../../../shared/core/assert';
+import { parseExplorerPath, type ExplorerPath } from '../../../shared/ipc/fileExplorer';
+import { FileChangePanelPortal } from '../../features/files/FileChangePanel';
+import { useFileChanges } from '../../features/files/useFileChanges';
 import type { Translator } from '../../lib/i18n/localeContext';
 import { CmsPanel, VariablesPanel, CodePanel, SelectorsPanel, ProjectSettingsPanel, preloadPanels } from '../appPanels';
 import { canvasPageOf, findEditorNodeById } from '../../editor/pageState';
@@ -79,17 +90,25 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { rootSwatchScope, SwatchScopeContext } from '../../features/style/model/computedColor';
 import { useSharedVars } from '../../features/style/sharedVars';
 import { PreviewModeStage } from '../../features/preview/SizedFrame';
+import { PreviewModeFrame } from './PreviewModeFrame';
+import { PreviewCover } from '../../features/preview/PreviewCover';
+import { ServerStatusDot } from '../../features/preview/server/ServerStatusDot';
+import { previewReloadAsked, useSupervision } from '../../features/preview/previewSupervisorBus';
 import { usePreviewSizing } from '../../features/preview/usePreviewSizing';
 import { useProjectBreakpoints } from '../../ipc/useProjectBreakpoints';
 import { prefetchPanels, prefetchTimeline } from './panelPrefetch';
 import { useLiveInsertables } from './useLiveInsertables';
 import { CanvasPane, CanvasCovers, OldVersionCover, RightPanel, CodeWindowHost, ConflictNotice, BusyOverlay, pickPseudo } from './AppPanes';
 import { selectedPseudo } from '../model/selectionStructure';
+import { templateCodeOwnerOf } from '../../editor/templateCodeRow';
 import type { ShellView } from '../App';
 import { currentRole } from '../../lib/currentRole';
 import { useCurrentRole } from '../../lib/useCurrentRole';
+import { usePasteImportHost } from '../../ui/pasteImportSlot';
 import { canPanel, canRailTab } from '../../lib/roleAccess';
 import { requestSettingsSection } from '../../lib/settingsSections';
+import { setFontsOpener, setSiteFontReader } from '../../lib/siteFonts';
+import { desktopSiteFonts } from '../../ipc/fontsBridge';
 import { can } from '../../../shared/properties/projectRoles';
 import { ViewAsChip } from '../roles/ViewAsChip';
 import { AppsTab, DesktopAppsHost } from './DesktopApps';
@@ -103,7 +122,11 @@ import { SettingsButton } from './WelcomeView';
 import { SettingsBackScope } from '../SettingsBackScope';
 import { PageLoadLine } from '../../features/preview/PageLoadLine';
 import { useCodeChips } from '../../features/style/codeChips/CodeChips';
+import { RenderProbe } from '../../lib/renderTrace';
 import { DesignModeHost } from '../designMode/DesignModeHost'; // Design mode (experimental): docs/design-mode/REMOVE.md
+import { ProjectSetupDialog } from '../../features/projectSetup/ProjectSetupDialog';
+import { hasProjectSetupChannels } from '../../ipc/projectSetupBridge';
+import { notifyProjectSourcesChanged } from '../state/projectSources';
 
 // The editor around an open project.
 export function AppShell({ app }: { readonly app: ShellView }) {
@@ -112,10 +135,21 @@ export function AppShell({ app }: { readonly app: ShellView }) {
   // The style selectors check reads every project file and installed package;
   // done once in the background, opening its panel shows a finished report.
   useEffect(() => prewarmSelectorReport(projectPath), [projectPath]);
+  // The style panel's font picker lists astro.config's fonts and offers "Add a font" (src/lib/siteFonts.ts).
+  const { setLeftTab } = app;
+  useEffect(() => {
+    setSiteFontReader(desktopSiteFonts);
+    setFontsOpener(() => {
+      requestSettingsSection('fonts');
+      setLeftTab('projectSettings');
+    });
+    return () => {
+      setSiteFontReader(undefined);
+      setFontsOpener(undefined);
+    };
+  }, [setLeftTab]);
   // The other panels' chunks and first reads, so each opens on its content the first time.
   useEffect(() => prefetchPanels({ projectPath, preloadChunks: preloadPanels, hostReads: desktopPanelReads(projectPath) }), [projectPath]);
-  // The component pictures of the insert palette, made in the background once the dev server is up, so the palette opens on them.
-  usePreviewPrewarm(projectPath, app.insertables, { devURL: app.devUrl, trailingSlash: app.trailingSlash });
   const gitRepository = app.gitInfo?.isRepo ? app.gitInfo : undefined;
   const gitBranch = gitRepository?.branch;
   const gitHead = gitRepository?.head;
@@ -123,86 +157,123 @@ export function AppShell({ app }: { readonly app: ShellView }) {
   useEffect(() => (gitTracked ? prefetchTimeline(projectPath, gitBranch, gitHead) : undefined), [projectPath, gitTracked, gitBranch, gitHead]);
   // A panel the role hides closes, including one open when "View as" switched roles.
   const role = useCurrentRole();
+  // Where a rich text paste's images go: the open project, for a role that may add assets and change images.
+  usePasteImportHost(can(role, 'panel:assets') && !role.editorOff.has('images') ? projectPath : undefined);
   const leftTab = app.leftTab !== undefined && canRailTab(role, app.leftTab) ? app.leftTab : undefined;
   const aiButton = useAiRailButton(app);
+  // The open panel when it fills the editor (DesktopAssets.tsx): the left panel steps aside and its cover shows. Only
+  // the open panel can, so one left expanded never covers another; its rail button stays lit, and a press docks it.
+  const filling = useFillingPanel(app, leftTab);
+  const assetsRail = useAssetsRail(app);
   // The component canvas (useDesktopComponentCanvas.ts): the title bar, the Components panel and the right panel read it.
   const componentCanvas = useDesktopComponentCanvas(app);
   // The window's one git session: the title bar's pull button, ⌥⇧G and the Git panel share it (DesktopGitPull.tsx).
   const git = useDesktopGit(app, componentCanvas);
   return (
-    <DesktopGitContext.Provider value={git}>
-      <ComponentCanvasContext.Provider value={componentCanvas}>
-        <div className="app" data-component-canvas={componentCanvas.state.kind === 'idle' ? undefined : ''}>
-          {app.propertySave.phase === 'saving' && (
-            <div className="property-saving-overlay" role="status">
-              {translate('shell.saving.properties')}
-            </div>
-          )}
-          <TitleBar app={app} />
-          <DefaultsCanvasBar canvas={app.defaultsCanvas} />
-          <div className="main">
-            <LeftRail
-              active={leftTab === 'ai' ? undefined : leftTab}
-              componentOpen={app.componentPropertiesOpen}
-              projectPath={projectPath}
-              onSelect={(id) => app.setLeftTab((tab) => (tab === id ? undefined : id))}
-              onOpenSettings={(target) => {
-                // Opens, never toggles: the shortcut for a section must not close Settings that is already showing it.
-                requestSettingsSection(target);
-                app.setLeftTab('projectSettings');
-              }}
-              aiButton={aiButton}
-            />
-            {leftTab && <LeftPanel app={app} tab={leftTab} />}
-            <div className="center">
-              {/* Each pane is its own boundary, so one that throws names itself and the rest of the window keeps working. */}
-              <PanelBoundary name="The canvas" label={translate('recovery.pane.canvas')} resetKey={app.pageUrlPath}>
-                <CanvasPane app={app} />
-              </PanelBoundary>
-              <PanelBoundary name="The canvas cover" label={translate('recovery.pane.canvas')} resetKey={app.leftTab}>
-                <CanvasCovers app={app} />
-                {/* Last, so an expanded chat is on top of any other cover: it is the mode the person just chose. */}
-                <AiCover app={app} />
-              </PanelBoundary>
-              <ComponentCanvasZoom canvas={componentCanvas} />
-              <CanvasFramePopup canvas={componentCanvas} />
-            </div>
-            {app.assetPick?.presentation === 'overlay' && (
-              <AssetPickOverlay mediaKind={app.assetPick.mediaKind} onClose={() => app.endAssetPick(false)}>
-                <AssetsPanel
-                  project={app.project}
-                  showToast={app.showToast}
-                  pick={app.assetPick}
-                  onPickCancel={() => app.endAssetPick(false)}
-                  onRecordUndo={app.pushCommand}
-                />
-              </AssetPickOverlay>
-            )}
-            {app.inPreview && app.previewSource && <PreviewModeView app={app} source={app.previewSource} />}
-            <OldVersionCover app={app} />
-            {app.pageState?.editable && !app.previewRef && (
-              // An open CMS item has nothing to style, so the CMS takes the Style and
-              // Settings panel's width too. Hidden, not unmounted: closing the CMS
-              // returns the panel as it was, on the same tab and scroll.
-              <div style={{ display: cmsCovering(app) ? 'none' : 'contents' }}>
-                <PanelBoundary name="The right panel" label={translate('recovery.pane.rightPanel')} resetKey={app.selectedId}>
-                  <RightPanel app={app} />
-                </PanelBoundary>
+    // Every purple chip in the window shows its value's kind, read in the selection's data scope.
+    <ChipKindBody
+      context={app.bindContext || undefined}
+      site={{ projectPath, filePath: app.editStack[app.editStack.length - 1]?.path || app.currentPage?.path || undefined }}
+    >
+      <DesktopGitContext.Provider value={git}>
+        <ComponentCanvasContext.Provider value={componentCanvas}>
+          <div className="app" data-component-canvas={componentCanvas.state.kind === 'idle' ? undefined : ''}>
+            {app.propertySave.phase === 'saving' && (
+              <div className="property-saving-overlay" role="status">
+                {translate('shell.saving.properties')}
               </div>
             )}
+            <RenderProbe name="TitleBar">
+              <TitleBar app={app} />
+            </RenderProbe>
+            <DefaultsCanvasBar canvas={app.defaultsCanvas} />
+            <div className="main">
+              <LeftRail
+                active={leftTab === 'ai' ? undefined : leftTab}
+                componentOpen={app.componentPropertiesOpen}
+                projectPath={projectPath}
+                onSelect={(id) => {
+                  if (!assetsRail.select(id)) {
+                    app.setLeftTab((tab) => (tab === id ? undefined : id));
+                  }
+                }}
+                onOpenSettings={(target) => {
+                  // Opens, never toggles: the shortcut for a section must not close Settings that is already showing it.
+                  requestSettingsSection(target);
+                  app.setLeftTab('projectSettings');
+                }}
+                aiButton={aiButton}
+              />
+              {leftTab && filling === undefined && <LeftPanel app={app} tab={leftTab} />}
+              <div className="center">
+                {/* Each pane is its own boundary, so one that throws names itself and the rest of the window keeps working. */}
+                <RenderProbe name="CanvasPane">
+                  <PanelBoundary name="The canvas" label={translate('recovery.pane.canvas')} resetKey={app.pageUrlPath}>
+                    <CanvasPane app={app} />
+                  </PanelBoundary>
+                </RenderProbe>
+                <RenderProbe name="CanvasCovers">
+                  <PanelBoundary name="The canvas cover" label={translate('recovery.pane.canvas')} resetKey={app.leftTab}>
+                    <CanvasCovers app={app} />
+                    {/* A side panel filling the editor, over the other covers: it is the place the person just chose. */}
+                    <AssetsCover app={app} filling={filling} />
+                    {/* Last, so an expanded chat is on top of any other cover: it is the mode the person just chose. */}
+                    <AiCover app={app} />
+                  </PanelBoundary>
+                </RenderProbe>
+                <ComponentCanvasZoom canvas={componentCanvas} />
+                <CanvasFramePopup canvas={componentCanvas} />
+              </div>
+              {app.assetPick?.presentation === 'overlay' && (
+                <AssetPickOverlay mediaKind={app.assetPick.mediaKind} onClose={() => app.endAssetPick(false)}>
+                  <AssetsPanel
+                    project={app.project}
+                    showToast={app.showToast}
+                    pick={app.assetPick}
+                    onPickCancel={() => app.endAssetPick(false)}
+                    onRecordUndo={app.pushCommand}
+                  />
+                </AssetPickOverlay>
+              )}
+              {app.inPreview && app.previewSource && <PreviewModeView app={app} source={app.previewSource} />}
+              <OldVersionCover app={app} />
+              {app.pageState?.editable && !app.previewRef && (
+                // An open CMS item has nothing to style, so the CMS takes the Style and
+                // Settings panel's width too. Hidden, not unmounted: closing the CMS
+                // returns the panel as it was, on the same tab and scroll.
+                <div style={{ display: cmsCovering(app) ? 'none' : 'contents' }}>
+                  <RenderProbe name="RightPanel">
+                    <PanelBoundary name="The right panel" label={translate('recovery.pane.rightPanel')} resetKey={app.selectedId}>
+                      <RightPanel app={app} />
+                    </PanelBoundary>
+                  </RenderProbe>
+                </div>
+              )}
+            </div>
+            {/* Reads the project's files ahead and keeps them current, so the Files panel opens on its tree. */}
+            {canRailTab(role, 'files') && <FilesKeeper key={projectPath} projectPath={projectPath} gitSignal={app.gitInfo} />}
+            <RenderProbe name="Overlays">
+              <AppOverlays app={app} />
+            </RenderProbe>
+            <AuditsHost app={app} />
+            <AiHost app={app} />
+            <PinsHost app={app} />
+            <DesignModeHost app={app} /> {/* Design mode (experimental): docs/design-mode/REMOVE.md */}
+            {app.pendingSetupPath === projectPath && hasProjectSetupChannels() && (
+              <ProjectSetupDialog
+                mode="settings"
+                projectPath={projectPath}
+                showToast={app.showToast}
+                onClose={app.clearPendingSetup}
+                onSaved={notifyProjectSourcesChanged}
+              />
+            )}
+            {/* The merge review of a pull, here so it opens with the Git panel closed. */}
+            <GitSessionDialogs session={git.session} />
           </div>
-          {/* Reads the project's files ahead and keeps them current, so the Files panel opens on its tree. */}
-          {canRailTab(role, 'files') && <FilesKeeper key={projectPath} projectPath={projectPath} gitSignal={app.gitInfo} />}
-          <AppOverlays app={app} />
-          <AuditsHost app={app} />
-          <AiHost app={app} />
-          <PinsHost app={app} />
-          <DesignModeHost app={app} /> {/* Design mode (experimental): docs/design-mode/REMOVE.md */}
-          {/* The merge review of a pull, here so it opens with the Git panel closed. */}
-          <GitSessionDialogs session={git.session} />
-        </div>
-      </ComponentCanvasContext.Provider>
-    </DesktopGitContext.Provider>
+        </ComponentCanvasContext.Provider>
+      </DesktopGitContext.Provider>
+    </ChipKindBody>
   );
 }
 
@@ -234,10 +305,15 @@ function PreviewModeView({ app, source }: { readonly app: ShellView; readonly so
   const translate = useTranslate();
   const { resolved: breakpoints, desktopFramePx } = useProjectBreakpoints(app.project.path);
   const sizing = usePreviewSizing(app.device, app.previewDimensions, breakpoints, { deviceShortcuts: false, desktopFramePx }, app.setDevice);
+  // A new document after the preview was recovered (previewSupervisor.ts); the old one stays on show until it loads.
+  const { reloads } = useSupervision();
   return (
-    <PreviewModeStage sizing={sizing}>
-      <iframe ref={app.previewIframeRef} src={source} title={translate('shell.preview.interactiveTitle')} />
-    </PreviewModeStage>
+    <>
+      <PreviewModeStage sizing={sizing}>
+        <PreviewModeFrame reloads={reloads} source={source} title={translate('shell.preview.interactiveTitle')} frameRef={app.previewIframeRef} />
+      </PreviewModeStage>
+      <PreviewCover />
+    </>
   );
 }
 
@@ -263,24 +339,28 @@ function cmsCovering(app: ShellView): boolean {
   return Boolean(app.cmsRel ?? app.cmsRemote ?? app.contentName);
 }
 
+// The terminal shows none of the page: it renders when it opens or closes, never on a page edit (memoPanel.tsx).
+const MemoTerminalDock = memoPanel(TerminalDock, 'TerminalDock');
+
 // What floats over the editor: the terminal, the code window, the insert palette,
 // the conflict notice, the busy overlay and the toast.
 export function AppOverlays({ app }: { readonly app: ShellView }) {
   const translate = useTranslate();
-  const canCode = can(useCurrentRole(), 'code:edit');
+  const role = useCurrentRole();
+  const canCode = can(role, 'code:edit');
   return (
     <>
       {/* Below `.main`, so it spans the full window rather than being boxed in
           by the panels. Always mounted but inert until opened: it spawns no
           shell until then, and once open it hides rather than unmounting, so
           toggling it doesn't discard the scrollback — see TerminalDock. */}
-      <TerminalDock projectPath={app.project.path} open={app.termOpen && canCode} onClose={() => app.setTermOpen(false)} />
+      <MemoTerminalDock projectPath={app.project.path} open={app.termOpen && canCode} onClose={() => app.setTermOpen(false)} />
       <PanelBoundary name="The code window" label={translate('recovery.pane.codeView')} resetKey={app.codeWin?.targetId}>
         <CodeWindowHost app={app} />
       </PanelBoundary>
       <CanvasTextFormatBar />
       <CanvasTextSourceCue />
-      {app.insertOpen && <DesktopInsertSearch app={app} />}
+      {app.insertOpen && !role.editorOff.has('insert') && <DesktopInsertSearch app={app} />}
       <ConflictNotice app={app} />
       <ErrorToast
         message={
@@ -305,16 +385,18 @@ export function AppOverlays({ app }: { readonly app: ShellView }) {
 export function TitleBar({ app }: { readonly app: ShellView }) {
   const translate = useTranslate();
   const canPublish = can(useCurrentRole(), 'publish');
+  const commitReminder = useCommitReminderText();
   const componentCanvas = useComponentCanvas();
-  // On the canvas page the way back leaves the canvas; inside an instance, back steps out one level as anywhere, and
-  // Close canvas beside it leaves from any depth.
+  // One way back at a time, for the top of the navigation stack: on the canvas page it leaves the canvas; inside an
+  // instance (or any component opened from a page) it steps out one level, and the level beneath shows its own back
+  // only once it is on top again. Two back buttons side by side read as two places to go, and only one is next.
   const canvasOpen = componentCanvas !== undefined && componentCanvas.state.kind !== 'idle';
   const atCanvas = canvasOpen && app.editStack.length <= 1;
   return (
     <div className="titlebar">
       <button
         className="app-title project-back"
-        title={translate('shell.titleBar.backToProjects')}
+        data-tooltip={translate('shell.titleBar.backToProjects')}
         aria-label={translate('shell.titleBar.backToProjects')}
         disabled={app.propertySave.phase === 'saving' || app.defaultsCanvas.state.kind !== 'idle'}
         onClick={() => {
@@ -330,7 +412,7 @@ export function TitleBar({ app }: { readonly app: ShellView }) {
       {app.defaultsCanvas.state.kind !== 'idle' ? (
         <button
           className="page-switch-btn comp-back"
-          title={translate('shell.titleBar.closeDefaults')}
+          data-tooltip={translate('shell.titleBar.closeDefaults')}
           aria-label={translate('shell.titleBar.closeDefaults')}
           disabled={app.defaultsCanvas.state.kind === 'saving'}
           onClick={() => void app.defaultsCanvas.run('done')}
@@ -341,22 +423,19 @@ export function TitleBar({ app }: { readonly app: ShellView }) {
       ) : atCanvas ? (
         <ComponentCanvasBack canvas={componentCanvas} />
       ) : app.editStack.length > 1 ? (
-        <>
-          {canvasOpen && <ComponentCanvasBack canvas={componentCanvas} />}
-          <button
-            className="page-switch-btn comp-back"
-            title={translate('shell.titleBar.back')}
-            onClick={() => {
-              // Opening the parent file reports its own failures.
-              void app.closeComponent();
-            }}
-          >
-            <ChevronLeftIcon size={13} />
-            <span className="comp-back-sep" />
-            <ElementComponentIcon size={13} />
-            <span className="page-switch-label">{app.currentPage?.name}</span>
-          </button>
-        </>
+        <button
+          className="page-switch-btn comp-back"
+          data-tooltip={translate('shell.titleBar.back')}
+          onClick={() => {
+            // Opening the parent file reports its own failures.
+            void app.closeComponent();
+          }}
+        >
+          <ChevronLeftIcon size={13} />
+          <span className="comp-back-sep" />
+          <ElementComponentIcon size={13} />
+          <span className="page-switch-label">{app.currentPage?.name}</span>
+        </button>
       ) : (
         <PageSwitcher pages={app.scan.pages} currentPage={app.currentScanPage} onSelect={app.onSelectPage} />
       )}
@@ -365,6 +444,7 @@ export function TitleBar({ app }: { readonly app: ShellView }) {
         trailing={
           <PhonePreviewButton projectPath={app.project.path} devUrl={app.devUrl} devStatus={app.devStatus} route={app.pageUrlPath} showToast={app.showToast} />
         }
+        beside={<ServerStatusDot />}
       />
       <span className="spacer" />
       <ViewAsChip />
@@ -380,6 +460,7 @@ export function TitleBar({ app }: { readonly app: ShellView }) {
           withBranchChange={app.withBranchChange}
           onBranchSwitched={app.reloadFromDisk}
           beforeBranch={<TitleBarPull />}
+          commitReminder={commitReminder}
         />
       )}
       {/* A role that may pull but not publish has no branch chip; the button stands in its place. */}
@@ -390,9 +471,10 @@ export function TitleBar({ app }: { readonly app: ShellView }) {
 
 /**
  * The address bar. `trailing` is a host's own control drawn in it before "Open in browser" (Desktop's phone
- * preview, PhonePreviewMenu.tsx); a host without one passes nothing, and the bar is as it always was.
+ * preview, PhonePreviewMenu.tsx); `beside` is one drawn next to it (Desktop's server status dot, ServerStatusDot.tsx).
+ * A host without them passes nothing, and the bar is as it always was.
  */
-export function UrlGroup({ app, trailing }: { readonly app: ShellView; readonly trailing?: ReactNode }) {
+export function UrlGroup({ app, trailing, beside }: { readonly app: ShellView; readonly trailing?: ReactNode; readonly beside?: ReactNode }) {
   const translate = useTranslate();
   const { liveUrl, patternRoute } = app;
   return (
@@ -401,7 +483,14 @@ export function UrlGroup({ app, trailing }: { readonly app: ShellView; readonly 
           something you type a route into. Focus selects it all, so one
           click and ⌘C gets the whole thing. */}
       <div className="url-bar">
-        <ReloadButton disabled={!liveUrl} onReload={() => app.setRefreshKey((count) => count + 1)} />
+        <ReloadButton
+          disabled={!liveUrl}
+          onReload={() => {
+            app.setRefreshKey((count) => count + 1);
+            // A reload of a dead preview shows nothing, so it is also looked after (previewSupervisor.ts).
+            previewReloadAsked();
+          }}
+        />
         <input
           className="url"
           spellCheck={false}
@@ -428,6 +517,7 @@ export function UrlGroup({ app, trailing }: { readonly app: ShellView; readonly 
         <OpenBrowserButton liveUrl={liveUrl} />
         <PageLoadLine />
       </div>
+      {beside}
       {/* Which entry of a dynamic route the canvas is showing. The template
           is what gets edited either way — this only changes the data it's
           rendered against. */}
@@ -453,7 +543,7 @@ function OpenBrowserButton({ liveUrl }: { readonly liveUrl: ShellView['liveUrl']
   return (
     <button
       className="titlebar-btn url-open"
-      title={translate('shell.titleBar.openInBrowser')}
+      data-tooltip={translate('shell.titleBar.openInBrowser')}
       aria-label={translate('shell.titleBar.openInBrowser')}
       disabled={!liveUrl}
       onClick={() => {
@@ -510,7 +600,8 @@ export function TitleActions({ app }: { readonly app: ShellView }) {
         <button
           className={`titlebar-btn ${app.termOpen ? 'on' : ''}`}
           aria-pressed={app.termOpen}
-          title={translate(app.termOpen ? 'shell.titleBar.terminalHide' : 'shell.titleBar.terminalShow', { shortcut: terminalKey })}
+          data-tooltip={translate(app.termOpen ? 'shell.titleBar.terminalHide' : 'shell.titleBar.terminalShow', { shortcut: terminalKey })}
+          aria-label={translate(app.termOpen ? 'shell.titleBar.terminalHide' : 'shell.titleBar.terminalShow', { shortcut: terminalKey })}
           onClick={() => app.setTermOpen((open) => !open)}
         >
           <TerminalIcon size={14} />
@@ -600,14 +691,16 @@ export function LeftPanel({ app, tab }: { readonly app: ShellView; readonly tab:
   const { setLeftTab } = app;
   const backToSettings = useCallback(() => setLeftTab('projectSettings'), [setLeftTab]);
   return (
-    <ResizablePanel kind={tab === 'code' ? 'code' : 'left'}>
-      <PanelBoundary name="The left panel" label={translate('recovery.pane.leftPanel')} resetKey={tab}>
-        {/* A panel a person moved into Settings gets Settings' back chevron in its header (SettingsBackScope.tsx). */}
-        <SettingsBackScope tab={tab} onBack={backToSettings}>
-          <LeftPanelBody app={app} tab={tab} />
-        </SettingsBackScope>
-      </PanelBoundary>
-    </ResizablePanel>
+    <RenderProbe name={`LeftPanel:${tab}`}>
+      <ResizablePanel kind={tab === 'code' ? 'code' : 'left'}>
+        <PanelBoundary name="The left panel" label={translate('recovery.pane.leftPanel')} resetKey={tab}>
+          {/* A panel a person moved into Settings gets Settings' back chevron in its header (SettingsBackScope.tsx). */}
+          <SettingsBackScope tab={tab} onBack={backToSettings}>
+            <LeftPanelBody app={app} tab={tab} />
+          </SettingsBackScope>
+        </PanelBoundary>
+      </ResizablePanel>
+    </RenderProbe>
   );
 }
 
@@ -633,19 +726,19 @@ function LeftPanelBody({ app, tab }: { readonly app: ShellView; readonly tab: Le
           showToast={app.showToast}
           onOpenPanel={(panel) => app.setLeftTab(panel)}
           componentOpen={app.componentPropertiesOpen}
+          pushCommand={app.pushCommand}
+          undo={app.undo}
+          openFile={(file, at) => void app.openProjectFile(file, at)}
+          previewKey={app.devStatus === 'on' ? `on:${app.devUrl}` : app.devStatus}
+          pages={{ scan: app.scan.pages, open: (page) => app.onSelectPage(page) }}
+          onOpenFile={(file) => {
+            app.setLeftTab('files');
+            revealInFiles(app.project.path, parseExplorerPath(file), 'file');
+          }}
         />
       )}
       {tab === 'ai' && <AiTab app={app} />}
-      {tab === 'assets' && (
-        <AssetsPanel
-          project={app.project}
-          showToast={app.showToast}
-          onOpenFile={app.onOpenAssetFile}
-          pick={app.assetPick}
-          onPickCancel={() => app.endAssetPick(false)}
-          onRecordUndo={app.pushCommand}
-        />
-      )}
+      {tab === 'assets' && <AssetsTab app={app} />}
     </>
   );
 }
@@ -753,6 +846,78 @@ export function PagesTab({ app }: { readonly app: ShellView }) {
   );
 }
 
+// The Navigator renders when what it shows changes (the page's tree, the selection, the row states), never just because
+// the editor around it rendered (memoPanel.tsx; docs/perf/edit-latency.md, "Panel redraws").
+const MemoStructurePanel = memoPanel(StructurePanel, 'StructurePanel');
+const NO_IDS: ReadonlySet<string> = new Set<string>();
+const NO_LIVE_CLASSES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>();
+
+type NavigatorPageState = NonNullable<ComponentProps<typeof StructurePanel>['pageState']>;
+
+// What the Navigator reads of the page: the tree and the source, or why it does not parse. The page state also carries
+// the save's progress, which changes twice per edit (saving, then saved) and is none of the Navigator's business, so
+// the projection keeps its identity across those changes.
+function useNavigatorPageState(pageState: ShellView['pageState']): NavigatorPageState | undefined {
+  const editable = pageState?.editable;
+  // The save's reply parses to the same tree with new offsets, which the Navigator does not read: it keeps its tree.
+  const model = useSameValue(pageState?.editable === true ? pageState.model : undefined, sameShownTree);
+  // An editable page's text is shown only when it stops parsing (StructurePanel's parse-error view), so while the tree is
+  // there the text it was parsed from is held too: each edit's new text is not news to the Navigator.
+  // A text is held only once there is one: the first text a page brings is always taken.
+  const source = useSameValue(pageState?.source, (held) => heldWhileTree(held, model));
+  const reason = pageState?.editable === false ? pageState.reason : undefined;
+  const bail = pageState?.editable === false ? pageState.bail : undefined;
+  return useMemo((): NavigatorPageState | undefined => {
+    if (source === undefined) {
+      return undefined;
+    }
+    if (model !== undefined) {
+      assert(editable === true, 'A page with a tree is editable');
+      return { editable: true, model, source };
+    }
+    return { editable: false, source, ...(reason === undefined ? {} : { reason }), ...(bail === undefined ? {} : { bail }) };
+  }, [editable, model, source, reason, bail]);
+}
+
+// Whether the Navigator keeps the text it holds: while it shows a tree, and only once it holds a text at all.
+function heldWhileTree(held: string | undefined, model: object | undefined): boolean {
+  if (held === undefined) {
+    return false;
+  }
+  return model !== undefined;
+}
+
+function sameLiveClasses(held: ReadonlyMap<string, readonly string[]>, next: ReadonlyMap<string, readonly string[]>): boolean {
+  if (held.size !== next.size) {
+    return false;
+  }
+  for (const [id, classes] of next) {
+    const before = held.get(id);
+    if (before === undefined) {
+      return false;
+    }
+    if (before.length !== classes.length) {
+      return false;
+    }
+    if (!classes.every((name, index) => before[index] === name)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameIds(held: ReadonlySet<string>, next: ReadonlySet<string>): boolean {
+  if (held.size !== next.size) {
+    return false;
+  }
+  for (const id of next) {
+    if (!held.has(id)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function NavigatorTab({ app }: { readonly app: ShellView }) {
   const translate = useTranslate();
   const intelligence = useCodeIntel(app.project.path, app.openRel);
@@ -776,26 +941,37 @@ export function NavigatorTab({ app }: { readonly app: ShellView }) {
   // On the component canvas's page the tree is its boxes, as divs, and in each frame its closed instance
   // (canvasFrameSettings.tsx). The page is generated, so nothing on it can be changed from here.
   const canvasView = canvasNavigatorView(app, componentCanvas);
-  const pseudoNodeIds = canvasView === undefined ? { before: app.stateIds.before, after: app.stateIds.after } : withoutBoxes(app.stateIds, canvasView.boxIds);
+  // The row states are rebuilt with each page and each canvas report; the same states keep their sets.
+  const hidden = useSameValue(app.stateIds.hidden, sameIds);
+  const inert = useSameValue(app.stateIds.inert, sameIds);
+  const before = useSameValue(app.stateIds.before, sameIds);
+  const after = useSameValue(app.stateIds.after, sameIds);
+  // Rebuilt from the canvas's reports with every page: the rows (memoised on their data) keep them while they agree.
+  const emptyIds = useSameValue(app.emptyNodeIds ?? NO_IDS, sameIds);
+  const liveClasses = useSameValue(app.liveClassesById ?? NO_LIVE_CLASSES, sameLiveClasses);
+  const pagePseudoIds = useMemo(() => ({ before, after }), [before, after]);
+  const pseudoNodeIds = canvasView === undefined ? pagePseudoIds : withoutBoxes(app.stateIds, canvasView.boxIds);
+  const pageState = useNavigatorPageState(app.pageState);
+  const currentPage = useMemo(() => (page?.kind === 'route' ? { kind: 'route', route: page.route } : page), [page]);
   return (
     <PanelBoundary name="The Navigator" label={translate('shell.navigator.panelName')} resetKey={page?.path}>
-      <StructurePanel
+      <MemoStructurePanel
         key={page?.path}
         codeExtensions={intelligence}
-        pageState={canvasView?.pageState ?? app.pageState}
+        pageState={canvasView?.pageState ?? pageState}
         {...(canvasView === undefined ? {} : { rowLabels: canvasView.rowLabels })}
-        currentPage={page?.kind === 'route' ? { kind: 'route', route: page.route } : page}
+        currentPage={currentPage}
         layouts={app.scan.layouts}
         insertables={app.insertables}
         currentLayoutName={app.currentLayoutName}
         selectedId={app.selectedId}
-        emptyNodeIds={app.emptyNodeIds ?? new Set<string>()}
-        hiddenNodeIds={app.stateIds.hidden}
-        inertNodeIds={app.stateIds.inert}
+        emptyNodeIds={emptyIds}
+        hiddenNodeIds={hidden}
+        inertNodeIds={inert}
         pseudoNodeIds={pseudoNodeIds}
         selectedPseudo={selectedPseudo(app.selectedId, app.pseudoPick)}
         onSelectPseudo={selectPseudo}
-        liveClassesById={app.liveClassesById ?? new Map<string, readonly string[]>()}
+        liveClassesById={liveClasses}
         revealTick={app.revealTick}
         onSelect={selectNavigatorNode}
         onHoverNode={(id) => {
@@ -807,7 +983,9 @@ export function NavigatorTab({ app }: { readonly app: ShellView }) {
           app.setHoverNodeId(id);
         }}
         {...desktopElementActions(app)}
-        onOpenCode={app.openCodeWindowById}
+        // A loop's Code row opens where its lines are: the Code panel, which shows the selection's range.
+        onOpenCode={(id) => (templateCodeOwnerOf(id) === undefined ? app.openCodeWindowById(id) : app.setLeftTab('code'))}
+        templateCodeRows={canvasView === undefined}
         onChangeLayout={app.onChangeLayout}
         {...(canvasView === undefined ? { onDropInsert: app.insertItemAt, onDropComponent: app.onDropComponent, onMoveNode: app.moveNode } : CANVAS_READ_ONLY)}
         onCodeChange={app.onCodeChange}
@@ -871,6 +1049,24 @@ export function PaletteTab({ app }: { readonly app: ShellView }) {
       await requestBuildComponent(translate, app.showToast);
     }
   };
+  const onWrapFrameworkComponent = async (component: NonNullable<typeof app.scan.frameworkComponents>[number]): Promise<void> => {
+    const result = await wrapProjectFrameworkComponent({
+      projectPath: app.project.path,
+      name: component.name,
+      importPath: component.importPath,
+      exportKind: component.exportKind,
+      framework: component.framework,
+    });
+    if (!result.ok) {
+      app.showToast(translate('palette.framework.wrapFailed', { name: component.name, detail: result.error.message }), 'error');
+      return;
+    }
+    app.showToast(translate('palette.framework.wrapped', { name: result.value.name, file: result.value.rel }), 'success');
+    await app.rescan(app.project.path);
+  };
+  const onWrapFrameworkWithAI = async (component: NonNullable<typeof app.scan.frameworkComponents>[number]): Promise<void> => {
+    await requestWrapFrameworkComponent(component, translate, app.showToast);
+  };
   const roleRules = useComponentRoleRules(app.project.path, app.reportFailure);
   const management = useComponentManagement(app);
   // Counts that follow the open tree: an instance deleted on the page is gone from the count in the same frame.
@@ -880,6 +1076,9 @@ export function PaletteTab({ app }: { readonly app: ShellView }) {
     <PalettePanel
       canvas={canvas}
       components={components}
+      frameworkComponents={app.scan.frameworkComponents}
+      onWrapFrameworkComponent={onWrapFrameworkComponent}
+      onWrapFrameworkWithAI={onWrapFrameworkWithAI}
       roleRules={roleRules}
       management={management}
       devUrl={app.devUrl}
@@ -924,6 +1123,8 @@ export function CmsTab({ app }: { readonly app: ShellView }) {
   return (
     <CmsPanel
       project={app.project}
+      onRecordUndo={(command) => app.pushCommand({ label: command.label, undo: command.undo, redo: command.redo })}
+      onOpenFile={(rel) => void app.openProjectFile(rel)}
       selectedRel={app.cmsRel}
       selectedContent={app.contentName}
       selectedRemote={app.cmsRemote}
@@ -983,34 +1184,55 @@ export function CmsTab({ app }: { readonly app: ShellView }) {
   );
 }
 
+/** The Code panel's editor, in its rail tab and in the Files tab for the file the canvas has open (DesktopFiles.tsx). */
 export function CodeTab({ app }: { readonly app: ShellView }) {
   const page = app.currentPage;
   const state = app.pageState;
   // The page's `<style>` blocks draw CSS chips; the markup around them is left as it is.
   const codeChips = useCodeChips('markup');
   const intelligence = useCodeIntel(app.project.path, app.openRel);
+  // The lines changed since the last commit, as the Files editor marks them. CodePanel draws its file as `astro` text
+  // in the default indentation, so the committed text is shown the same way before it is compared.
+  const changedFile = projectFileOf(app.openRel);
+  const changes = useFileChanges(app.project.path, changedFile, { language: 'astro', indentation: undefined });
   const aiAvailable = useAiAvailable();
   const translate = useTranslate();
   if (!page || page.kind === 'route' || !state) {
     return undefined;
   }
   return (
-    <CodePanel
-      source={state.source}
-      relativePath={app.openRel ?? page.name}
-      model={app.model}
-      selectedId={app.selectedId}
-      revealRange={revealedCode(app.codeReveal, app.selectedId, state.source)}
-      onChange={app.onCodeChange}
-      onSelect={app.setSelectedId}
-      onOpenComponent={(name, id) => {
-        void app.openComponent(name, app.pathFor(id)).catch(app.reportFailure);
-      }}
-      extensions={[codeChips.extension ?? [], intelligence]}
-      overlay={codeChips.overlay}
-      onAddToChat={aiAvailable ? (request) => addCodeToChat(app, request, translate) : undefined}
-    />
+    <>
+      <CodePanel
+        source={state.source}
+        relativePath={app.openRel ?? page.name}
+        model={app.model}
+        selectedId={app.selectedId}
+        revealRange={revealedCode(app.codeReveal, app.selectedId, state.source)}
+        onChange={app.onCodeChange}
+        onSelect={app.setSelectedId}
+        onOpenComponent={(name, id) => {
+          void app.openComponent(name, app.pathFor(id)).catch(app.reportFailure);
+        }}
+        extensions={[codeChips.extension ?? [], intelligence, changes.extension]}
+        overlay={codeChips.overlay}
+        onAddToChat={aiAvailable ? (request) => addCodeToChat(app, request, translate) : undefined}
+        format={changedFile === undefined ? undefined : { projectPath: app.project.path, path: changedFile, notify: app.showToast }}
+      />
+      {changedFile === undefined ? undefined : <FileChangePanelPortal bridge={changes} path={changedFile} />}
+    </>
   );
+}
+
+// The open file as a path of the project's Files, or undefined for one outside it, whose relative path comes back
+// absolute (lib/projectPath.ts) and which git's markers cannot speak for.
+function projectFileOf(relative: string | undefined): ExplorerPath | undefined {
+  if (relative === undefined || relative === '') {
+    return undefined;
+  }
+  if (relative.startsWith('/') || /^[A-Za-z]:\//.test(relative)) {
+    return undefined;
+  }
+  return parseExplorerPath(relative);
 }
 
 // The code a refusal pointed at, while it still applies: its element is the one
@@ -1029,6 +1251,8 @@ export function HistoryTab({ app }: { readonly app: ShellView }) {
       project={app.project}
       gitInfo={app.gitInfo}
       controls={<HistoryGitControls app={app} />}
+      // A link that opens this project in Stacki, only once there is a remote for it to name (features/deepLink/CopyOpenLinkMenu.tsx).
+      headerActions={app.gitInfo?.isRepo === true && app.gitInfo.remote ? <CopyOpenLinkMenu page={app.currentScanPage} showToast={app.showToast} /> : undefined}
       previewRef={app.previewRef}
       onPreviewCommit={app.onPreviewCommit}
       onExitPreview={app.onExitCommitPreview}
@@ -1047,6 +1271,7 @@ export function HistoryTab({ app }: { readonly app: ShellView }) {
 function HistoryGitControls({ app }: { readonly app: ShellView }) {
   const { session, shortcut } = useDesktopGitControls();
   const changes = useGitChangesHost(app);
+  const translate = useTranslate();
   return (
     <GitChip
       key={app.project.path}
@@ -1056,34 +1281,38 @@ function HistoryGitControls({ app }: { readonly app: ShellView }) {
       pullShortcut={shortcut}
       changesSignal={changes.changesSignal}
       onOpenFile={changes.onOpenFile}
+      onDiscardFile={(path) => {
+        // Discarding reports its own failures.
+        void discardFileChanges(restoreHost(app, translate), { path });
+      }}
     />
   );
 }
 
 export async function restoreHistoryFile(app: ShellView, commit: HistoryCommit, file: HistoryCommitFile, translate: Translator): Promise<void> {
-  const confirmed = await confirmDialog({
-    title: translate('shell.restore.fileTitle', { name: historyFileLabel(file, translate) }),
-    body: translate('shell.restore.fileBody', { subject: commit.subject }),
-    confirmLabel: translate('shell.restore.fileConfirm'),
-  });
-  if (!confirmed) {
+  if (!commit.hash) {
+    app.showToast(translateErrorText('History commit has no hash', translate), 'error');
     return;
   }
-  try {
-    if (!commit.hash) {
-      throw new Error('History commit has no hash');
-    }
-    const restored = await restoreProjectFile(app.project.path, commit.hash, file.path);
-    if (restored.missing) {
-      app.showToast(translateReference(restored.message ?? translate('shell.restore.fileMissing'), restored.messageRef, translate), 'error');
-      return;
-    }
-    await app.refreshGit();
-    await app.reloadFromDisk();
-    app.showToast(translate('shell.restore.fileDone', { name: historyFileLabel(file, translate) }), 'success');
-  } catch (error: unknown) {
-    app.showToast(translateErrorText(cleanErrorKeepingReference(error), translate), 'error');
-  }
+  await restoreFileFromCommit(restoreHost(app, translate), {
+    commit: { hash: commit.hash, subject: commit.subject },
+    path: file.path,
+    name: historyFileLabel(file, translate),
+    undo: 'undoable',
+  });
+}
+
+/** What the shared restore flow (features/git/restoreFileFlow.ts) needs from the window: git and the open files read again once a file is back. */
+function restoreHost(app: ShellView, translate: Translator): RestoreFileHost {
+  return {
+    projectPath: app.project.path,
+    translate,
+    showToast: app.showToast,
+    refresh: async () => {
+      await app.refreshGit();
+      await app.reloadFromDisk();
+    },
+  };
 }
 
 export async function restoreHistoryProject(app: ShellView, commit: HistoryCommit, translate: Translator): Promise<void> {

@@ -18,13 +18,17 @@
 // new one is appended in the table's own layout. An entry another line reads
 // directly (`named.play`) is never removed.
 import ts from 'typescript';
+import { escapeRegExp } from '../../shared/core/regExpText';
 import { assert } from '../../shared/core/assert';
 import { err, ok, type Result } from '../../shared/core/result';
 import { refusal } from '../../shared/properties/propertyErrors';
 import { VARIANT_LIMITS } from '../../shared/properties/variantRules';
 import type { VariantDefault, VariantDefaultEntry } from '../../shared/properties/variantRules';
+import { BLOCK_ATTRIBUTES } from '../../shared/page/blockAttributes';
 import { applySourceEdits, isAstroProps, propertyKey, readPropertySyntax, replaceFrontmatter, syntaxError, syntaxNodes } from './propertySyntax';
 import type { PropertySyntax, SourceEdit } from './propertySyntax';
+
+const SCRIPT_OR_STYLE = new RegExp(`<(style|script)\\b${BLOCK_ATTRIBUTES}[\\s\\S]*?<\\/\\1\\s*>`, 'gi');
 
 /** A table as the writer needs it: the object literal, and each entry's node. */
 export interface TableSyntax {
@@ -176,7 +180,7 @@ function fallbackMentions(document: PropertySyntax): readonly FallbackMention[] 
       mentions.push({ local: node.left.text, fallback: node.right.getText() });
     }
   }
-  const template = document.source.slice(document.end).replace(/<(style|script)\b[\s\S]*?<\/\1\s*>/gi, (block) => ' '.repeat(block.length));
+  const template = document.source.slice(document.end).replace(SCRIPT_OR_STYLE, (block) => ' '.repeat(block.length));
   for (const expression of templateExpressions(template)) {
     const file = ts.createSourceFile('template.ts', `(${expression});`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     for (const node of syntaxNodes(file)) {
@@ -250,8 +254,8 @@ function tableMention(
 
 // `named.play`, `named["play"]` anywhere but the table itself: removing that entry would break it.
 function readsEntryDirectly(document: PropertySyntax, table: string, option: string): boolean {
-  const name = table.replace(/[$]/g, '\\$&');
-  const key = option.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const name = escapeRegExp(table);
+  const key = escapeRegExp(option);
   const pattern = new RegExp(`(?<![\\w$.])${name}\\s*(?:\\?\\.|\\.)\\s*${key}(?![\\w$])|(?<![\\w$.])${name}\\s*\\[\\s*(["'])${key}\\1\\s*\\]`);
   return pattern.test(document.source);
 }

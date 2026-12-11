@@ -18,6 +18,7 @@ import { filePath, record } from '../src/shared/validation';
 import { metadataFiles } from '../src/features/settings/projectMetadata';
 import { METADATA_FILES, metadataKind, parseMetadataResult, type MetadataKind } from '../vendor/stacki/shared/properties/projectMetadata';
 import { DEFAULT_PUBLISH_CONFIG, parsePublishSource } from '../vendor/stacki/shared/properties/publishConfig';
+import { errorMessage } from '../vendor/stacki/shared/core/errorText';
 
 const firstSettings = {
   components: {
@@ -45,13 +46,38 @@ const firstSettings = {
     components: { 'src/components/Button.astro': { split: ['variant'], frames: { 'variant=main': { background: 'transparent' } } } },
   },
   styles: { version: 1, keep: ['is-*'] },
+  formatting: { version: 1, formatter: 'prettier' },
   folders: { version: 1, folders: { components: ['src/ui'], assets: ['public', 'src/assets'] } },
   instructions: { version: 1, hidden: ['docs/archive'] },
   breakpointSync: { version: 1, laptop: { excluded: [{ file: 'src/pages/index.astro', locator: '2d535645:0' }] } },
   breakpoints: { version: 2, laptop: { value: 1100, unit: 'px' }, tablet: { value: 48, unit: 'rem' }, phone: { value: 30, unit: 'rem' } },
   variables: { version: 1, hiddenFromSuggestions: ['--light-100', '--tint-100'] },
+  cmsViews: {
+    version: 1,
+    collections: {
+      'local:content/faqs.json': {
+        views: [
+          {
+            id: 'grid',
+            name: 'Grid',
+            order: ['question'],
+            hidden: [],
+            pinned: [],
+            widths: { question: 240 },
+            sorts: [{ field: 'question', direction: 'ascending' }],
+            filter: { conjunction: 'and', conditions: [] },
+            rowHeight: 'short',
+          },
+        ],
+      },
+    },
+  },
   audits: { version: 1, ignored: [{ id: 'img-alt|src/pages/index.astro|0.1|src="/a.png"', reason: 'Decorative hero' }] },
   roles: { version: 1, defaultRole: 'admin', roles: [{ id: 'admin', name: 'Admin', members: ['owner'] }] },
+  publishDestinations: {
+    version: 1,
+    destinations: [{ id: 'staging', target: { kind: 'github-branch', branch: 'staging' }, buildScript: 'build', beforePublish: [], afterPublish: [] }],
+  },
   publish: {
     ...DEFAULT_PUBLISH_CONFIG,
     defaultTarget: 'hosting',
@@ -170,7 +196,7 @@ async function fixture() {
       return body;
     }).catch((error: unknown) => {
       response.statusCode = 400;
-      response.end(JSON.stringify({ error: String(error) }));
+      response.end(JSON.stringify({ error: errorMessage(error, 'The request failed.') }));
     });
   });
   server.listen(0, '127.0.0.1');

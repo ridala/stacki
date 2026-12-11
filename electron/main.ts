@@ -22,16 +22,19 @@ import { registerStudioHandlers } from './handlers/studioHandlers';
 import { registerDictationHandlers } from './handlers/dictationHandlers';
 import { registerFileExplorerHandlers } from './handlers/fileExplorerHandlers';
 import { registerCodeIntelHandlers } from './handlers/codeIntelHandlers';
+import { registerFormattingHandlers } from './handlers/formattingHandlers';
 import { intelligenceProcess } from './lib/codeIntel/utilityChild';
 import { MODEL_SCHEME, MODEL_SCHEME_PRIVILEGES, serveModelRequest } from './app/dictationProtocol';
 import { whisperRoot } from './app/dictationStore';
 import { createIpcRegistrar } from './lib/ipcRegistrar';
+import { guardIpcSenders, isAppWindowSender } from './lib/ipcSenders';
 import { RUNTIME_PATHS, resourcePath } from './lib/runtimePaths';
 import { readSource } from './lib/mainLimits';
 import { isAtomicTemporary } from './documents/atomicWrite';
 import { createNodeDocumentActors } from './documents/documentActors';
 import { documentHost, installDocumentHost } from './documents/documentWrites';
-import { isPathDescendant, sameFilesystemPath } from './lib/platform';
+import { sameFilesystemPath } from './lib/platform';
+import { isInsideProject, projectRootsOf, type ContainmentSystem, type ProjectRoots } from './project/projectContainment';
 import type { BrowserWindow as Window, MessageBoxOptions, OpenDialogOptions } from 'electron';
 import { DESKTOP_RELEASE } from '../shared/core/desktopRelease';
 import { toRecord } from '../shared/core/record';
@@ -60,7 +63,7 @@ import {
 import * as path from 'path';
 import * as fs from 'fs';
 import { pathToFileURL } from 'url';
-import { stopAllServices } from './content/contentConfig';
+import { stopAllServices, stopService } from './content/contentConfig';
 import * as thumbs from './project/thumbs';
 import { HEIGHT_PX_MIN, WIDTH_PX_MIN, openingBounds } from './app/windowBounds';
 import { fitWindowState, type FittedWindowState } from './app/windowState';
@@ -69,7 +72,8 @@ import { createFirstFrameSignal, revealOnFirstFrame } from './app/windowReveal';
 import { createBootStore, type BootStore } from './boot/bootStore';
 import { registerBootChannels } from './boot/bootChannels';
 import { describeStartup, markStartup } from './app/startupTiming';
-import { isAppPage, isAllowedMedia, isBrowserLink, isPrivatePermission } from './app/windowSecurity';
+import { guardSessionPermissions, isBrowserLink } from './app/windowSecurity';
+import { keepOnAppPage } from './app/appPageNavigation';
 import { buildApplicationMenuTemplate, type ReloadCommand } from './app/applicationMenu';
 import { routeReload } from './app/reloadRouting';
 import { activeMainLocale, loadMainLocale, setMainLocale, translateMain } from './lib/mainLocale';
@@ -79,10 +83,20 @@ import { resolveLocale } from '../shared/core/i18n/parseLocale';
 import { registerTerminalHandlers, cleanupTerminals } from './terminal/terminal';
 import { watchProject } from './project/projectWatcher';
 import { watchInstructions } from './project/instructionsWatcher';
+import { watchRestartTriggers } from './preview/restartWatcher';
+import { setInstallActivityListener } from './preview/installActivity';
 import { registerInstructionHandlers } from './handlers/instructionHandlers';
 import { registerAgentHandlers } from './handlers/agentHandlers';
 import { registerSecretsHandlers } from './handlers/secretsHandlers';
+import { registerRestSourceHandlers } from './handlers/restSourceHandlers';
 import { registerMcpHandlers } from './handlers/mcpHandlers';
+import { registerSeoHandlers } from './handlers/seoHandlers';
+import { registerFontHandlers } from './handlers/fontHandlers';
+import { desktopFontServices } from './project/fonts/fontDesktop';
+import { registerRedirectsHandlers } from './handlers/redirectsHandlers';
+import { registerConfigOptionsHandlers } from './handlers/configOptionsHandlers';
+import { registerSettingTraceHandlers } from './handlers/settingTraceHandlers';
+import { registerPackagesHandlers } from './handlers/packagesHandlers';
 import { autoUpdater } from 'electron-updater';
 import { AutoUpdates } from './app/autoUpdate';
 import { isWin } from './lib/mainHelpers';
@@ -102,6 +116,8 @@ import { registerStyleMoveHandlers } from './handlers/styleMoveHandlers';
 import { StyleMoveJournals } from './content/styleMoveJournals';
 import { projectFoldersFor } from './lib/projectFolders';
 import { registerContentHandlers } from './handlers/contentHandlers';
+import { desktopFeedNetwork } from './content/sources/feed/feedNetwork';
+import { safeFetch } from './lib/safeFetch/safeFetch';
 import { registerCssVariableHandlers } from './handlers/cssVariableHandlers';
 import { registerBreakpointSyncHandlers } from './handlers/breakpointSyncHandlers';
 import { registerGitHandlers } from './handlers/gitHandlers';
@@ -113,6 +129,9 @@ import { registerPageTemplateHandlers } from './handlers/pageTemplateHandlers';
 import { registerPreviewHandlers } from './handlers/previewHandlers';
 import { registerProjectHandlers } from './handlers/projectHandlers';
 import { registerShadcnSettingsHandlers } from './handlers/shadcnSettingsHandlers';
+import { dependencyAwareSend, registerDependencyHandlers } from './handlers/dependencyHandlers';
+import { registerGitHubStartHandlers } from './handlers/githubStartHandlers';
+import { dependencyInstalls } from './project/dependencies/dependencyInstalls';
 import { registerProjectScanHandlers } from './handlers/projectScanHandlers';
 import { registerStyleSourceHandlers } from './handlers/styleSourceHandlers';
 import { registerAppPageFilesHandlers } from './handlers/appPageFilesHandlers';
@@ -120,21 +139,43 @@ import { registerSelectorHandlers } from './handlers/selectorHandlers';
 import { registerAuditHandlers } from './handlers/auditHandlers';
 import { registerAiHandlers, registerAiSendChannels } from './handlers/ai/aiHandlers';
 import { attachmentThumbnail } from './handlers/ai/attachmentThumbnail';
+import { DeployLinkStore } from './project/deployLinkStore';
+import { ClaudeBillingStore } from './handlers/ai/claudeBillingStore';
 import { createGitHubIdentity, registerRoleHandlers } from './handlers/roleAccess';
 import { createFolderOpenQueue, folderOpenChoice, launchFolderArguments } from './project/folderOpen';
+import { createSerialQueue } from './lib/serialQueue';
+import { randomBytes } from 'crypto';
+import { git } from './lib/nodeTools';
+import { createDeepLinkService } from './project/deepLink/deepLinkService';
+import { PRODUCTION_TRANSPORT } from './project/deepLink/deepLinkClone';
+import { deepLinkArguments, installDeepLinks, wantsSingleInstance, type DeepLinkRun } from './project/deepLink/deepLinkInstall';
+import { registerDeepLinkHandlers } from './handlers/deepLinkHandlers';
 
 // The facade keeps native Electron registration behind a parsed payload boundary.
 // Desktop does not enforce project roles (.stacki/roles.json): it previews them, and only Studio enforces
 // them (docs/contracts.md, "Project roles"). So no IPC gate refuses a write here.
 const githubIdentity = createGitHubIdentity();
-const ipcMain = { handle: createIpcRegistrar(nativeIpcMain) };
+// Whether a message is the app window's own: every channel below answers no other sender (lib/ipcSenders.ts).
+const fromAppWindow = (event: Parameters<typeof isAppWindowSender>[0]) =>
+  isAppWindowSender(event, mainWindow === undefined || mainWindow.isDestroyed() ? undefined : mainWindow.webContents);
+const appIpc = guardIpcSenders(nativeIpcMain, fromAppWindow);
+const ipcMain = { handle: createIpcRegistrar(appIpc) };
 setToolPathHome(app.getPath('home'));
 
 // One Stacki per person, packaged: a second launch (a folder dropped on the program or a shortcut on
-// Windows and Linux, `stacki <folder>` in a terminal) hands its arguments to this one (`second-instance`
-// below) and quits. Development runs skip the lock, so a dev window and an installed Stacki can run side by
-// side; the arguments of the dev launch itself are still read.
-if (app.isPackaged && !app.requestSingleInstanceLock()) {
+// Windows and Linux, `stacki <folder>` in a terminal, a `stacki://` link on Windows and Linux) hands its
+// arguments to this one (`second-instance` below) and quits. Development runs skip the lock, so a dev window
+// and an installed Stacki can run side by side; the arguments of the dev launch itself are still read. A
+// development run that registered itself for `stacki://` links (STACKI_DEV_PROTOCOL=1, docs/deep-links.md)
+// takes the lock too, or every link would start another development window.
+const deepLinkRun: DeepLinkRun = {
+  packaged: app.isPackaged,
+  platform: process.platform,
+  environment: process.env,
+  executable: process.execPath,
+  appPath: process.defaultApp ? process.argv[1] : undefined,
+};
+if (wantsSingleInstance(deepLinkRun) && !app.requestSingleInstanceLock()) {
   app.exit(0);
 }
 
@@ -154,6 +195,26 @@ const cmsConnections = new CmsConnectionStore(
 const mediaConnections = new MediaConnectionStore(
   {
     available: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (text) => safeStorage.encryptString(text),
+    decrypt: (data) => safeStorage.decryptString(data),
+  },
+  () => app.getPath('userData'),
+);
+// A custom host's deploy link is a secret too (project/deployLinkStore.ts). Linux's `basic_text` backend is not
+// encryption, so a link is refused there rather than kept readable.
+const deployLinks = new DeployLinkStore(
+  {
+    available: () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+    encrypt: (text) => safeStorage.encryptString(text),
+    decrypt: (data) => safeStorage.decryptString(data),
+  },
+  () => app.getPath('userData'),
+);
+// Whether Claude is billed per use is the person's own choice, sealed the same way (handlers/ai/claudeBillingStore.ts).
+// Linux's `basic_text` backend is not encryption, so a key is refused there rather than kept readable.
+const claudeBilling = new ClaudeBillingStore(
+  {
+    available: () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
     encrypt: (text) => safeStorage.encryptString(text),
     decrypt: (data) => safeStorage.decryptString(data),
   },
@@ -230,18 +291,37 @@ const isSetupFrame: IsSetupFrame = (event) =>
   mainWindow !== undefined && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
 let openProjectRoot: string | undefined = undefined; // set when a project's watcher starts
 
+// The project's root as opened and as it really is on disk (project/projectContainment.ts): a project opened through
+// a symbolic link (macOS's /var is /private/var) is inside both spellings, so a handler that resolved links first
+// still finds its files inside. Set with openProjectRoot, cleared with it.
+let openProjectRoots: ProjectRoots | undefined = undefined;
+const CONTAINMENT: ContainmentSystem = { realpath: (target) => fs.realpathSync(target) };
+
 // The project the app has open: the asset protocol, the style panel and the
-// terminal touch files only inside it.
+// terminal touch files only inside it. The root keeps the spelling it was opened
+// by (what the person sees, and what a reload reopens); its real path is resolved
+// once, here.
 function noteProjectRoot(projectPath: string): void {
-  openProjectRoot = path.resolve(projectPath);
+  openProjectRoots = projectRootsOf(projectPath, CONTAINMENT);
+  openProjectRoot = openProjectRoots.opened;
   projectSetupAccess.activate(openProjectRoot);
+}
+
+function forgetProjectRoot(): void {
+  openProjectRoot = undefined;
+  openProjectRoots = undefined;
+}
+
+// Inside the open project, by its opened or its real root.
+function inOpenProject(filePath: string): boolean {
+  return openProjectRoots !== undefined && isInsideProject(openProjectRoots, filePath, CONTAINMENT);
 }
 
 // Same containment rule the asset protocol uses: the style panel writes only
 // inside the project that is currently open.
 function assertInProject(filePath: string) {
   const abs = path.resolve(String(filePath || ''));
-  if (!openProjectRoot || !isPathDescendant(openProjectRoot, abs)) {
+  if (!inOpenProject(abs)) {
     throw new Error('Refusing to touch a file outside the open project.');
   }
   return abs;
@@ -288,33 +368,19 @@ function registerAssetProtocol() {
     abs = path.resolve(abs);
     // Preview iframes run the user's own site; keep the scheme from being a
     // general-purpose file reader by serving only the open project's files.
-    if (!openProjectRoot || !isPathDescendant(openProjectRoot, abs)) {
+    if (!inOpenProject(abs)) {
       return new Response(undefined, { status: 403 });
     }
     return serveFile(abs, request);
   });
 }
 
-// Every window shares the default session, so one rule covers the app and its previews.
-function refusePrivatePermissions() {
+// The app's window and its previews share the default session; a window that keeps its own (the audits'
+// measuring window, handlers/auditMeasure.ts) is guarded as its session is made.
+function guardPermissions() {
   const appUrl = appPageUrl();
-  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
-    if (permission === 'media') {
-      // Dictation's microphone: audio from Stacki's own page only (windowSecurity.isAllowedMedia).
-      const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined;
-      callback(isAllowedMedia({ mediaTypes, requestingUrl: details.requestingUrl, appUrl }));
-      return;
-    }
-    callback(!isPrivatePermission(permission));
-  });
-  session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) => {
-    if (permission === 'media') {
-      // A check names one kind at a time; 'unknown' is the system asking whether any device exists.
-      const mediaTypes = 'mediaType' in details && details.mediaType !== 'video' ? ['audio'] : undefined;
-      return isAllowedMedia({ mediaTypes, requestingUrl: details.requestingUrl ?? requestingOrigin, appUrl });
-    }
-    return !isPrivatePermission(permission);
-  });
+  guardSessionPermissions(session.defaultSession, { appUrl, pages: 'seen' });
+  app.on('session-created', (created) => guardSessionPermissions(created, { appUrl, pages: 'unseen' }));
 }
 
 // The page the main window shows: the dev server in development, the built file when packaged.
@@ -332,20 +398,6 @@ function microphoneSystem(): MicrophoneSystem {
     askForAccess: () => systemPreferences.askForMediaAccess('microphone'),
     openExternal: (url) => shell.openExternal(url),
   };
-}
-
-// The preload hands Stacki's API to whatever page this window shows, so the
-// window never leaves Stacki's own page; web links open in the browser instead.
-function keepOnAppPage(window: Window, appUrl: string) {
-  window.webContents.on('will-navigate', (event) => {
-    if (isAppPage(event.url, appUrl)) {
-      return;
-    }
-    event.preventDefault();
-    if (isBrowserLink(event.url)) {
-      openExternalLink(event.url);
-    }
-  });
 }
 
 async function serveFile(abs: string, request: Request) {
@@ -475,11 +527,13 @@ function createWindow() {
     if (details.isMainFrame && !details.isSameDocument) {
       projectSetupAccess.resetView();
       folderQueue.hold();
+      deepLinks.hold();
     }
   });
   mainWindow.webContents.on('render-process-gone', () => {
     projectSetupAccess.resetView();
     folderQueue.hold();
+    deepLinks.hold();
   });
   // A renderer that does not load leaves an empty window; the log says why, and the health watch above shows the recovery screen.
   loadApp(mainWindow).catch((error: unknown) => {
@@ -492,7 +546,7 @@ function createWindow() {
     }
     return { action: 'deny' };
   });
-  keepOnAppPage(mainWindow, appPageUrl());
+  keepOnAppPage(mainWindow.webContents, appPageUrl(), openExternalLink);
 
   // Somebody closed the window. Whatever was open is over: the next window is a
   // fresh start and belongs on the welcome screen, not back in the project this
@@ -507,10 +561,11 @@ function createWindow() {
     bootStore?.flush();
   });
   mainWindow.on('closed', () => {
-    openProjectRoot = undefined;
+    forgetProjectRoot();
     projectSetupAccess.activate(undefined);
     projectSetupAccess.resetView();
     folderQueue.hold();
+    deepLinks.hold();
     stopWatchingProject();
     fileExplorer.stopWatching();
     codeIntel.stop();
@@ -828,7 +883,7 @@ app.whenReady().then(
     registerAssetProtocol();
     protocol.handle(APP_SCHEME, (request) => serveAppRequest(request.url, openProjectRoot));
     protocol.handle(MODEL_SCHEME, (request) => serveModelRequest(request.url, request.method, whisperRoot(app.getPath('userData'))));
-    refusePrivatePermissions();
+    guardPermissions();
     // The canvas frames the project's own dev server; a site's own no-framing rule must not blank it (previewFraming.ts).
     allowLoopbackFraming(session.defaultSession);
     // The boot path before the window: the snapshot the first render is seeded with, and, for a project the window
@@ -840,7 +895,7 @@ app.whenReady().then(
       ipcMain: nativeIpcMain,
       store: bootStore,
       pendingProject: peekPendingProject,
-      isMainFrame: (event) => mainWindow !== undefined && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame,
+      isMainFrame: fromAppWindow,
       onFirstFrame: firstFrame.fire,
     });
     const earlyProject = peekPendingProject();
@@ -886,8 +941,8 @@ app.whenReady().then(
     });
     // Terminals open in the project the app has open — same reach as the asset
     // protocol, which is what `openProjectRoot` already scopes.
-    registerTerminalHandlers({ send, projectRoot: () => openProjectRoot });
-    registerAiSendChannels(nativeIpcMain, aiServices.host);
+    registerTerminalHandlers({ ipcMain: appIpc, send, projectRoot: () => openProjectRoot });
+    registerAiSendChannels(appIpc, aiServices.host);
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
         createWindow();
@@ -917,7 +972,7 @@ ipcMain.handle('project:close', async (event, next) => {
   stopWatchingProject();
   // Nothing is open, so nothing is in reach: the asset protocol and the
   // terminals both scope themselves to this.
-  openProjectRoot = undefined;
+  forgetProjectRoot();
   // The window starts over. Done here rather than in the renderer because it
   // is the same act as the teardown above — the renderer holds a page, an undo
   // stack and forty pieces of state that belong to the project just closed, and
@@ -974,9 +1029,19 @@ function send(channel: string, payload?: unknown) {
 // Folders from outside the app: the icon, the command line, a second launch (electron/project/folderOpen.ts)
 // ---------------------------------------------------------------------------
 
+// A folder with sites inside takes a search to answer, so answers go out one at a time, in the order the folders came.
+const answerInTurn = createSerialQueue();
 const folderQueue = createFolderOpenQueue((folder) => {
-  send('project:folderOpened', folderOpenChoice(folder));
   bringWindowForward();
+  answerInTurn(async () => {
+    const choice = await folderOpenChoice(folder);
+    if (folderQueue.listening()) {
+      send('project:folderOpened', choice);
+    } else {
+      // The page went away while the folder was read: the next one takes it.
+      folderQueue.add(folder);
+    }
+  }).catch((error: unknown) => console.error('[folder-open] the folder could not be read:', folder, error));
 });
 
 function receiveFolder(folder: string): void {
@@ -1019,12 +1084,19 @@ app.on('second-instance', (_event, argv, workingDirectory) => {
   for (const folder of launchFolderArguments(argv, { skip: 1, workingDirectory })) {
     receiveFolder(folder);
   }
+  // A `stacki://` link on Windows and Linux arrives as an argument of the launch it started (deepLinkInstall.ts).
+  for (const link of deepLinkArguments(argv, 1)) {
+    deepLinks.receive(link);
+  }
 });
 // This launch's own arguments: Electron and the app's folder lead them in development, the program alone packaged.
 for (const folder of launchFolderArguments(process.argv, { skip: process.defaultApp ? 2 : 1, workingDirectory: process.cwd() })) {
   receiveFolder(folder);
 }
-ipcMain.handle('project:takeOpenedFolders', () => folderQueue.take().map((folder) => folderOpenChoice(folder)));
+ipcMain.handle('project:takeOpenedFolders', () => {
+  const folders = folderQueue.take();
+  return answerInTurn(() => Promise.all(folders.map((folder) => folderOpenChoice(folder))));
+});
 
 function showMessageBox(parent: Window | undefined, options: MessageBoxOptions) {
   return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
@@ -1054,6 +1126,11 @@ const SETTINGS_DEFAULTS: AppSettings = {
   aiReviewChanges: false,
   // On: CSS in code editors shows variables, easings, shadows, gradients and clip-paths as chips that open their editors.
   codeChips: true,
+  // Off: the server status dot shows only while the preview starts slowly or has stopped.
+  showServerStatus: false,
+  // On: a save from a code editor is formatted first by the project's Prettier, so a project with a formatter gets it without
+  // anyone finding a setting; a project without one saves as written either way.
+  formatOnSave: true,
   localePreference: LOCALE_PREFERENCE_DEFAULT,
   httpCacheCleanupVersion: 0,
 };
@@ -1099,6 +1176,8 @@ const publicSettings = () => ({
   aiTrackChanges: settings.aiTrackChanges,
   aiReviewChanges: settings.aiReviewChanges,
   codeChips: settings.codeChips,
+  showServerStatus: settings.showServerStatus,
+  formatOnSave: settings.formatOnSave,
 });
 ipcMain.handle('settings:get', publicSettings);
 ipcMain.handle('settings:set', (_event, { setting, enabled }) => {
@@ -1118,6 +1197,12 @@ ipcMain.handle('settings:set', (_event, { setting, enabled }) => {
     saved = writeSettings();
   } else if (setting === 'codeChips') {
     settings = { ...settings, codeChips: enabled };
+    saved = writeSettings();
+  } else if (setting === 'showServerStatus') {
+    settings = { ...settings, showServerStatus: enabled };
+    saved = writeSettings();
+  } else if (setting === 'formatOnSave') {
+    settings = { ...settings, formatOnSave: enabled };
     saved = writeSettings();
   } else if (setting === 'appsPersonHidden') {
     settings = { ...settings, appsPersonHidden: enabled };
@@ -1306,6 +1391,10 @@ ipcMain.handle('recents:remove', async (_event, projectPath) => {
 let watcher: ReturnType<typeof watchProject> | undefined;
 // The Instructions panel's own watcher: root and dot-folder Markdown the source watcher never sees.
 let instructionsWatcher: ReturnType<typeof watchInstructions> | undefined;
+// The configs, lockfiles and install markers a running dev server never loads (preview/restartWatcher.ts).
+let restartWatcher: ReturnType<typeof watchRestartTriggers> | undefined;
+// Stacki's own installs hold the preview's restart back until they end (preview/installActivity.ts).
+setInstallActivityListener((change) => send('dev:projectChange', change));
 
 // A compile error replaces the site with the dev server's own error screen, and
 // that screen carries no HMR client — so when the mistake is fixed, nothing in
@@ -1392,6 +1481,11 @@ ipcMain.handle('watch:start', async (_event, projectPath) => {
     // Without it the panel still lists on open and on focus; the editor keeps working.
     console.warn(`Instructions watcher unavailable: ${String(error)}`);
   }
+  // Without it the preview is not restarted after a config or package change; Restart preview still is. A package
+  // change also re-reads the content config (an install run in Stacki's terminal is picked up with no reload).
+  restartWatcher = watchRestartTriggers({ projectPath: fs.realpathSync(projectPath), send: dependencyAwareSend(send, projectPath) });
+  // An open (View › Reload Stacki included) reads the packages as they are now, never what a reader held before.
+  stopService(projectPath);
   noteUsageActivity();
   return { ok: true as const };
 });
@@ -1401,6 +1495,8 @@ function stopWatchingProject() {
   watcher = undefined;
   instructionsWatcher?.close();
   instructionsWatcher = undefined;
+  restartWatcher?.close();
+  restartWatcher = undefined;
   clearTimeout(pageChangeTimer);
   pageChangeTimer = undefined;
   pageChangeExternal = false;
@@ -1434,6 +1530,7 @@ registerAssetHandlers(host);
 const aiServices = registerAiHandlers(host, {
   userData: () => app.getPath('userData'),
   version: () => app.getVersion(),
+  claudeBilling,
   askBeforeTrust: () => settings.aiAskBeforeTrust,
   trackChanges: () => settings.aiTrackChanges,
   autoCompact: {
@@ -1457,11 +1554,24 @@ registerStyleMoveHandlers(
     (projectRoot) => projectFoldersFor(projectRoot, 'components'),
   ),
 );
-registerContentHandlers(host, { restartForNewContentConfig: (devUrl) => devServers.restartForNewContentConfig(devUrl) });
+registerContentHandlers(host, {
+  restartForNewContentConfig: (devUrl) => devServers.restartForNewContentConfig(devUrl),
+  dependenciesInstalling: (projectPath) => dependencyInstalls()?.output(projectPath).running === true,
+  sheetFetch: safeFetch,
+  devUrlOf: (projectPath) => {
+    const server = devServers.current();
+    return server !== undefined && server.external !== true && sameFilesystemPath(server.projectPath, projectPath) ? server.url : undefined;
+  },
+  feedNetwork: (projectPath) =>
+    desktopFeedNetwork(() => {
+      const server = devServers.current();
+      return server !== undefined && server.external !== true && sameFilesystemPath(server.projectPath, projectPath) ? server.url : undefined;
+    }),
+});
 registerCssVariableHandlers(host);
 registerBreakpointSyncHandlers(host);
 registerGitHandlers(host);
-registerGitRepositoryHandlers(host);
+registerGitRepositoryHandlers(host, projectSetupAccess, isSetupFrame);
 registerImageConversionHandler(host);
 registerPageHandlers(host, { current: () => devServers.current(), restart: (projectPath) => devServers.restartForNewIntegration(projectPath) });
 registerDesignModeHandlers(host, { appDataRoot: app.getPath('userData'), onQuit: (listener) => app.on('will-quit', listener), platform: process.platform }); // Design mode (experimental): docs/design-mode/REMOVE.md
@@ -1477,12 +1587,24 @@ registerPreviewHandlers(host);
 registerProjectHandlers(host, projectSetupAccess, isSetupFrame);
 registerProjectSetupHandlers(host, projectSetupAccess, isSetupFrame);
 registerShadcnSettingsHandlers(host);
+registerDependencyHandlers(host);
+registerGitHubStartHandlers(host);
 registerProjectMetadataHandlers(host);
 registerInstructionHandlers(host);
 registerAgentHandlers(host);
 registerSecretsHandlers(host);
+registerRestSourceHandlers(host, (projectPath) => {
+  const server = devServers.current();
+  return server !== undefined && path.resolve(server.projectPath) === path.resolve(projectPath) ? server.url : undefined;
+});
 registerMcpHandlers(host);
-registerPublishHandlers(host);
+registerSeoHandlers(host, { devServer: () => devServers.current() });
+registerFontHandlers(host, desktopFontServices(utilityProcess, app.getPath('userData')));
+registerRedirectsHandlers(host);
+registerConfigOptionsHandlers(host);
+registerSettingTraceHandlers(host);
+registerPackagesHandlers(host, { userData: () => app.getPath('userData') });
+registerPublishHandlers(host, deployLinks);
 registerCmsConnectionHandlers(host, cmsConnections, new SanityLogin(cmsConnections));
 registerMediaHostingHandlers(host, mediaConnections);
 // App settings' secrets are sealed by the operating system too, in a folder of
@@ -1531,6 +1653,58 @@ const fileExplorer = registerFileExplorerHandlers(host, {
     quitAfterSettle = false;
   },
 });
-// The code editor's intelligence: a separate process, started by the first question about a code file.
-const codeIntel = registerCodeIntelHandlers(host, { spawn: () => intelligenceProcess(utilityProcess) });
+// The code editor's intelligence: a separate process, started by the first question about a code file. Formatting with
+// the project's Prettier starts its own short-lived process per request.
+const codeIntel = registerCodeIntelHandlers(host, { spawn: () => intelligenceProcess(utilityProcess), utility: utilityProcess });
+// The project's formatter and Prettier's Astro support (docs/formatting.md); formatting itself is `code:format`.
+registerFormattingHandlers(host);
 registerDictationHandlers(host, { root: () => whisperRoot(app.getPath('userData')), fetch: (url, init) => fetch(url, init) });
+
+// ---------------------------------------------------------------------------
+// `stacki://` links (docs/deep-links.md, electron/project/deepLink/). Wired last: `open-url` is heard from here on,
+// which is still before the app is ready, so a link that launched the app is not missed. A link only ever shows the
+// app's confirmation dialog; nothing is downloaded or opened before the person says Open.
+// ---------------------------------------------------------------------------
+
+const deepLinks = createDeepLinkService({
+  now: Date.now,
+  send: (message) => send('deepLink:message', message),
+  showWindow: () => {
+    // Before ready, the window the app is about to make shows the dialog. macOS keeps running with no window: make one.
+    if (!app.isReady()) {
+      return;
+    }
+    if (mainWindow === undefined || mainWindow.isDestroyed()) {
+      createWindow();
+    } else {
+      bringWindowForward();
+    }
+  },
+  recentProjects: () => readRecents().map((recent) => recent.path),
+  remoteOf: async (folder) => {
+    try {
+      return (await git(folder, ['config', '--get', 'remote.origin.url'], { timeout: 5_000 })).stdout.trim() || undefined;
+    } catch {
+      return undefined;
+    }
+  },
+  projectsRoot: () => path.join(app.getPath('documents'), 'Stacki'), // i18n-ignore: the product's folder name.
+  exists: (target) => fs.existsSync(target),
+  folderChoice: (folder) => folderOpenChoice(folder),
+  newId: () => randomBytes(16).toString('hex'),
+  makeFolder: (target) => fs.mkdirSync(target, { recursive: true }),
+  realpath: (target) => fs.realpathSync.native(target),
+  isDirectory: (target) => fs.statSync(target).isDirectory(),
+  runGit: (cwd, args, options) => git(cwd, args, options),
+  transport: PRODUCTION_TRANSPORT,
+  environment: () => process.env,
+  log: (message) => console.warn(message),
+});
+registerDeepLinkHandlers(host, deepLinks, (projectPath, args) => git(projectPath, args, { timeout: 5_000 }));
+installDeepLinks(
+  app,
+  deepLinkRun,
+  { argv: process.argv, skip: process.defaultApp ? 2 : 1 },
+  (raw) => deepLinks.receive(raw),
+  (message) => console.warn(message),
+);

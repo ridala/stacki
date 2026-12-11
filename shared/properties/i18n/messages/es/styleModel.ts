@@ -161,6 +161,15 @@ export const messages = {
   'styleModel.embed.card.followCanvasFollow': 'Seguir el tamaño del lienzo (0)',
   'styleModel.embed.card.followCanvasHold': 'Dejar de seguir el tamaño del lienzo (0)',
   'styleModel.embed.card.other': 'Otras',
+  'styleModel.embed.card.pinNamed': 'Fijar {location}',
+  'styleModel.embed.card.pinRowTip': 'Fijar: seguir escribiendo los estilos aquí mientras seleccionas otros elementos (Shift+Enter)',
+  'styleModel.embed.card.pinnedTip': 'Los estilos están fijados en {location}. Haz clic para dejar de fijar',
+  'styleModel.embed.card.pinQueryElsewhereTip':
+    'Fijado en {location}, pero esta consulta está escrita en {current}, así que los estilos van allí. Haz clic para dejar de fijar',
+  'styleModel.embed.card.pinUnreachableTip':
+    'Fijado en {location}, que no puede contener estilos para esta selección, así que los estilos van a {current}. Haz clic para dejar de fijar',
+  'styleModel.embed.card.unpinNamed': 'Dejar de fijar {location}',
+  'styleModel.embed.card.unpinRowTip': 'Fijado: los estilos van aquí. Haz clic para dejar de fijar (Shift+Enter)',
   'styleModel.embed.card.context': 'Contexto de estilo',
   'styleModel.embed.card.editQuery': 'Editar {query}',
   'styleModel.embed.card.fetching': 'Obteniendo incrustaciones…',
@@ -298,6 +307,9 @@ export const messages = {
   'styleModel.inline.branch.whenSet': 'cuando {name} está definido',
   'styleModel.inline.label': 'Estilos en línea',
   'styleModel.inline.reason.componentUnreadable': 'No se pudo leer el componente que escribe este estilo.',
+  'styleModel.inline.reason.componentDrops': '{file} no pasa el estilo a su elemento, así que aquí se ignoraría un estilo en línea.',
+  'styleModel.inline.reason.componentWrites':
+    '{file} escribe él mismo el estilo de este elemento, así que un estilo solo para esta instancia se perdería o sustituiría al del componente.',
   'styleModel.inline.reason.fromProp': 'Una rama da un valor desde una propiedad en lugar de texto, así que se edita en Ajustes.',
   'styleModel.inline.reason.onlyChain': 'Aquí solo se puede editar una cadena de condiciones, cada una con un texto o plantilla.',
   'styleModel.inline.reason.rendersNothing': 'Este atributo de estilo no muestra nada.',

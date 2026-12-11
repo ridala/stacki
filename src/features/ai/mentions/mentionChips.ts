@@ -8,7 +8,6 @@ import {
   type BuiltinChipId,
   chipBoundProblem,
   isHostChip,
-  isReferenceChip,
   type ComponentMemberChip,
   type ComposerSegment,
   type ComposerSegments,
@@ -90,22 +89,6 @@ export function candidateChip(candidate: MentionCandidate): MentionChip {
 /** A chip's look: its kind, except that a CSS chip is a class (blue, the paint brush) or a variable (purple, the swatches). */
 export const CHIP_STYLES = ['file', 'skill', 'builtin', 'component', 'member', 'element', 'class', 'variable', 'asset', 'code', 'page', 'layout'] as const;
 export type ChipStyle = (typeof CHIP_STYLES)[number];
-
-/** The colour each look takes: the chip tokens the rest of the app uses for the same thing. */
-export const CHIP_STYLE_COLOURS: Readonly<Record<ChipStyle, 'purple' | 'green' | 'blue'>> = {
-  file: 'purple',
-  skill: 'purple',
-  builtin: 'purple',
-  component: 'green',
-  member: 'green',
-  element: 'purple',
-  class: 'blue',
-  variable: 'purple',
-  asset: 'purple',
-  code: 'purple',
-  page: 'purple',
-  layout: 'purple',
-};
 
 export const CHIP_STYLE_ICONS: Readonly<Record<ChipStyle, typeof FileIcon>> = {
   file: FileIcon,
@@ -393,11 +376,6 @@ export function chipCountOf(segments: ComposerSegments): number {
 /** The chips `AI_LIMITS.mentionsMax` bounds: those the host expands (files, skills, built-ins), not the reference chips. */
 export function hostChipCountOf(segments: ComposerSegments): number {
   return segments.filter((segment) => segment.kind === 'chip' && isHostChip(segment.chip)).length;
-}
-
-/** The component, element and member chips, bounded by `REFERENCE_CHIPS_MAX`. */
-export function referenceChipCountOf(segments: ComposerSegments): number {
-  return segments.filter((segment) => segment.kind === 'chip' && isReferenceChip(segment.chip)).length;
 }
 
 /** Whether one more `chip` still fits its bound. */

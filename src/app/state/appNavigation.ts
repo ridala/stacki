@@ -18,15 +18,11 @@ import { createCoalescedRun } from '../../lib/coalescedRun';
 import { onWindowReturn } from '../../lib/windowReturn';
 import { cleanError } from '../../lib/cleanError';
 import { toEditorPageState, carriedParse, type OpenFile } from '../../editor/pageState';
-import {
-  addRecentProject,
-  openProject,
-  pendingProject,
-  previewProjectCommit,
-  resolveProjectImport,
-  stopProjectCommitPreview,
-  watchProject,
-} from '../../ipc/appBridge';
+import { checkProjectDependencies } from '../../features/dependencies/dependencyBridge';
+import { addRecentProject, pendingProject, previewProjectCommit, resolveProjectImport, stopProjectCommitPreview, watchProject } from '../../ipc/appBridge';
+import { chooseSiteFolder } from '../../features/welcome/welcomeBridge';
+import { receiveOpenedFolder } from '../../features/welcome/FolderDropHost';
+import { findLandingPage, takeLandingPage } from '../../features/deepLink/landingPage';
 import { componentEntry } from '../model/pageGestures';
 import { offerStyleMoveRecovery } from './styleMoveRecovery';
 import { windowHeld } from '../../ui/busyLock';
@@ -43,15 +39,21 @@ import {
   useFlushing,
   useOpenFile,
 } from './appLifecycle';
+import { usePreviewServer } from './appPreviewServer';
+import { useComponentPickPanel } from './componentPickPanel';
 
 // Notices, the dev server and the project’s lifecycle.
 export function useLifecycle(coreState: ReturnType<typeof useCoreState>) {
   const assetPickScope = useAssetPick(coreState);
+  // A Switch component… from the Frontmatter manager opens the Components panel to choose (componentPickPanel.ts).
+  useComponentPickPanel(coreState.setLeftTab);
   const toasts = useToasts();
   const devEvents = useDevEvents(coreState, assetPickScope);
   const scans = useScans(coreState);
   const previewStart = usePreviewStart(coreState, toasts, assetPickScope);
   const withBranchChange = useBranchPreview(coreState, previewStart.startPreview);
+  // Start, Stop, Restart and the restart after a config or package change (appPreviewServer.ts).
+  usePreviewServer(coreState, toasts, previewStart.startPreview);
   const savers = useSavers(toasts, coreState);
   const flushing = useFlushing(savers, coreState, toasts);
   const openFileScope = useOpenFile(flushing, toasts, coreState, scans);
@@ -107,6 +109,9 @@ export function useSelectPage(lifecycle: ReturnType<typeof useLifecycle>, coreSt
           if (!started) {
             showToast(translate('shell.navigation.watchFailedHint'), 'error');
           }
+          // Once main knows the open project: its packages are checked, and installed when missing or out of date.
+          // Every open asks, View › Reload Stacki included (features/dependencies).
+          void checkProjectDependencies(projectPath).catch((error: unknown) => showToast(cleanError(error), 'error'));
         })
         .catch((error: unknown) => {
           showToast(translate('shell.navigation.watchFailed', { message: cleanError(error) }), 'error');
@@ -120,8 +125,18 @@ export function useSelectPage(lifecycle: ReturnType<typeof useLifecycle>, coreSt
       void offerStyleMoveRecovery(projectPath, { translate, showToast, rescan });
 
       const remembered = options.keepLayout === true ? bootSnapshotFor(projectPath)?.pageName : undefined;
+      // A `stacki://` link may name the page to land on (features/deepLink/landingPage.ts); one it names that is not here is said.
+      const landing = takeLandingPage(projectPath);
+      const linked = landing === undefined ? undefined : findLandingPage(result.pages, landing);
+      if (landing !== undefined && linked === undefined) {
+        showToast(translate('deepLink.page.missing'), 'info');
+      }
       const first =
-        result.pages.find((page) => page.name === remembered) || result.pages.find((page) => page.name === 'index.astro') || result.pages[0] || undefined;
+        linked ||
+        result.pages.find((page) => page.name === remembered) ||
+        result.pages.find((page) => page.name === 'index.astro') ||
+        result.pages[0] ||
+        undefined;
       if (first) {
         // Opening a page reports its own failures as toasts.
         void selectPage(first);
@@ -172,11 +187,20 @@ export function useProjectMenu(
       }
     });
     const openFromMenu = async (): Promise<void> => {
-      const picked = await openProject();
-      const next = !picked.canceled && 'projectPath' in picked ? picked.projectPath : undefined;
-      if (!next) {
+      const picked = await chooseSiteFolder();
+      if (!picked.ok) {
+        throw new Error(picked.error);
+      }
+      const choice = picked.value;
+      if (choice.kind === 'canceled') {
         return;
       }
+      // Anything but a project of its own is answered by the screen on show, as for a dropped folder.
+      if (choice.kind !== 'astro') {
+        receiveOpenedFolder(choice);
+        return;
+      }
+      const next = choice.projectPath;
       // Nothing open yet: this IS the welcome screen's own button.
       if (!projectRef.current) {
         await loadProject(next);

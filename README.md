@@ -17,6 +17,7 @@ MIT licensed — fork it, build on it, ship your own version.
 - **Git & GitHub** — the branch chip in the title bar shows the current branch and dirty state. From its dropdown you can switch branches, create branches, commit, push, or publish a brand-new repo to GitHub (via the `gh` CLI).
 - **Tell an AI what's selected** — **⇧⌘C** copies whatever the canvas has selected as the trail of `file:line-range` pointers that leads to it: the page, each component drilled into on the way down, then the node itself. Paste that into Claude Code or any AI chat that can read the project and it knows exactly which markup you mean.
 - **Code fallback** — pages with markup too complex for the visual model open in a code editor instead, still with live preview.
+- **Open links** — a `stacki://open?repo=…` link or button in your own tool, a web page or a terminal opens a project in Desktop, always after a confirmation; **Git panel → ⋯ → Copy open link** makes one for the open project ([docs/deep-links.md](docs/deep-links.md)).
 - **New project.** Choose "Start from Lumos", "Start from shadcn", or "Start from Astro". Stacki creates the site and installs its dependencies. A new shadcn site opens on Style Gallery and includes a Component Gallery page. Set Astro’s `site` option to your public URL before deploying so the sitemap, canonical links, and social image URLs use that domain.
 
 ## Running in development
@@ -153,6 +154,10 @@ Issues and pull requests are welcome. A few notes:
   that exposes secrets to code from a fork.
 - Report security issues privately to the maintainer rather than opening a
   public issue.
+
+## Verification and validation
+
+A lean, nothing-required plan for stronger real-app verification is in [`docs/verification/`](./docs/verification/README.md). It is a proposal; none of it is built and none of it blocks a change.
 
 ## Requirements
 

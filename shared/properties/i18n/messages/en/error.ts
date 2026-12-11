@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'Those files have no path on this computer to upload from.',
   'error.bridge.sanityUnreachable': 'Could not reach Sanity sign-in. Please try again.',
   'error.cms.connectionSaveFailed': 'Could not save the connection.',
-  'error.cms.fileTooLarge': 'This file is too large to edit here (over 2 MB).',
   'error.cms.invalidJson': 'Not valid JSON — {detail}',
   'error.component.alreadyThere': 'a file is already there',
   'error.component.foreignFiles': 'This folder holds files that are not components, so it is left alone.',
@@ -42,9 +41,11 @@ export const messages = {
   'error.componentRename.restored': 'The rename failed and every file was put back: {detail}',
   'error.componentRename.same': 'Choose a different name or folder.',
   'error.componentRename.unreadable': '{file} mentions this component but cannot be read safely, so nothing was changed. Fix that file first.',
+  'error.documents.changedWhileSaving': '{name} changed in another program while saving, so your change was not written.',
   'error.documents.createFailed': 'Could not create {file}',
   'error.documents.createRaced': '{file} changed as it was created',
   'error.documents.exists': '{file} already exists',
+  'error.documents.fileInUse': 'Another program is using {name}. Try again in a moment.',
   'error.documents.flushFailed': '{file} was saved, but its folder could not be flushed: {reason}',
   'error.documents.lockFailed': 'Could not lock {file}: {reason}',
   'error.documents.lockHeld': '{file} is being saved by another program',
@@ -136,6 +137,8 @@ export const messages = {
   'error.terminal.outsideProject': 'Terminal can only open inside the current project.',
   'error.thumbnails.devServerSlow': 'the dev server did not start in time',
   'error.thumbnails.noDependencies': 'This project has no dependencies installed yet.',
+  'error.project.yarnPlugAndPlay':
+    'This project’s packages were installed with Yarn Plug’n’Play, which Stacki can’t preview yet. Set nodeLinker to node-modules in .yarnrc.yml, install again and reopen.',
 } as const satisfies CatalogOf<`error.${string}`>;
 
 export type MessageKey = keyof typeof messages;

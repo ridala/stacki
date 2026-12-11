@@ -161,6 +161,15 @@ export const messages = {
   'styleModel.embed.card.followCanvasFollow': 'Suivre la taille du canevas (0)',
   'styleModel.embed.card.followCanvasHold': 'Ne plus suivre la taille du canevas (0)',
   'styleModel.embed.card.other': 'Autres',
+  'styleModel.embed.card.pinNamed': 'Épingler {location}',
+  'styleModel.embed.card.pinRowTip': 'Épingler : continuer d’écrire les styles ici pendant que vous sélectionnez d’autres éléments (Shift+Enter)',
+  'styleModel.embed.card.pinnedTip': 'Les styles sont épinglés à {location}. Cliquez pour désépingler',
+  'styleModel.embed.card.pinQueryElsewhereTip':
+    'Épinglé à {location}, mais cette requête est écrite dans {current}, donc les styles y vont. Cliquez pour désépingler',
+  'styleModel.embed.card.pinUnreachableTip':
+    'Épinglé à {location}, qui ne peut pas contenir de styles pour cette sélection, donc les styles vont dans {current}. Cliquez pour désépingler',
+  'styleModel.embed.card.unpinNamed': 'Désépingler {location}',
+  'styleModel.embed.card.unpinRowTip': 'Épinglé : les styles vont ici. Cliquez pour désépingler (Shift+Enter)',
   'styleModel.embed.card.context': 'Contexte de style',
   'styleModel.embed.card.editQuery': 'Modifier {query}',
   'styleModel.embed.card.fetching': 'Récupération des intégrations…',
@@ -299,6 +308,9 @@ export const messages = {
   'styleModel.inline.branch.whenSet': 'quand {name} est défini',
   'styleModel.inline.label': 'Styles en ligne',
   'styleModel.inline.reason.componentUnreadable': 'Le composant qui écrit ce style n’a pas pu être lu.',
+  'styleModel.inline.reason.componentDrops': '{file} ne transmet pas de style à son élément ; un style en ligne serait donc ignoré ici.',
+  'styleModel.inline.reason.componentWrites':
+    '{file} écrit lui-même le style de cet élément ; un style propre à cette instance serait perdu ou remplacerait celui du composant.',
   'styleModel.inline.reason.fromProp': 'Une branche donne une valeur issue d’une propriété plutôt qu’un texte : elle se modifie dans les Réglages.',
   'styleModel.inline.reason.onlyChain': 'Seule une chaîne de conditions, chacune donnant un texte ou un modèle, peut être modifiée ici.',
   'styleModel.inline.reason.rendersNothing': 'Cet attribut style n’affiche rien.',

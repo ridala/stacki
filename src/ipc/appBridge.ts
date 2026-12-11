@@ -1,3 +1,4 @@
+import { parseDevRestartNotice, type DevRestartNotice } from '../../shared/ipc/devRestart';
 import { sendPageEditWithRetry } from './saveRetry';
 import { parseAstroFileChanges, type AstroFileChange } from '../../shared/properties/astroFileChanges';
 import { parsePreviewFailure } from '../../shared/ipc/previewFailure';
@@ -23,7 +24,7 @@ import type { EditBatchRequest, EditRequest } from '../../shared/engine/editRequ
 import { parsePageEditResult, type PageEditError, type PageEdited } from '../../shared/ipc/pageSave';
 import { parsePreviewVerdict, type PreviewRender, type PreviewVerdict } from '../../shared/page/previewToken';
 import type { Result } from '../../shared/core/result';
-import { parseOptionalMessageRef } from '../../shared/core/i18n/messageReference';
+import { editTrace } from '../lib/editTrace';
 
 export interface PageChangeEvent {
   readonly external: boolean;
@@ -102,10 +103,6 @@ export function pendingProject(): Promise<string | undefined> {
   return window.avb.pendingProject().then((input) => optional(pathText)(input));
 }
 
-export function openProject(): Promise<IpcResults['project:openDialog']> {
-  return window.avb.openProjectDialog().then(parseProjectDialog);
-}
-
 export function readAppSettings(): Promise<{ readonly sound: boolean }> {
   return window.avb.settings().then((input) => {
     const sound = record(input)['sound'];
@@ -127,7 +124,11 @@ export function watchProject(projectPath: string): Promise<boolean> {
 export function editProjectPage(request: EditRequest): Promise<Result<PageEdited, PageEditError>> {
   const payload = parseIpcPayload('page:edit', request);
   return sendPageEditWithRetry(payload, {
-    send: (attempt) => window.avb.editPage(attempt).then(parsePageEditResult),
+    send: (attempt) =>
+      window.avb.editPage(attempt).then((reply: unknown) => {
+        editTrace.mark('ipc answered');
+        return parsePageEditResult(reply);
+      }),
   });
 }
 
@@ -335,6 +336,38 @@ export function createProjectComponent(input: CreateComponentInput): Promise<Ipc
   });
 }
 
+export function wrapProjectFrameworkComponent(input: {
+  readonly projectPath: string;
+  readonly name: string;
+  readonly importPath: string;
+  readonly exportKind: 'default' | 'named';
+  readonly framework: 'react' | 'vue' | 'svelte';
+}): Promise<IpcResults['component:wrapFramework']> {
+  const payload = parseIpcPayload('component:wrapFramework', input);
+  return window.avb.wrapFrameworkComponent(payload).then((raw) => {
+    const value = record(raw);
+    if (value['ok'] === true) {
+      const wrapped = record(value['value']);
+      return {
+        ok: true,
+        value: {
+          path: pathText(wrapped['path']),
+          rel: pathText(wrapped['rel']),
+          name: text(wrapped['name']),
+        },
+      };
+    }
+    const error = record(value['error']);
+    return {
+      ok: false,
+      error: {
+        code: text(error['code']),
+        message: text(error['message']),
+      },
+    };
+  });
+}
+
 /** Undo of creating a component: delete its file while it holds the bytes it
  *  was created with (`checksum`), or regardless when `force` (the person said so). */
 export function discardProjectComponent(input: {
@@ -419,23 +452,6 @@ export function previewProjectCommit(projectPath: string, reference: string): Pr
   });
 }
 
-export function restoreProjectFile(projectPath: string, reference: string, path: string): Promise<IpcResults['git:restoreFile']> {
-  const payload = parseIpcPayload('git:restoreFile', { projectPath, ref: reference, path });
-  return window.avb.gitRestoreFile(payload).then((input) => {
-    const value = record(input);
-    const ok = boolean(value['ok']);
-    const missing = optional(boolean)(value['missing']);
-    const message = optional(text)(value['message']);
-    const messageRef = parseOptionalMessageRef(value['messageRef']);
-    return {
-      ok,
-      ...(missing === undefined ? {} : { missing }),
-      ...(message === undefined ? {} : { message }),
-      ...(messageRef === undefined ? {} : { messageRef }),
-    };
-  });
-}
-
 export function restoreProjectVersion(projectPath: string, reference: string): Promise<IpcResults['git:restoreProject']> {
   const payload = parseIpcPayload('git:restoreProject', { projectPath, ref: reference });
   return window.avb.gitRestoreProject(payload).then((input) => {
@@ -450,6 +466,10 @@ export function onAppProgress(callback: (message: string | undefined) => void): 
 
 export function onPreviewFailed(callback: (url: string) => void): () => void {
   return window.avb.onPreviewFailed((input) => callback(parsePreviewFailure(input)));
+}
+
+export function onDevRestart(callback: (notice: DevRestartNotice) => void): () => void {
+  return window.avb.onDevRestart((input) => callback(parseDevRestartNotice(input)));
 }
 
 export function onDevExit(callback: (log: string) => void): () => void {
@@ -513,25 +533,6 @@ function parseDevProbe(input: unknown): IpcResults['dev:probe'] {
     throw new Error('Dev probe status must be an integer');
   }
   return { ok: boolean(value['ok']), status: Number(status) };
-}
-
-function parseProjectDialog(input: unknown): IpcResults['project:openDialog'] {
-  // Legacy bridges returned null when the native dialog was cancelled.
-  if (input === null) {
-    return { canceled: true };
-  }
-  const value = record(input);
-  if (value['canceled'] === true) {
-    return { canceled: true };
-  }
-  if (value['projectPath'] !== undefined) {
-    return { canceled: false, projectPath: pathText(value['projectPath']) };
-  }
-  if (value['error'] !== undefined) {
-    const errorRef = parseOptionalMessageRef(value['errorRef']);
-    return errorRef === undefined ? { canceled: false, error: text(value['error']) } : { canceled: false, error: text(value['error']), errorRef };
-  }
-  throw new Error('Project dialog result must contain a project path, error, or cancellation');
 }
 
 function parseUsageFile(input: unknown): WireUsageFile {

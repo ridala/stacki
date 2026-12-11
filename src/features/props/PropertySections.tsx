@@ -24,7 +24,6 @@ import { useTranslate } from '../../lib/i18n/useTranslate';
 import { ENGLISH_TRANSLATE } from '../../../shared/properties/i18n/englishTranslator';
 import type { MessageKey, Translator } from '../../../shared/properties/i18n/messageRef';
 import {
-  BracesIcon,
   CalendarIcon,
   DropletIcon,
   FieldNumberIcon,
@@ -61,6 +60,7 @@ import ListField from './ListField';
 import PropField from './PropField';
 import type { FieldDefinition } from './propRules';
 import './loopSettings.css';
+import { CodeBraceButton } from '../../ui/CodeBraceButton';
 
 export type { ListShape };
 
@@ -99,18 +99,7 @@ export function PropertyFlagsFields(props: PropertyFlags & { readonly onChange: 
 export function CodeTypeToggle(props: { readonly open: boolean; readonly onToggle: () => void }) {
   const translate = useTranslate();
   const action = props.open ? translate('props.sections.useControls') : translate('props.sections.editCodeType');
-  return (
-    <button
-      type="button"
-      className={`prop-expr-toggle property-code-toggle${props.open ? ' on' : ''}`}
-      aria-pressed={props.open}
-      aria-label={action}
-      title={action}
-      onClick={props.onToggle}
-    >
-      <BracesIcon size={12} />
-    </button>
-  );
+  return <CodeBraceButton className="property-code-toggle" label={action} pressed={props.open} onClick={props.onToggle} />;
 }
 
 /** The TypeScript written for the prop, in the highlighted code field. */
@@ -199,11 +188,7 @@ const ITEM_KIND_GROUPS: Readonly<Record<ItemFieldKind, MessageKey>> = {
 export function itemKindOptions(kinds: readonly ItemFieldKind[], translate: Translator = ENGLISH_TRANSLATE): readonly DropdownOption<ItemFieldKind>[] {
   return kinds.map((kind) => ({ value: kind, label: itemFieldTitle(kind, translate), group: translate(ITEM_KIND_GROUPS[kind]), icon: ITEM_KIND_ICONS[kind] }));
 }
-
-/** What the type dropdown lists: every kind, and on the last level of fields only the kinds that hold one value, since a list or group there has no room for fields. */
-export const ITEM_KIND_OPTIONS = itemKindOptions(ITEM_FIELD_KINDS);
 const PLAIN_KINDS = ITEM_FIELD_KINDS.filter((kind) => kind !== 'list' && kind !== 'group');
-export const ITEM_KIND_OPTIONS_PLAIN = itemKindOptions(PLAIN_KINDS);
 
 // The field's trigger is narrow, and its longest title needs room beside the icon and the chevron.
 const ITEM_FIELD_MENU_WIDTH_PX_MIN = 148;
@@ -315,7 +300,7 @@ function ItemFieldRow(props: Omit<RowsProps, 'parent'> & { readonly field: ItemF
           type="button"
           className="loop-settings-remove"
           aria-label={translate('props.sections.removeField')}
-          title={translate('ui.remove')}
+          data-tooltip={translate('ui.remove')}
           disabled={siblingCount <= 1}
           onClick={remove}
         >

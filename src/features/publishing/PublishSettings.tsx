@@ -1,4 +1,19 @@
 import { usePublishSettingsConfig } from './usePublishSettingsConfig';
+import { PublishCustomFields } from './PublishCustomFields';
+import { PublishDestinations, type InvalidDestination } from './PublishDestinations';
+import { ManualHosting } from './PublishManualHosting';
+import { ScriptListField, TextField } from './publishFields';
+import { useCustomHostInfo } from './useCustomHostInfo';
+import {
+  readStoredDestinations,
+  useDestinationDefaults,
+  useDestinationSettings,
+  type DestinationSettings,
+  type StoredDestinations,
+} from './useDestinationSettings';
+import { linkDraft, NO_LINK_DRAFTS, saveDeployLinks, settingsRefusal, type LinkDrafts } from './saveDeployLinks';
+import { findMissingDestinationField, type MissingDestinationField } from '../../../shared/properties/publishMissing';
+import { destinationLabelProblem, type Destination, type DestinationId, type LabelProblem } from '../../../shared/properties/publishDestinations';
 import { PublishedSiteField } from './PublishedSiteField';
 import { PublishWorkflow } from './PublishWorkflow';
 import { ErrorToast } from '../../ui/ErrorToast';
@@ -12,10 +27,18 @@ import { UploadCloudIcon } from '../../ui/Icons';
 import { PublishConnections } from './PublishConnections';
 import { useEffect, useRef, useState } from 'react';
 import { readMetadata, writeMetadata } from '../../ipc/projectMetadataBridge';
-import { DEFAULT_PUBLISH_CONFIG, parsePublishConfig, parsePublishSource, type PublishConfig, type Hosting } from '../../../shared/properties/publishConfig';
+import {
+  DEFAULT_PUBLISH_CONFIG,
+  parsePublishConfig,
+  parsePublishSource,
+  publishDefaultTarget,
+  type PublishConfig,
+  type Hosting,
+} from '../../../shared/properties/publishConfig';
 import { findMissingPublishField, type MissingPublishField } from '../../../shared/properties/publishMissing';
 import { PublishInvalidFieldContext } from './publishInvalidField';
 import { PublishSettingsRebaseContext } from './setUpWorker';
+import { PRODUCTION_LINK } from '../../../shared/properties/publishDeployLink';
 import { reportErrorToast } from '../../ui/errorNotices';
 import { cleanError } from '../../lib/cleanError';
 import { useTranslate, useTranslateDescribed } from '../../lib/i18n/useTranslate';
@@ -28,7 +51,7 @@ interface Props {
 type SettingsState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'error'; readonly message: string }
-  | { readonly kind: 'ready'; readonly base: string | undefined; readonly config: PublishConfig };
+  | { readonly kind: 'ready'; readonly base: string | undefined; readonly config: PublishConfig; readonly destinations: StoredDestinations };
 
 export function PublishSettings(props: Props) {
   const translate = useTranslate();
@@ -36,11 +59,11 @@ export function PublishSettings(props: Props) {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    void readMetadata(props.projectPath, 'publish')
-      .then((file) => {
+    void Promise.all([readMetadata(props.projectPath, 'publish'), readStoredDestinations(props.projectPath)])
+      .then(([file, destinations]) => {
         const config = parsePublishSource(file.source);
         if (active) {
-          setState({ kind: 'ready', base: file.source, config });
+          setState({ kind: 'ready', base: file.source, config, destinations });
         }
       })
       .catch((error: unknown) => {
@@ -138,22 +161,32 @@ function PublishSettingsForm({
 }) {
   const translate = useTranslate();
   const { config, changeConfig: setConfig, changeHosting, discoveringHosting } = usePublishSettingsConfig(projectPath, stored);
+  const destinations = useDestinationSettings(stored.destinations);
+  const [drafts, setDrafts] = useState<LinkDrafts>(NO_LINK_DRAFTS);
+  const { info, removeLink } = useCustomHostInfo(projectPath, {
+    needed: config.customHosting !== undefined || destinations.destinations.length > 0,
+  });
+  const destinationDefaults = useDestinationDefaults(config, destinations, info, translate('publish.destination.defaultLabel'));
+  const cards = useExpandedDestinations();
   const [repository, setRepository] = useState<Extract<RepositoryRequest, { action: 'connect' }>>();
   const [repositoryBusy, setRepositoryBusy] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
-  const [refused, setRefused] = useState<{ readonly field: MissingPublishField; readonly attempt: number }>();
+  const [refused, setRefused] = useState<{ readonly problem: MissingSetting; readonly attempt: number }>();
   const { error, saving, save, rebase } = usePublishSettingsSave({
     projectPath,
     config,
     base: stored.base,
     repository,
+    destinations,
+    drafts,
     close,
     translate,
-    refuse: (field) => setRefused({ field, attempt: (refused?.attempt ?? 0) + 1 }),
+    refuse: (problem) => setRefused({ problem, attempt: (refused?.attempt ?? 0) + 1 }),
+    reveal: cards.reveal,
   });
   // The mark clears itself: it shows only while the refused field is still the first one missing.
-  const missing = findMissingPublishField(config);
-  const invalidField = refused !== undefined && !missing.ok && missing.error.field === refused.field ? refused.field : undefined;
+  const missing = findMissingSetting(config, editableDestinations(destinations));
+  const invalid = refused !== undefined && sameSetting(missing, refused.problem) ? refused.problem : undefined;
   useEffect(() => {
     // Each refused Save brings the empty field into view, even when it was already marked.
     if (refused !== undefined) {
@@ -163,7 +196,7 @@ function PublishSettingsForm({
     }
   }, [refused]);
   return (
-    <PublishInvalidFieldContext.Provider value={invalidField}>
+    <PublishInvalidFieldContext.Provider value={invalid?.place === 'production' ? invalid.field : undefined}>
       <PublishSettingsRebaseContext.Provider value={rebase}>
         <div className="publish-settings-scroll" ref={scroll}>
           <fieldset className="modal-body publish-fields" disabled={saving || repositoryBusy}>
@@ -175,21 +208,65 @@ function PublishSettingsForm({
                 provider="github"
                 value={config.githubAccount}
                 change={(githubAccount) => setConfig({ ...config, githubAccount })}
-              />
-              <PublishRepositories
-                key={config.githubAccount}
-                projectPath={projectPath}
-                account={config.githubAccount}
-                selection={repository}
-                change={setRepository}
-                busy={setRepositoryBusy}
-              />
+              >
+                {config.githubAccount !== '' && (
+                  <PublishRepositories
+                    key={config.githubAccount}
+                    projectPath={projectPath}
+                    account={config.githubAccount}
+                    selection={repository}
+                    change={setRepository}
+                    busy={setRepositoryBusy}
+                  />
+                )}
+              </PublishConnections>
             </section>
             <section className="publish-settings-section" aria-label={translate('publish.settings.hosting')}>
-              <HostingFields projectPath={projectPath} hosting={config.hosting} discoveringHosting={discoveringHosting} change={changeHosting} />
-              <PublishedSiteField config={config} change={setConfig} />
+              <HostingFields
+                projectPath={projectPath}
+                config={config}
+                discoveringHosting={discoveringHosting}
+                change={changeHosting}
+                changeConfig={setConfig}
+              />
+              {config.customHosting === undefined ? (
+                <PublishedSiteField config={config} change={setConfig} />
+              ) : (
+                <PublishCustomFields
+                  config={config}
+                  custom={config.customHosting}
+                  change={setConfig}
+                  info={info}
+                  draft={linkDraft(drafts, PRODUCTION_LINK)}
+                  changeDraft={(draft) => setDrafts({ ...drafts, [PRODUCTION_LINK]: draft })}
+                  removeLink={() => void removeLink(PRODUCTION_LINK)}
+                />
+              )}
             </section>
-            <AdvancedFields config={config} setConfig={setConfig} />
+            <PublishDestinations
+              projectPath={projectPath}
+              access={destinations.access}
+              production={config}
+              destinations={destinations.destinations}
+              full={destinations.full}
+              expanded={cards.expanded}
+              toggle={cards.toggle}
+              add={() => {
+                const added = destinationDefaults.add();
+                if (added !== undefined) {
+                  cards.reveal(added);
+                }
+              }}
+              remove={destinations.remove}
+              change={destinations.change}
+              changeHost={destinationDefaults.changeHost}
+              info={info}
+              drafts={drafts}
+              changeDraft={(id, draft) => setDrafts({ ...drafts, [id]: draft })}
+              removeLink={(id) => void removeLink(id)}
+              invalid={invalid?.place === 'destination' ? invalid : undefined}
+            />
+            {config.customHosting?.deploy !== 'github' && <AdvancedFields config={config} setConfig={setConfig} />}
             {error && <ErrorToast message={error} />}
           </fieldset>
         </div>
@@ -225,21 +302,34 @@ function PublishTargetToggle({
 }) {
   const translate = useTranslate();
   const other = target === 'github' ? 'hosting' : 'github';
-  const lastEnabled = config.defaultTarget === target;
+  const fromGitHub = config.customHosting?.deploy === 'github';
+  const enabled = publishDefaultTarget(config);
+  const lastEnabled = enabled === target;
+  const why = fromGitHub ? 'publish.custom.targetAuto' : lastEnabled ? 'publish.settings.keepOneDestination' : undefined;
   return (
-    <label className="publish-target-card" title={lastEnabled ? translate('publish.settings.keepOneDestination') : undefined}>
+    <label className="publish-target-card" data-tooltip={why === undefined ? undefined : translate(why)}>
       {target === 'github' ? <PublishProviderIcon provider="github" /> : <UploadCloudIcon />}
       <span>{target === 'github' ? 'GitHub' /* i18n-ignore: product name. */ : translate('publish.settings.hosting')}</span>
       <input
         className="publish-target-switch"
         type="checkbox"
         role="switch"
-        checked={config.defaultTarget !== other}
-        disabled={lastEnabled}
+        checked={enabled !== other}
+        disabled={lastEnabled || fromGitHub}
         onChange={(event) => setConfig({ ...config, defaultTarget: event.currentTarget.checked ? 'all' : other })}
       />
     </label>
   );
+}
+
+/** Which destination cards are open. With one destination its card is always open; these are for several. */
+function useExpandedDestinations() {
+  const [expanded, setExpanded] = useState<ReadonlySet<DestinationId>>(new Set());
+  return {
+    expanded,
+    toggle: (id: DestinationId) => setExpanded((previous) => new Set(previous.has(id) ? [...previous].filter((entry) => entry !== id) : [...previous, id])),
+    reveal: (id: DestinationId) => setExpanded((previous) => new Set([...previous, id])),
+  };
 }
 
 function usePublishSettingsSave({
@@ -247,12 +337,18 @@ function usePublishSettingsSave({
   config,
   base: initialBase,
   repository,
+  destinations,
+  drafts,
   close,
   translate,
   refuse,
+  reveal,
 }: {
   readonly translate: Translator;
-  readonly refuse: (field: MissingPublishField) => void;
+  readonly refuse: (problem: MissingSetting) => void;
+  readonly reveal: (id: DestinationId) => void;
+  readonly destinations: DestinationSettings;
+  readonly drafts: LinkDrafts;
   readonly projectPath: string;
   readonly config: PublishConfig;
   readonly base: string | undefined;
@@ -264,16 +360,29 @@ function usePublishSettingsSave({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   async function save() {
-    const missing = findMissingPublishField(config);
-    if (!missing.ok) {
+    const missing = findMissingSetting(config, editableDestinations(destinations));
+    if (missing !== undefined) {
       // Said as a toast (never a paragraph) that names the field; the form marks it and takes the person to it.
-      reportErrorToast(translate(MISSING_FIELD_MESSAGES[missing.error.field]));
-      refuse(missing.error.field);
+      reportErrorToast(missingMessage(missing, destinations.destinations, translate));
+      if (missing.place === 'destination') {
+        reveal(missing.id);
+      }
+      refuse(missing);
       return;
     }
     setSaving(true);
     try {
       const validated = validateSettings(config);
+      // Everything that can be refused is refused before anything is written.
+      const refusal = settingsRefusal(validated, destinations, drafts);
+      if (refusal !== undefined) {
+        if (refusal.destination !== undefined) {
+          reveal(refusal.destination);
+        }
+        reportErrorToast(translateDescribed(refusal.problem));
+        return;
+      }
+      await destinations.save(projectPath);
       const written = await writeMetadata(projectPath, {
         kind: 'publish',
         source: JSON.stringify(validated, undefined, 2) + '\n',
@@ -287,6 +396,12 @@ function usePublishSettingsSave({
           return;
         }
       }
+      // Last, because a link is bound to the repository connected above.
+      const linkProblem = await saveDeployLinks(projectPath, validated, destinations, drafts);
+      if (linkProblem !== undefined) {
+        setError(translate('publish.settings.savedWithError', { message: translateDescribed(linkProblem) }));
+        return;
+      }
       close();
     } catch (failure: unknown) {
       setError(cleanError(failure));
@@ -299,21 +414,25 @@ function usePublishSettingsSave({
 
 function HostingFields({
   projectPath,
-  hosting,
+  config,
   discoveringHosting,
   change,
+  changeConfig,
 }: {
   readonly projectPath: string;
-  readonly hosting: Hosting;
+  readonly config: PublishConfig;
   readonly discoveringHosting: boolean;
   readonly change: (value: Hosting) => void;
+  readonly changeConfig: (config: PublishConfig) => void;
 }) {
   const translate = useTranslate();
+  const { hosting } = config;
+  const custom = config.customHosting !== undefined;
   return (
     <>
       <div className="publish-field" aria-busy={discoveringHosting}>
         <span className="publish-label">{translate('publish.settings.provider')}</span>
-        <Dropdown<Hosting['provider'] | undefined>
+        <Dropdown<Hosting['provider'] | 'custom' | undefined>
           ariaLabel={translate('publish.settings.provider')}
           placeholder={translate('publish.settings.providerChecking')}
           options={[
@@ -329,74 +448,34 @@ function HostingFields({
             },
             { value: 'vercel', label: 'Vercel' /* i18n-ignore: product name. */, icon: <PublishProviderIcon provider="vercel" /> },
             { value: 'netlify', label: 'Netlify' /* i18n-ignore: product name. */, icon: <PublishProviderIcon provider="netlify" /> },
+            { value: 'custom', label: translate('publish.custom.provider'), icon: <PublishProviderIcon provider="custom" /> },
           ]}
           menuClassName="publish-dropdown"
           livePreview={false}
-          value={discoveringHosting ? undefined : hosting.provider === 'cloudflare-workers' ? 'cloudflare' : hosting.provider}
+          value={discoveringHosting ? undefined : custom ? 'custom' : hosting.provider === 'cloudflare-workers' ? 'cloudflare' : hosting.provider}
           onChange={(provider) => {
-            if (provider !== undefined) {
+            if (provider === 'custom') {
+              if (!custom) {
+                // A new hosting object also ends any hosting discovery still running.
+                changeConfig({ ...config, hosting: { provider: 'none' }, customHosting: { deploy: 'github' } });
+              }
+            } else if (provider !== undefined) {
               change(emptyHosting(provider));
             }
           }}
         />
       </div>
-      {hosting.provider === 'none' ? (
-        <div className="publish-field">
-          <span className="publish-label">{translate('publish.hosting.project')}</span>
-          <button className="dd-trigger" aria-label={translate('publish.hosting.project')} disabled>
-            <span className="dd-label dim">{translate('publish.settings.chooseProviderFirst')}</span>
-          </button>
-        </div>
-      ) : (
+      {custom || hosting.provider === 'none' ? undefined : (
         <PublishConnections
           key={hosting.provider === 'cloudflare-workers' ? 'cloudflare' : hosting.provider}
           projectPath={projectPath}
           provider={hosting.provider === 'cloudflare-workers' ? 'cloudflare' : hosting.provider}
           value={hosting}
           change={change}
+          workerSetup="now"
         />
       )}
     </>
-  );
-}
-
-function TextField({ label, value, change }: { readonly label: string; readonly value: string; readonly change: (value: string) => void }) {
-  return (
-    <label>
-      {label}
-      <input value={value} maxLength={256} onChange={(event) => change(event.target.value)} />
-    </label>
-  );
-}
-
-function ScriptField({
-  label,
-  values,
-  change,
-}: {
-  readonly label: string;
-  readonly values: readonly string[];
-  readonly change: (values: readonly string[]) => void;
-}) {
-  const [draft, setDraft] = useState(values.join(', '));
-  return (
-    <label>
-      {label}
-      <input
-        value={draft}
-        maxLength={808}
-        onChange={(event) => {
-          const value = event.target.value;
-          setDraft(value);
-          change(
-            value
-              .split(',')
-              .map((entry) => entry.trim())
-              .filter(Boolean),
-          );
-        }}
-      />
-    </label>
   );
 }
 
@@ -407,17 +486,20 @@ function AdvancedFields({ config, setConfig }: { readonly config: PublishConfig;
       <summary>{translate('publish.common.advanced')}</summary>
       <div className="publish-advanced-fields">
         <ManualHosting hosting={config.hosting} change={(hosting) => setConfig({ ...config, hosting })} />
-        <TextField
-          label={translate('publish.settings.advanced.buildScript')}
-          value={config.buildScript}
-          change={(buildScript) => setConfig({ ...config, buildScript })}
-        />
-        <ScriptField
+        {config.customHosting?.deploy !== 'link' && (
+          // A deploy link's host does its own build, so there is no local build to name.
+          <TextField
+            label={translate('publish.settings.advanced.buildScript')}
+            value={config.buildScript}
+            change={(buildScript) => setConfig({ ...config, buildScript })}
+          />
+        )}
+        <ScriptListField
           label={translate('publish.settings.advanced.beforePublish')}
           values={config.beforePublish}
           change={(beforePublish) => setConfig({ ...config, beforePublish })}
         />
-        <ScriptField
+        <ScriptListField
           label={translate('publish.settings.advanced.afterPublish')}
           values={config.afterPublish}
           change={(afterPublish) => setConfig({ ...config, afterPublish })}
@@ -425,53 +507,6 @@ function AdvancedFields({ config, setConfig }: { readonly config: PublishConfig;
         <p className="hint-text">{translate('publish.settings.advanced.scriptsHint')}</p>
       </div>
     </details>
-  );
-}
-
-function CloudflareFields({
-  hosting,
-  change,
-}: {
-  readonly hosting: Extract<Hosting, { provider: 'cloudflare' }>;
-  readonly change: (hosting: Hosting) => void;
-}) {
-  const translate = useTranslate();
-  return (
-    <>
-      <TextField label={translate('publish.settings.advanced.pagesProject')} value={hosting.project} change={(project) => change({ ...hosting, project })} />
-      <TextField label={translate('publish.settings.advanced.productionBranch')} value={hosting.branch} change={(branch) => change({ ...hosting, branch })} />
-      <TextField
-        label={translate('publish.settings.advanced.outputDirectory')}
-        value={hosting.directory}
-        change={(directory) => change({ ...hosting, directory })}
-      />
-    </>
-  );
-}
-
-function ManualHosting({ hosting, change }: { readonly hosting: Hosting; readonly change: (hosting: Hosting) => void }) {
-  const translate = useTranslate();
-  return (
-    <>
-      {hosting.provider === 'cloudflare' && <CloudflareFields hosting={hosting} change={change} />}
-      {hosting.provider === 'netlify' && (
-        <TextField label={translate('publish.settings.advanced.netlifySite')} value={hosting.siteId} change={(siteId) => change({ ...hosting, siteId })} />
-      )}
-      {hosting.provider === 'vercel' && (
-        <>
-          <TextField
-            label={translate('publish.settings.advanced.vercelOrganization')}
-            value={hosting.organizationId}
-            change={(organizationId) => change({ ...hosting, organizationId })}
-          />
-          <TextField
-            label={translate('publish.settings.advanced.vercelProject')}
-            value={hosting.projectId}
-            change={(projectId) => change({ ...hosting, projectId })}
-          />
-        </>
-      )}
-    </>
   );
 }
 
@@ -520,10 +555,88 @@ const MISSING_FIELD_MESSAGES = {
   cloudflareAccount: 'publish.settings.missing.cloudflareAccount',
   hostingProject: 'publish.settings.missing.hostingProject',
   vercelOrganization: 'publish.settings.missing.vercelOrganization',
+  deployScript: 'publish.settings.missing.deployScript',
   buildScript: 'publish.settings.missing.buildScript',
 } as const satisfies Record<MissingPublishField, MessageKey>;
 
+const MISSING_DESTINATION_MESSAGES = {
+  environment: 'publish.destination.missing.environment',
+  worker: 'publish.destination.missing.worker',
+  branch: 'publish.destination.missing.branch',
+  alias: 'publish.destination.missing.alias',
+  script: 'publish.destination.missing.script',
+  cloudflareAccount: 'publish.destination.missing.cloudflareAccount',
+  hostingProject: 'publish.destination.missing.hostingProject',
+  vercelOrganization: 'publish.destination.missing.vercelOrganization',
+} as const satisfies Record<MissingDestinationField, MessageKey>;
+
+const LABEL_MESSAGES = {
+  blank: 'publish.destination.labelProblem.blank',
+  invalid: 'publish.destination.labelProblem.invalid',
+  reserved: 'publish.destination.labelProblem.reserved',
+  taken: 'publish.destination.labelProblem.taken',
+} as const satisfies Record<LabelProblem, MessageKey>;
+
+/** The first thing Save still needs, in the order the form shows it. */
+type MissingSetting =
+  | { readonly place: 'production'; readonly field: MissingPublishField }
+  | (InvalidDestination & { readonly place: 'destination'; readonly label?: LabelProblem });
+
+function editableDestinations(settings: DestinationSettings): readonly Destination[] {
+  return settings.access === 'supported' ? settings.destinations : [];
+}
+
+function findMissingSetting(config: PublishConfig, destinations: readonly Destination[]): MissingSetting | undefined {
+  const production = findMissingPublishField(config);
+  if (!production.ok) {
+    return { place: 'production', field: production.error.field };
+  }
+  for (const [index, destination] of destinations.entries()) {
+    const { id } = destination;
+    // Each label is compared with those above it, so the later of two alike is the one marked.
+    const label = destinationLabelProblem(
+      destination.label,
+      destinations.slice(0, index).map((other) => other.label),
+    );
+    if (label !== undefined) {
+      return { place: 'destination', id, field: 'label', label };
+    }
+    const field = findMissingDestinationField(destination);
+    if (!field.ok) {
+      return { place: 'destination', id, field: field.error.field };
+    }
+  }
+  return undefined;
+}
+
+function sameSetting(left: MissingSetting | undefined, right: MissingSetting): boolean {
+  if (left === undefined || left.field !== right.field) {
+    return false;
+  }
+  if (left.place === 'production') {
+    return right.place === 'production';
+  }
+  return right.place === 'destination' && left.id === right.id;
+}
+
+function missingMessage(missing: MissingSetting, destinations: readonly Destination[], translate: Translator): string {
+  if (missing.place === 'production') {
+    return translate(MISSING_FIELD_MESSAGES[missing.field]);
+  }
+  const label = destinations.find((destination) => destination.id === missing.id)?.label.trim() ?? '';
+  if (missing.field === 'label') {
+    return translate(LABEL_MESSAGES[missing.label ?? 'blank'], { label });
+  }
+  return translate(MISSING_DESTINATION_MESSAGES[missing.field], { label });
+}
+
 function validateSettings(config: PublishConfig): PublishConfig {
   const saved = config.publishedSite;
-  return parsePublishConfig(saved === undefined ? config : { ...config, publishedSite: { ...saved, url: saved.url.trim().replace(/\/$/, '') } });
+  const trimmed = (url: string) => url.trim().replace(/\/$/, '');
+  const custom = config.customHosting;
+  return parsePublishConfig({
+    ...config,
+    ...(saved === undefined ? {} : { publishedSite: { ...saved, url: trimmed(saved.url) } }),
+    ...(custom?.siteUrl === undefined ? {} : { customHosting: { ...custom, siteUrl: trimmed(custom.siteUrl) } }),
+  });
 }

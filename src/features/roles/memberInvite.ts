@@ -157,16 +157,6 @@ export function rolesChangeMessage(change: RolesChange): string {
   }
 }
 
-/** What the person sees after Invite: where to sign in, and for Access the reminder that Cloudflare must allow them too. */
-export type InviteResult =
-  | {
-      readonly kind: 'sign-in-link';
-      readonly link: string;
-      readonly provider: 'github' | 'google' | 'oidc' | 'access' | 'custom';
-      readonly accessReminder: boolean;
-    }
-  | { readonly kind: 'passkey-link'; readonly link: string; readonly expiresAt: number };
-
 export function signInLink(origin: string): string {
   return `${origin.replace(/\/$/, '')}/studio`;
 }

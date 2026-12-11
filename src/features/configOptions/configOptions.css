@@ -1,0 +1,528 @@
+/* The Config screen: its groups and rows are the shared settings list (src/ui/settingsList/settingsList.css), in
+   the design docs/config-options.md describes, on the settings editors' frame
+   (src/ui/seo/seo.css); what is here is only what the screen adds. Nothing draws a border, a divider or a card:
+   whitespace and fills set things apart. Every side is logical, so the screen mirrors in right-to-left languages,
+   and every row wraps rather than scrolls sideways in the panel's width. */
+.config-screen {
+  gap: 18px;
+}
+.config-screen .seo-heading {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.config-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.config-search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.config-filter {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.config-filter:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.config-filter[aria-pressed='true'] {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.config-filter:disabled {
+  opacity: 0.5;
+}
+.config-filter:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+.config-filter-count {
+  color: var(--text-faint);
+  font-size: 10px;
+}
+.config-no-match {
+  padding: 8px;
+}
+
+/* The prefetch pair: two dropdowns, one under the other, each the control's full width. */
+.config-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.config-chip-code {
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+/* The option's code, swapped in by `{}`: bounded in height, scrolled inside, never wider than the row. */
+.config-code {
+  width: 100%;
+  min-width: 0;
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  font-size: 11px;
+}
+
+/* A list option as chips, with a field or a menu to add one. */
+.config-chips {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.config-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding-block: 1px;
+  padding-inline: 7px 3px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+.config-chip:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+.config-chip .code-inline {
+  padding: 0;
+  background: transparent;
+}
+.config-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  /* An enabled button never wears the disabled text colour. */
+  color: var(--text-dim);
+}
+.config-chip-remove:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.config-chip-input {
+  flex: 1 1 96px;
+  min-width: 72px;
+  padding-block: 3px;
+}
+
+/* A key/value option: a name and a value side by side, wrapping under each other in a narrow panel. */
+.config-map {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.config-map-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.config-map-row input {
+  flex: 1 1 120px;
+}
+.config-map-add {
+  align-self: flex-start;
+}
+
+.config-review-dialog {
+  width: min(560px, calc(100vw - 32px));
+}
+.config-review-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(60vh, 560px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.config-review-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* The index: one row per section, a button set apart by a hover fill only. The summary is one line, cut with "…";
+   the dialog shows all of it. */
+.config-index,
+.config-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.config-index-row,
+.config-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+}
+.config-index-row:hover,
+.config-result:hover {
+  background: var(--bg-hover);
+}
+.config-index-row:focus-visible,
+.config-result:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.config-index-icon {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+.config-index-text,
+.config-result {
+  min-width: 0;
+}
+.config-index-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+}
+.config-result {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+}
+.config-index-name,
+.config-result-label {
+  font-size: 12px;
+}
+.config-index-summary,
+.config-result-detail {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.config-index-dot {
+  flex: 0 0 auto;
+}
+.config-index-chevron {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--text-faint);
+}
+
+/* A section's dialog: sized for a form, its body scrolled inside under a header and over a footer that stay put. Rows
+   are the Props panel's field language at every width: label and "?" above a full-width control; only a switch sits
+   beside its label. */
+.popup-surface.config-section-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(720px, calc(100dvh - 48px));
+  overflow: hidden;
+  border: 0;
+}
+.config-section-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+.config-section-head {
+  display: flex;
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding-block-end: 4px;
+  /* Opaque, with the scrolled body clipped below it: nothing shows through the header. */
+  background: inherit;
+}
+.config-section-icon {
+  display: flex;
+  color: var(--text-dim);
+}
+.config-section-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+}
+.config-section-body {
+  position: relative;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.config-section-foot {
+  flex: 0 0 auto;
+  align-items: center;
+  border-top: 0;
+  background: var(--bg-input);
+}
+.config-foot-space {
+  flex: 1 1 auto;
+}
+.config-foot-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+.config-foot-action:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.config-foot-action:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+.config-foot-pending {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+/* A value set in code sits on the dialog's surface, no box around it: the code, highlighted, and `{}` at its end. */
+.config-section-body .setting-trace > .settings-read-only[data-tone='code'],
+.config-section-body .settings-row-control > .settings-read-only[data-tone='code'] {
+  padding-inline: 0;
+  background: transparent;
+}
+
+/* "More options": a quiet fold after the settings a section leads with. */
+.config-more {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-block-start: 10px;
+}
+.config-more-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-start;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  text-align: start;
+}
+.config-more-head:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.config-more-head:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.config-more-chevron {
+  display: flex;
+  color: var(--text-faint);
+}
+.config-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* The row "Find a setting" opened the dialog at: an accent fill that fades. */
+.settings-row[data-found='true'] {
+  animation: config-found 2.4s ease-out 1;
+}
+@keyframes config-found {
+  0%,
+  40% {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-row[data-found='true'] {
+    animation: none;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+}
+
+/* Code set in astro.config, highlighted, in a read-only value's place. */
+.config-read-only-code {
+  padding: 0;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+/* "Site and URLs": what the settings make of a page's address, one quiet line under them; a long address is cut
+   with "…" rather than widening the dialog. */
+.config-address-preview {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-input);
+  font-size: 11.5px;
+}
+.config-address-preview-label {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+.config-address-preview-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A language tag: its English name, the code muted after it. Tags wrap; a long name is cut with "…". */
+.config-locale-tag {
+  max-width: 100%;
+}
+.config-locale-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.config-locale-code {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+.config-map-row > .config-locale-choice {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+/* A topic that sets anything in astro.config: one small blue dot, the set props' blue. */
+.config-index-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+/* The set label sits where the plain label does; the blue chip is the props panel's own (.prop-label.set). */
+.config-set-label {
+  display: inline-flex;
+}
+
+/* Image address patterns: one row of fields per pattern (protocol, host, port, path) with its remove button, wrapping
+   in a narrow dialog; "Add a pattern" under them. An empty list shows one row ready to type. */
+.config-records {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.config-record {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.config-record > .dd-trigger.config-record-protocol {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 112px;
+}
+.config-record > input.config-record-hostPattern {
+  flex: 2 1 160px;
+  width: auto;
+}
+.config-record > input.config-record-port {
+  flex: 0 1 80px;
+  width: auto;
+  min-width: 64px;
+}
+.config-record > input.config-record-pathPattern {
+  flex: 1 1 120px;
+  width: auto;
+}
+.config-record input[aria-invalid='true'],
+.settings-row input.config-chip-input[aria-invalid='true'] {
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-input));
+}
+.config-record-remove,
+.config-records-add {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+}
+.config-record-remove {
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+}
+.config-records-add {
+  align-self: flex-start;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.config-record-remove:hover,
+.config-records-add:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}

@@ -3,6 +3,7 @@ import { useComponentEditing, type ComponentEditingLookup } from './state/useCom
 import { useCallback, useMemo } from 'react';
 import Settings from './settings/LazySettings';
 import { useProjectRoles } from './roles/useProjectRoles';
+import { DependencyInstallHost } from '../features/dependencies/DependencyInstallHost';
 import { type ProjectIdentity } from './appTypes';
 import { useAppScope } from './state/appComposers';
 import { lazy, Suspense, useState } from 'react';
@@ -13,6 +14,8 @@ import { WelcomeView } from './shell/WelcomeView';
 import PanelBoundary from '../ui/PanelBoundary';
 import { componentRuleFile } from '../../shared/properties/componentAccess';
 import type { ScanComponent } from '../../shared/properties/projectScan';
+import type { DataHomeHost } from '../features/props/dataHome/dataHomeHost';
+import { CodeFormatProject } from '../ui/codeFormat/projectFormatting';
 
 // The project window (the editor shell and everything only it needs) loads behind the start screen
 // (lazyShell.ts). A window that opens a project awaits it before its first render (src/main.tsx), so the first
@@ -32,6 +35,15 @@ function componentFilesOf(components: readonly ScanComponent[]): readonly string
 export default function App() {
   const scope = useAppScope();
   const actions = useUiActions(scope);
+  const [pendingSetupPath, setPendingSetupPath] = useState<string | undefined>(undefined);
+  const onOpenProjectWithSetup = useCallback(
+    (projectPath: string) => {
+      setPendingSetupPath(projectPath);
+      actions.onOpenProject(projectPath);
+    },
+    [actions],
+  );
+  const clearPendingSetup = useCallback(() => setPendingSetupPath(undefined), []);
   const defaultsCanvas = useDesktopDefaultsCanvas(scope);
   const componentEditing = useComponentEditing(scope.project?.path, scope.scan.components);
   // The project's role (.stacki/roles.json and the signed-in GitHub user) drives what the UI shows.
@@ -42,12 +54,16 @@ export default function App() {
   const app: AppView = {
     ...scope,
     ...actions,
+    onOpenProjectWithSetup,
+    pendingSetupPath,
+    clearPendingSetup,
     defaultsCanvas,
     componentEditing,
     setSelectedId: defaultsSelection(scope, defaultsCanvas),
   };
   return (
-    <>
+    // Every code editor formats for the open project (docs/formatting.md).
+    <CodeFormatProject.Provider value={app.project?.path}>
       <PanelBoundary name="Stacki" resetKey={app.project?.path}>
         <AppContent app={app} />
       </PanelBoundary>
@@ -58,8 +74,11 @@ export default function App() {
         onOpenFile={(rel) => void app.openProjectFile(rel)}
         onRecordUndo={app.pushCommand}
         componentFiles={componentFiles}
+        showToast={app.showToast}
       />
-    </>
+      {/* Installs the project's packages when it opens without them (shared/ipc/dependencyInstall.ts). */}
+      <DependencyInstallHost projectPath={app.project?.path} />
+    </CodeFormatProject.Provider>
   );
 }
 
@@ -89,6 +108,9 @@ function ShellHost({ app, project }: { readonly app: AppView; readonly project: 
 type AppScope = ReturnType<typeof useAppScope>;
 export type AppView = AppScope &
   ReturnType<typeof useUiActions> & {
+    readonly onOpenProjectWithSetup: (projectPath: string) => void;
+    readonly pendingSetupPath: string | undefined;
+    readonly clearPendingSetup: () => void;
     readonly defaultsCanvas: ReturnType<typeof useDesktopDefaultsCanvas>;
     /** How each component's text is edited (.stacki/components.json lineBreaks, richText). */
     readonly componentEditing: ComponentEditingLookup;
@@ -97,6 +119,8 @@ export type ShellView = AppView &
   CanvasRoute & {
     readonly bindContext: BindContext;
     readonly project: ProjectIdentity;
+    /** Where a bound value is kept and how to open it there (desktopDataHomes.ts); undefined with no file open. */
+    readonly dataHomes: DataHomeHost | undefined;
   };
 
 // A void callback over an async action, for props typed to return nothing: the child

@@ -13,14 +13,17 @@ import { APP_SETTINGS_FILE } from './files/appSettingsFile';
 import { BREAKPOINT_SYNC_FILE } from './files/breakpointSyncFile';
 import { BREAKPOINTS_FILE } from './files/breakpointsFile';
 import { CLI_FILE } from './files/cliFile';
+import { CMS_VIEWS_FILE_SCHEMA } from './files/cmsViewsFile';
 import { COMPONENT_CANVAS_FILE_SCHEMA } from './files/componentCanvasFile';
 import { COMPONENT_SOURCES_FILE } from './files/componentSourcesFile';
 import { COMPONENTS_FILE } from './files/componentsFile';
 import { FOLDERS_FILE } from './files/foldersFile';
+import { FORMATTING_FILE } from './files/formattingFile';
 import { GUIDE_FILE } from './files/guideFile';
 import { INSTRUCTIONS_FILE } from './files/instructionsFile';
 import { PAGES_FILE } from './files/pagesFile';
 import { PUBLISH_FILE } from './files/publishFile';
+import { PUBLISH_DESTINATIONS_FILE } from './files/publishDestinationsFile';
 import { ROLES_FILE } from './files/rolesFile';
 import { STYLES_FILE } from './files/stylesFile';
 import { VARIABLES_FILE } from './files/variablesFile';
@@ -32,14 +35,17 @@ export const STACKI_FILES: readonly FileSchema[] = [
   BREAKPOINT_SYNC_FILE,
   BREAKPOINTS_FILE,
   CLI_FILE,
+  CMS_VIEWS_FILE_SCHEMA,
   COMPONENT_CANVAS_FILE_SCHEMA,
   COMPONENT_SOURCES_FILE,
   COMPONENTS_FILE,
   FOLDERS_FILE,
+  FORMATTING_FILE,
   GUIDE_FILE,
   INSTRUCTIONS_FILE,
   PAGES_FILE,
   PUBLISH_FILE,
+  PUBLISH_DESTINATIONS_FILE,
   ROLES_FILE,
   STYLES_FILE,
   VARIABLES_FILE,

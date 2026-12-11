@@ -12,6 +12,7 @@ import { CheckIcon, CopyIcon, PencilIcon, RefreshIcon } from '../../../ui/Icons'
 import { ChatText } from '../ChatText';
 import { useCopy, type CopyState } from '../../../ui/copyText';
 import { SentAttachments } from './SentAttachments';
+import type { LoadSentImage } from './SentImageViewer';
 import { exceedsClamp, fullTimeLabel, timeLabel } from './messageModel';
 import './chrome.css';
 
@@ -34,8 +35,11 @@ export function UserMessage({
   foldText,
   onEdit,
   onResend,
+  loadImage,
   ...fold
 }: FoldProps & {
+  /** Reads the full copy of a sent image for the viewer; absent: only the stored preview can be shown. */
+  readonly loadImage?: LoadSentImage | undefined;
   readonly text: string;
   readonly attachments: readonly ChatAttachmentName[];
   readonly at: number | undefined;
@@ -57,7 +61,7 @@ export function UserMessage({
     <div className="ai-message ai-message-user ai-msg ai-msg-user">
       <div className="ai-msg-bubble">
         <div className={`ai-user-text ai-msg-body${folding.folded ? ' ai-msg-folded' : ''}`}>{partsView ?? text}</div>
-        <SentAttachments attachments={attachments} />
+        <SentAttachments attachments={attachments} loadImage={loadImage} />
         <ShowMore folding={folding} />
       </div>
       {/* The actions sit below the bubble, never on its edge, so they cannot overlap or clip the text. */}
@@ -144,25 +148,25 @@ function MessageToolbar({
   return (
     <div className="ai-msg-toolbar" role="toolbar" aria-label={translate('ai.message.actions')}>
       {time !== undefined && (
-        <time className="ai-msg-time" dateTime={new Date(at ?? 0).toISOString()} title={fullTimeLabel(at, formatDate)}>
+        <time className="ai-msg-time" dateTime={new Date(at ?? 0).toISOString()} data-tooltip={fullTimeLabel(at, formatDate)}>
           {time}
         </time>
       )}
-      <button className="ai-msg-action" title={copyTitle(state, translate)} aria-label={translate('ai.message.copy')} onClick={() => copy(text)}>
+      <button className="ai-msg-action" data-tooltip={copyTitle(state, translate)} aria-label={translate('ai.message.copy')} onClick={() => copy(text)}>
         {state === 'copied' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
       </button>
       {onEdit !== undefined && (
-        <button className="ai-msg-action" title={translate('ai.message.editTitle')} aria-label={translate('ai.message.edit')} onClick={onEdit}>
+        <button className="ai-msg-action" data-tooltip={translate('ai.message.editTitle')} aria-label={translate('ai.message.edit')} onClick={onEdit}>
           <PencilIcon size={14} />
         </button>
       )}
       {onResend !== undefined && (
-        <button className="ai-msg-action" title={translate('ai.message.resendTitle')} aria-label={translate('ai.message.resend')} onClick={onResend}>
+        <button className="ai-msg-action" data-tooltip={translate('ai.message.resendTitle')} aria-label={translate('ai.message.resend')} onClick={onResend}>
           <RefreshIcon size={14} />
         </button>
       )}
       {onRetry !== undefined && (
-        <button className="ai-msg-action" title={translate('ai.message.retryTitle')} aria-label={translate('ai.message.retry')} onClick={onRetry}>
+        <button className="ai-msg-action" data-tooltip={translate('ai.message.retryTitle')} aria-label={translate('ai.message.retry')} onClick={onRetry}>
           <RefreshIcon size={14} />
         </button>
       )}

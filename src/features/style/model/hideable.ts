@@ -178,6 +178,3 @@ export function serializeHideable<T>(rows: ReadonlyArray<Hideable<T>>, sep: ',' 
   // your only filter therefore still leaves it recoverable.
   return shown ? out : `none ${out}`;
 }
-
-/** Whether every layer is hidden — the caller may prefer to clear the property. */
-export const allHidden = <T>(rows: ReadonlyArray<Hideable<T>>): boolean => rows.length > 0 && rows.every((row) => row.hidden);

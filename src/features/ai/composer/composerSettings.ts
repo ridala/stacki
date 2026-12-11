@@ -19,6 +19,8 @@ export interface ComposerSettings {
   readonly reset: () => void;
   /** Something is remembered for this agent, so "Reset to defaults" has something to do. */
   readonly canReset: boolean;
+  /** Present when the agent's installed CLI is too old to list today's models: the menu offers to update it. */
+  readonly cliUpdate?: { readonly version: string; readonly busy: boolean; readonly run: () => void };
   /** Each agent's state for the badge in the agent list; absent where nothing is known. */
   readonly agentBadges?: Readonly<Partial<Record<AgentId, 'ready' | 'sign-in' | 'not-installed' | 'installing'>>>;
 }
@@ -48,10 +50,4 @@ export function planOption(settings: ComposerSettings): ChatOption | undefined {
 /** The name the agent gives the option's current choice, or undefined when the value is not one of its choices. */
 export function currentChoiceName(option: ChatOption | undefined): string | undefined {
   return option?.choices.find((choice) => choice.value === option.currentValue)?.name;
-}
-
-/** The ids of the options that hold the mode (Claude's mode, and Codex's plan switch beside it). */
-export function modeOptionIds(agent: AgentId): readonly string[] {
-  const modes = AGENT_PRESENTATION[agent].modes;
-  return modes.planOptionId === undefined ? [modes.optionId] : [modes.optionId, modes.planOptionId];
 }

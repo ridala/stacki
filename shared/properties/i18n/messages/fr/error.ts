@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'Ces fichiers n’ont pas de chemin sur cet ordinateur à partir duquel les envoyer.',
   'error.bridge.sanityUnreachable': 'Impossible d’atteindre la connexion Sanity. Veuillez réessayer.',
   'error.cms.connectionSaveFailed': 'Impossible d’enregistrer la connexion.',
-  'error.cms.fileTooLarge': 'Ce fichier est trop volumineux pour être modifié ici (plus de 2 Mo).',
   'error.cms.invalidJson': 'JSON non valide — {detail}',
   'error.component.alreadyThere': 'un fichier s’y trouve déjà',
   'error.component.foreignFiles': 'Ce dossier contient des fichiers qui ne sont pas des composants, il reste donc intact.',
@@ -46,9 +45,11 @@ export const messages = {
   'error.componentRename.same': 'Choisissez un autre nom ou dossier.',
   'error.componentRename.unreadable':
     '{file} mentionne ce composant mais ne peut pas être lu en toute sécurité, donc rien n’a été modifié. Corrigez d’abord ce fichier.',
+  'error.documents.changedWhileSaving': '{name} a changé dans un autre programme pendant l’enregistrement, donc votre modification n’a pas été écrite.',
   'error.documents.createFailed': 'Impossible de créer {file}',
   'error.documents.createRaced': '{file} a changé pendant sa création',
   'error.documents.exists': '{file} existe déjà',
+  'error.documents.fileInUse': 'Un autre programme utilise {name}. Réessayez dans un instant.',
   'error.documents.flushFailed': '{file} a été enregistré, mais son dossier n’a pas pu être synchronisé : {reason}',
   'error.documents.lockFailed': 'Impossible de verrouiller {file} : {reason}',
   'error.documents.lockHeld': '{file} est en cours d’enregistrement par un autre programme',
@@ -142,4 +143,6 @@ export const messages = {
   'error.terminal.outsideProject': 'Le terminal ne peut s’ouvrir qu’à l’intérieur du projet actuel.',
   'error.thumbnails.devServerSlow': 'le serveur de développement n’a pas démarré à temps',
   'error.thumbnails.noDependencies': 'Ce projet n’a pas encore de dépendances installées.',
+  'error.project.yarnPlugAndPlay':
+    'Les paquets de ce projet ont été installés avec Yarn Plug’n’Play, que Stacki ne peut pas encore prévisualiser. Réglez nodeLinker sur node-modules dans .yarnrc.yml, réinstallez puis rouvrez le projet.',
 } as const satisfies CatalogOf<MessageKey>;

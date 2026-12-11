@@ -37,13 +37,6 @@ export function resendCanvasOutlineMode(): void {
   tellCanvas({ type: HIGHLIGHT_MESSAGE, highlight });
 }
 
-export function subscribeCanvasOutlineMode(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
 // How the latest deep hover's node is labelled, by its canvas path: the frame says it
 // with the hover (previewRuntime.ts), and the outline reads it to draw the node as the
 // editor draws one with its component open (PreviewOverlays.tsx).

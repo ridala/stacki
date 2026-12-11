@@ -18,39 +18,17 @@ export interface SuiteOptions {
   // `renderer`: reads the renderer bundle (dist/renderer), so a run that names
   // this suite builds it. The full gate always builds it (gatePlan.ts).
   readonly build?: 'renderer';
+  // `nightly`: an endurance suite that proves the app survives a long session,
+  // not that one change is right. It leaves the full gate, the CI shards and
+  // the pre-push gate, and runs in its own tier (`npm test -- --tier=nightly`):
+  // every night on all three platforms (nightly.yml) and on every release
+  // candidate, whose final job needs it, so a release cannot ship past a red
+  // one (candidate.yml). Every suite is in exactly one tier (testTiers.test.ts).
+  readonly tier?: 'nightly';
 }
 
-// Node warns when it reads a typeless .ts module as ESM; the suites that load
-// one through esbuild's output would print it on every run.
-const QUIET_TYPELESS = ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON'];
-
 export const TEST_SUITES: Readonly<Record<string, SuiteOptions>> = {
-  'test/electron/preload/hoverCost.test.js': {
-    phase: 'alone',
-    flaky: 'measures hover cost in milliseconds; a loaded machine can miss the budget',
-  },
-  'test/renderer/style/popoverDropdown.test.js': {
-    phase: 'alone',
-    flaky: 'drives a real window, whose focus another window can take',
-  },
-  // A stylesheet read that starts before an edit can land after it under load
-  // and restore the old value; until that race is understood, it runs where
-  // its timing assumptions hold.
-  'test/renderer/style/selectorWell.test.js': { phase: 'alone' },
-  'test/electron/project/thumbs.test.js': { phase: 'alone', runner: 'electron' },
-  // Both hold the longest event-loop block to lagMsBound(). In the pool, fifteen other suites share a CI runner's
-  // three or four cores, so the process is descheduled mid-slice and the measured block is the neighbours' work,
-  // not this code's (331 ms on a macOS runner for slices that take about 30 ms alone). Alone, it measures the code.
-  'test/electron/handlers/projectScale.test.ts': { phase: 'alone' },
-  'test/renderer/ui/astroEditorScale.test.js': { phase: 'alone' },
-  // Loads an app page over the real `stacki-app:` scheme, which only Electron has.
-  'test/electron/handlers/appFrameFetch.test.js': { runner: 'electron' },
-  // Loads the UI kit inside an app frame over the real `stacki-app:` scheme, which only Electron has.
-  'test/electron/handlers/appUiKitServe.test.js': { runner: 'electron' },
-  // Samples pixels around an overlay frame composited by real Chromium, which only Electron has.
-  'test/electron/handlers/appFrameTransparency.test.js': { runner: 'electron' },
-  'test/scripts/build/buildLayout.test.ts': { build: 'renderer' },
-  'test/renderer/app/viteModules.test.ts': { nodeArguments: ['--experimental-vm-modules'] },
-  'test/renderer/content/contentFields.test.js': { nodeArguments: QUIET_TYPELESS },
-  'test/renderer/variables/fluid.test.js': { nodeArguments: QUIET_TYPELESS },
+  // Drives a real Design mode window through timed waits (a copy drawn within 100 ms, panels within 30 s).
+  // Long endurance session, so it runs in the nightly tier rather than the every-run gate.
+  'test/renderer/app/designMode/designModePagesSoak.test.js': { phase: 'alone', tier: 'nightly' },
 };

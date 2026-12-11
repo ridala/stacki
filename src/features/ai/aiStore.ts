@@ -29,6 +29,7 @@ import { applyRemember, NO_REMEMBERED_SETTINGS, type RememberedSettings } from '
 import type {
   ChatEvent,
   ChatId,
+  ChatImageId,
   ChatList,
   ChatOption,
   ChatSection,
@@ -63,6 +64,7 @@ import {
   aiChats,
   aiChatUpdate,
   aiCompact,
+  aiChatImage,
   aiDiff,
   aiInstallAgent,
   aiMentions,
@@ -221,6 +223,8 @@ export interface AiState {
   readonly agents: readonly AgentAvailability[];
   /** Each agent's settings as it last reported them (models, efforts), for a chat not started yet. */
   readonly agentOptions: ReadonlyMap<AgentId, readonly ChatOption[]>;
+  /** The agents whose own CLI is being updated now. */
+  readonly updating: ReadonlySet<AgentId>;
   /** The settings last used per agent (mode, model, effort, switches): what a new chat starts with and shows in its first frame. */
   readonly remembered: RememberedSettings;
   /** The project's chats in display order (pinned first within a section, then by rank), archived ones included. */
@@ -268,6 +272,7 @@ const INITIAL: AiState = {
   trusted: false,
   agents: [],
   agentOptions: new Map(),
+  updating: new Set(),
   remembered: NO_REMEMBERED_SETTINGS,
   chats: [],
   sections: [],
@@ -343,18 +348,6 @@ export async function loadAiProject(projectPath: string): Promise<void> {
     drafts: chats.ok ? withStoredDrafts(current.drafts, chats.value.chats, readStoredDrafts(projectPath)) : current.drafts,
     ...failureFields(firstFailure(agents, chats)),
   }));
-}
-
-export function resetAiStore(): void {
-  answeringPermissions.clear();
-  unsubscribe?.();
-  unsubscribe = undefined;
-  if (persistTimer !== undefined) {
-    clearTimeout(persistTimer);
-    persistTimer = undefined;
-  }
-  projectSession = Symbol();
-  state = INITIAL;
 }
 
 /** Re-reads the chat list from the main process; for changes whose reply is one chat but which move others (pin, archive, create). */
@@ -594,6 +587,12 @@ export async function moveSection(section: SectionId, target: { readonly before:
 /** The `@` picker's rows for `query`: project files and skills. A failure is the caller's to show or ignore. */
 export function mentionCandidates(query: string, kinds: readonly MentionKind[]): Promise<AiReply<readonly MentionCandidate[]>> {
   return aiMentions({ projectPath: requireProject(), query, kinds });
+}
+
+/** The full copy of an image `chat` was sent, as a data URL; undefined when it is no longer kept. */
+export async function readSentImage(chat: ChatId, image: ChatImageId): Promise<string | undefined> {
+  const reply = await aiChatImage({ projectPath: requireProject(), chat, image });
+  return reply.ok ? `data:${reply.value.mimeType};base64,${reply.value.data}` : undefined;
 }
 
 /** One pending file's text before and after a turn, for the changes card's inline diff. */
@@ -1366,6 +1365,40 @@ async function settleSignedIn(next: SetupState): Promise<void> {
     agents: fresh ?? current.agents,
     setups: new Map([...current.setups, [next.agent, next]]),
   }));
+}
+
+/** `outdated`: the update ran, or ended, and the CLI in use is still too old to list today's models. */
+export type CliUpdateOutcome = 'updated' | 'outdated';
+
+/**
+ * Updates the agent's own CLI, then reads the agents again: the app reads the installed version to say whether it
+ * worked, and asks an updated CLI for its models. undefined: nothing to say (one is running, or the failure is shown).
+ */
+export async function updateAgentCli(agent: AgentId): Promise<CliUpdateOutcome | undefined> {
+  const projectPath = requireProject();
+  if (state.updating.has(agent)) {
+    return undefined;
+  }
+  update((current) => ({ ...current, updating: new Set([...current.updating, agent]) }));
+  const reply = await aiSetup({ projectPath, agent, action: { kind: 'update' } });
+  const agents = reply.ok ? await aiAgents(projectPath) : undefined;
+  update((current) => ({ ...current, updating: new Set([...current.updating].filter((id) => id !== agent)) }));
+  if (state.projectPath !== projectPath) {
+    return undefined; // Another project opened meanwhile.
+  }
+  if (!reply.ok) {
+    fail(reply.error);
+    return undefined;
+  }
+  setSetup(reply.value);
+  if (agents?.ok !== true) {
+    return 'outdated';
+  }
+  for (const availability of agents.value.agents) {
+    setAgent(availability);
+  }
+  const now = agents.value.agents.find((entry) => entry.agent === agent);
+  return now?.state === 'ready' && now.outdatedCli === undefined ? 'updated' : 'outdated';
 }
 
 function setSetup(next: SetupState): void {

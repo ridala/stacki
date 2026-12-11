@@ -130,7 +130,7 @@ function VariableFileRow({ file, selected, onOpen, onSelect }: FileRowProps) {
   return (
     <div
       className={`cms-collection ${file.error ? 'broken' : ''} ${onlyGroup(file) && selected?.file === file.rel ? 'on' : ''}`}
-      title={file.rel}
+      data-tooltip={file.rel}
       onClick={() => {
         if (!file.groups.length) {
           return;
@@ -143,6 +143,7 @@ function VariableFileRow({ file, selected, onOpen, onSelect }: FileRowProps) {
     >
       <FileTypeIcon name={file.rel} />
       <span className="cms-collection-name">{file.name}</span>
+      {file.sourceKind !== undefined && <VariableSourceBadge kind={file.sourceKind} />}
       {onlyGroup(file) && <VariableScopeBadge scope={file.groups[0]?.scope} />}
       <span className="cms-collection-count">{file.error ? '' : translate('variables.count', { count: file.count ?? 0 })}</span>
       {!onlyGroup(file) && (
@@ -165,7 +166,7 @@ function VariableGroupRow({ group, file, index, selected, onSelect }: GroupRowPr
   return (
     <div
       className={`cms-collection ${selected && selected.file === file && selected.index === index ? 'on' : ''}`}
-      title={group.columns.map((column) => column.selector).join(',\n')}
+      data-tooltip={group.columns.map((column) => column.selector).join(',\n')}
       onClick={() => onSelect({ file, index })}
     >
       <VariableIcon size={14} />
@@ -196,6 +197,17 @@ export function fileToOpen(files: readonly VariableFile[], selected: VariableSel
   assert(onlyGroup(file) || file.groups.length === 0, 'fileToOpen: a file not opened has at most one group');
   return undefined;
 }
+function VariableSourceBadge({ kind }: { readonly kind: 'workspace' | 'library' }) {
+  const translate = useTranslate();
+  const label = kind === 'library' ? translate('variables.source.library') : translate('variables.source.workspace');
+  const detail = kind === 'library' ? translate('variables.source.libraryDetail') : translate('variables.source.workspaceDetail');
+  return (
+    <span className="vars-scope" data-tooltip={detail}>
+      {label}
+    </span>
+  );
+}
+
 function onlyGroup(file: VariableFile): boolean {
   return file.groups.length === 1;
 }

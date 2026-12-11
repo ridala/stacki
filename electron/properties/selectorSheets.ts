@@ -197,15 +197,6 @@ function offsetOf(text: string, line: number, column: number): number | undefine
   return at <= text.length ? at : undefined;
 }
 
-/** Context strings of every selector in a region, the shape a cleanup must preserve. */
-export function selectorShapes(region: StyleRegion): readonly string[] | undefined {
-  const rules = readRegionRules(region);
-  if (rules.kind === 'unreadable') {
-    return undefined;
-  }
-  return rules.selectors.map(shapeOf);
-}
-
 export function shapeOf(selector: RuleSelector): string {
   return `${selector.context}\u0000${selector.text}`;
 }

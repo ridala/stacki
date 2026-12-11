@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'Te pliki nie mają ścieżki na tym komputerze, z której można je przesłać.',
   'error.bridge.sanityUnreachable': 'Nie można połączyć się z logowaniem do Sanity. Spróbuj ponownie.',
   'error.cms.connectionSaveFailed': 'Nie można zapisać połączenia.',
-  'error.cms.fileTooLarge': 'Ten plik jest zbyt duży, aby edytować go tutaj (ponad 2 MB).',
   'error.cms.invalidJson': 'Nieprawidłowy JSON — {detail}',
   'error.component.alreadyThere': 'plik już tam jest',
   'error.component.foreignFiles': 'Ten folder zawiera pliki, które nie są komponentami, więc zostaje nietknięty.',
@@ -50,9 +49,11 @@ export const messages = {
   'error.componentRename.same': 'Wybierz inną nazwę lub folder.',
   'error.componentRename.unreadable':
     '{file} wspomina o tym komponencie, ale nie można go bezpiecznie odczytać, więc nic nie zmieniono. Najpierw napraw ten plik.',
+  'error.documents.changedWhileSaving': '{name} zmienił się w innym programie podczas zapisywania, więc Twoja zmiana nie została zapisana.',
   'error.documents.createFailed': 'Nie można utworzyć {file}',
   'error.documents.createRaced': '{file} zmienił się w trakcie tworzenia',
   'error.documents.exists': '{file} już istnieje',
+  'error.documents.fileInUse': 'Inny program używa {name}. Spróbuj ponownie za chwilę.',
   'error.documents.flushFailed': '{file} został zapisany, ale nie udało się opróżnić jego folderu: {reason}',
   'error.documents.lockFailed': 'Nie można zablokować {file}: {reason}',
   'error.documents.lockHeld': '{file} jest właśnie zapisywany przez inny program',
@@ -144,4 +145,6 @@ export const messages = {
   'error.terminal.outsideProject': 'Terminal można otworzyć tylko wewnątrz bieżącego projektu.',
   'error.thumbnails.devServerSlow': 'serwer deweloperski nie uruchomił się na czas',
   'error.thumbnails.noDependencies': 'Ten projekt nie ma jeszcze zainstalowanych zależności.',
+  'error.project.yarnPlugAndPlay':
+    'Pakiety tego projektu zainstalowano przez Yarn Plug’n’Play, którego Stacki nie potrafi jeszcze wyświetlić. Ustaw nodeLinker na node-modules w .yarnrc.yml, zainstaluj ponownie i otwórz projekt.',
 } as const satisfies CatalogOf<MessageKey>;

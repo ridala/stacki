@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'לקבצים האלה אין נתיב במחשב הזה שאפשר להעלות ממנו.',
   'error.bridge.sanityUnreachable': 'לא ניתן להגיע להתחברות ל־Sanity. יש לנסות שוב.',
   'error.cms.connectionSaveFailed': 'שמירת החיבור נכשלה.',
-  'error.cms.fileTooLarge': 'הקובץ גדול מדי לעריכה כאן (מעל 2 MB).',
   'error.cms.invalidJson': 'JSON לא תקין: {detail}',
   'error.component.alreadyThere': 'כבר יש שם קובץ',
   'error.component.foreignFiles': 'התיקייה הזו מכילה קבצים שאינם רכיבים, ולכן לא נוגעים בה.',
@@ -47,9 +46,11 @@ export const messages = {
   'error.componentRename.restored': 'שינוי השם נכשל וכל הקבצים הוחזרו: {detail}',
   'error.componentRename.same': 'יש לבחור שם או תיקייה אחרים.',
   'error.componentRename.unreadable': '{file} מזכיר את הרכיב הזה אך אי אפשר לקרוא אותו בבטחה, ולכן דבר לא שונה. יש לתקן קודם את הקובץ הזה.',
+  'error.documents.changedWhileSaving': '{name} השתנה בתוכנה אחרת בזמן השמירה, ולכן השינוי שלך לא נכתב.',
   'error.documents.createFailed': 'לא ניתן ליצור את {file}',
   'error.documents.createRaced': '{file} השתנה בזמן יצירתו',
   'error.documents.exists': '{file} כבר קיים',
+  'error.documents.fileInUse': 'תוכנה אחרת משתמשת ב-{name}. נסו שוב בעוד רגע.',
   'error.documents.flushFailed': '{file} נשמר, אך לא ניתן היה לרוקן את התיקייה שלו: {reason}',
   'error.documents.lockFailed': 'לא ניתן לנעול את {file}: {reason}',
   'error.documents.lockHeld': '{file} נשמר כרגע על ידי תוכנה אחרת',
@@ -141,4 +142,6 @@ export const messages = {
   'error.terminal.outsideProject': 'אפשר לפתוח טרמינל רק בתוך הפרויקט הנוכחי.',
   'error.thumbnails.devServerSlow': 'שרת הפיתוח לא עלה בזמן',
   'error.thumbnails.noDependencies': 'בפרויקט הזה עדיין לא הותקנו תלויות.',
+  'error.project.yarnPlugAndPlay':
+    'החבילות של הפרויקט הותקנו עם Yarn Plug’n’Play, ו-Stacki עדיין לא יכולה להציג לו תצוגה מקדימה. הגדירו את nodeLinker ל-node-modules בקובץ ‎.yarnrc.yml, התקינו שוב ופתחו מחדש.',
 } as const satisfies CatalogOf<MessageKey>;

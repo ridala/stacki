@@ -59,6 +59,8 @@ export const DESIGN_CHANNELS: ReadonlySet<string> = new Set([
   'dev:diagnose',
   'dev:inspect',
   'dev:network',
+  // A restart stops and starts the same server on the copy (shared/ipc/devServerControl.ts).
+  'dev:restartServer',
   // The canvas's check that what it shows is what the copy's files say (read only).
   'preview:check',
   'audit:measure',
@@ -66,7 +68,7 @@ export const DESIGN_CHANNELS: ReadonlySet<string> = new Set([
   // Pages, the navigator, settings and props: the page write path, on the copy's files.
   ...['page:applySettings', 'page:create', 'page:delete', 'page:dynamicPaths', 'page:edit', 'page:editBatch', 'page:importPathFor'],
   ...['page:move', 'page:parse', 'page:planRemoveMany', 'page:planSettings', 'page:previewEdit', 'page:read', 'page:readTemplate'],
-  ...['page:rebaseImport', 'page:removeMany', 'page:retargetTemplate', 'page:revertSettings'],
+  ...['page:rebaseImport', 'page:removeMany', 'page:retargetTemplate', 'page:revertSettings', 'page:setRendering'],
   ...['pageTemplate:create', 'pageTemplate:plan', 'pageTemplate:sample', 'pagefolder:create', 'pagefolder:delete', 'pagefolder:rename'],
   // Styles, selectors and variables.
   ...['style:listAstroStyles', 'style:listFiles', 'style:readFile', 'style:removeSelectors', 'style:restoreSelectors'],
@@ -77,10 +79,10 @@ export const DESIGN_CHANNELS: ReadonlySet<string> = new Set([
   // Components.
   ...['component:classUsage', 'component:create', 'component:discard', 'component:duplicate', 'component:editProperties'],
   ...['component:planRemove', 'component:planRename', 'component:previewPropertyRemoval', 'component:properties', 'component:remove'],
-  ...['component:rename', 'component:restoreRemoved', 'component:revertProperties', 'component:revertRename', 'component:usage'],
+  ...['component:rename', 'component:restoreRemoved', 'component:revertProperties', 'component:revertRename', 'component:usage', 'component:wrapFramework'],
   // Assets, source text and the Files panel, inside the copy.
   ...['assets:convert', 'assets:delete', 'assets:dimensions', 'assets:list', 'assets:mkdir', 'assets:move', 'assets:pickUpload'],
-  ...['assets:readText', 'assets:rename', 'assets:replace', 'assets:upload', 'assets:writeText'],
+  ...['assets:importPasted', 'assets:readText', 'assets:rename', 'assets:replace', 'assets:upload', 'assets:writeText'],
   ...['src:readSymbol', 'src:readText', 'src:resolvePath', 'src:writeText'],
   ...['files:allowClose', 'files:create', 'files:find', 'files:guardClose', 'files:import', 'files:list', 'files:read'],
   ...['files:rename', 'files:transfer', 'files:trash', 'files:watch', 'files:write'],
@@ -94,11 +96,11 @@ export const DESIGN_CHANNELS: ReadonlySet<string> = new Set([
   ...['cmsRemote:references', 'cmsRemote:linkPreview', 'mediaHosting:connections', 'mediaHosting:list'],
   // Instructions are files in the copy; reading the AI panel's chats and taking a canvas picture write nothing.
   ...['instructions:list', 'instructions:read', 'instructions:create', 'instructions:createFolder', 'instructions:write'],
-  ...['ai:screenshot', 'ai:chats', 'ai:chatRead', 'ai:mentions', 'ai:sections', 'ai:pinsRead', 'ai:autoCompactGet', 'agents:list'],
+  ...['ai:screenshot', 'ai:chats', 'ai:chatRead', 'ai:chatImage', 'ai:mentions', 'ai:sections', 'ai:pinsRead', 'ai:autoCompactGet', 'agents:list'],
   // The AI panel's chat list and comment pins live in Stacki's own data folder. The agent itself (prompt, steer,
   // setup, compact, review, remember) is refused: it runs programs that could write anywhere.
   ...['ai:chatCreate', 'ai:chatUpdate', 'ai:chatDelete', 'ai:chatFork', 'ai:chatMove', 'ai:cancel', 'ai:setOption', 'ai:record', 'ai:pinsWrite'],
-  ...['mcp:read', 'mcp:readCodex', 'mcp:readText'],
+  ...['mcp:read', 'mcp:readCodex', 'mcp:readText', 'mcp:toolkit'],
   // The window's own edit commands, the clipboard, the app's settings read, the language and the updater's state.
   ...['native:copy', 'native:paste', 'native:redo', 'native:undo', 'selection:copy', 'settings:get', 'locale:set'],
   ...['update:read', 'roles:identity', 'studio:status', 'microphone:status', 'dictation:status', 'dictation:cancel'],

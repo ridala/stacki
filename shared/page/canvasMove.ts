@@ -20,6 +20,7 @@
 import { assert } from '../core/assert';
 import { LIMITS } from '../core/limits';
 import { labelsNode } from './leadingNote';
+import { splitCanvasPath } from './canvasInsert';
 
 /** Where a moved node's elements go: beside a sibling that renders elements. */
 export type CanvasMoveAnchorPlacement = 'before' | 'after';
@@ -64,6 +65,9 @@ export const CANVAS_MOVE_LIMITS = {
 const PLACED_KINDS: ReadonlySet<string> = new Set(['element', 'component']);
 
 const NODE_PATH = /^\d+(\.\d+)*$/;
+
+// Steps in the path of a node as deep as a tree goes: one per level, the root's included.
+const NODE_TRAIL_STEPS_MAX = LIMITS.treeDepthMax + 1;
 
 /**
  * The move a drop makes on the canvas, or undefined when the canvas should leave it to
@@ -210,8 +214,10 @@ export function parseCanvasMove(input: unknown): CanvasMove | undefined {
   const scope = record['scope'];
   const count = record['count'];
   const index = record['index'];
-  const from = trailOf(record['from']);
-  const parent = trailOf(record['parent']);
+  // A node's path has a step per level, so the deepest node's has one more
+  // than the deepest parent's: the parent bound is what listAt asserts.
+  const from = trailOf(record['from'], NODE_TRAIL_STEPS_MAX);
+  const parent = trailOf(record['parent'], LIMITS.treeDepthMax);
   const anchor = anchorOf(record['anchor']);
   if (typeof scope !== 'string' || scope.length > CANVAS_MOVE_LIMITS.scopeCharsMax || (scope !== '' && !scope.endsWith('|'))) {
     return undefined;
@@ -379,19 +385,6 @@ export function renumberedDeletePath(token: string, deleted: string): string {
   return target.scope + renumbered.join('.');
 }
 
-function splitCanvasPath(path: string | undefined): { readonly scope: string; readonly trail: readonly number[] } | undefined {
-  if (path === undefined) {
-    return undefined;
-  }
-  const bar = path.lastIndexOf('|');
-  const scope = bar < 0 ? '' : path.slice(0, bar + 1);
-  const local = path.slice(bar + 1);
-  if (!NODE_PATH.test(local)) {
-    return undefined;
-  }
-  return { scope, trail: local.split('.').map(Number) };
-}
-
 function findEntry(
   roots: readonly CanvasMoveNode[],
   nodeId: string,
@@ -490,8 +483,9 @@ function countNodes<Node extends { readonly children?: readonly Node[] | undefin
   return pending.length;
 }
 
-function trailOf(input: unknown): readonly number[] | undefined {
-  if (!Array.isArray(input) || input.length > LIMITS.treeDepthMax) {
+function trailOf(input: unknown, stepsMax: number): readonly number[] | undefined {
+  assert(stepsMax <= NODE_TRAIL_STEPS_MAX, 'trailOf: no path is longer than a node path');
+  if (!Array.isArray(input) || input.length > stepsMax) {
     return undefined;
   }
   const trail: number[] = [];
@@ -509,7 +503,7 @@ function anchorOf(input: unknown): CanvasMove['anchor'] | undefined {
     return undefined;
   }
   const record: Readonly<Record<string, unknown>> = Object.fromEntries(Object.entries(input));
-  const path = trailOf(record['path']);
+  const path = trailOf(record['path'], NODE_TRAIL_STEPS_MAX);
   const placement = record['placement'];
   if (path === undefined || path.length === 0) {
     return undefined;

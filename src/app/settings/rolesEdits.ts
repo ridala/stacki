@@ -16,6 +16,7 @@ import {
   type ComponentTarget,
 } from '../../../shared/properties/componentAccess';
 import { DescribedError } from '../../../shared/properties/describedError';
+import { EDITOR_PARTS, RIGHT_PANEL_FEATURES, type EditorPart, type RightPanelFeature } from '../../../shared/properties/projectRoles';
 import { ENGLISH_TRANSLATE } from '../../../shared/properties/i18n/englishTranslator';
 import { described, type Translator } from '../../../shared/properties/i18n/messageRef';
 import {
@@ -52,7 +53,7 @@ export function addRole(roles: ProjectRoles, name: string): ProjectRoles {
   );
   const next = {
     ...roles,
-    roles: [...roles.roles, { id, name: trimmed, members: [], access: NEW_ROLE_ACCESS, appPermissions: {}, pinnedApps: [], componentRules: [] }],
+    roles: [...roles.roles, { id, name: trimmed, members: [], access: NEW_ROLE_ACCESS, appPermissions: {}, pinnedApps: [], componentRules: [], editorOff: [] }],
   };
   assert(next.roles.length === roles.roles.length + 1, 'Adding a role adds one');
   return next;
@@ -94,6 +95,7 @@ export function duplicateRole(
     appPermissions: source.appPermissions,
     pinnedApps: [...source.pinnedApps],
     componentRules: source.componentRules,
+    editorOff: source.editorOff,
   };
   const at = Math.max(sourceIndex + 1, BUILT_IN_ROLE_COUNT);
   const next = { ...roles, roles: [...roles.roles.slice(0, at), copy, ...roles.roles.slice(at)] };
@@ -225,6 +227,69 @@ export function setAccess(roles: ProjectRoles, id: string, feature: AccessFeatur
     const without = role.access.filter((item) => item !== feature);
     return { ...role, access: change === 'grant' ? [...without, feature] : without };
   });
+}
+
+/**
+ * Switches editing options on (`grant`) or off (`withdraw`) for a role. They only
+ * ever take away: switching one on gives back what the role's permissions allow.
+ */
+export function setEditorParts(roles: ProjectRoles, id: string, parts: readonly EditorPart[], change: 'grant' | 'withdraw'): ProjectRoles {
+  assert(id !== ADMIN_ROLE_ID, 'Admin has every editing option and is never edited');
+  assert(parts.length > 0, 'An editing change names an option');
+  assert(parts.length <= EDITOR_PARTS.length, 'Editing options are bounded');
+  const next = updateRole(roles, id, (role) => {
+    const off = EDITOR_PARTS.filter((part) => (parts.includes(part) ? change === 'withdraw' : role.editorOff.includes(part)));
+    return { ...role, editorOff: off };
+  });
+  assert(
+    parts.every((part) => roleOf(next, id).editorOff.includes(part) === (change === 'withdraw')),
+    'Every named option is set',
+  );
+  return next;
+}
+
+/** A change in the Permissions view's Right panel section: its group switch, or one tab's row. */
+export type RightPanelChange =
+  | { readonly kind: 'panel'; readonly change: 'grant' | 'withdraw' }
+  | { readonly kind: 'tab'; readonly feature: RightPanelFeature; readonly change: 'grant' | 'withdraw' };
+
+/**
+ * Applies a Right panel change. Turning the whole panel off, by the group switch or by switching off its
+ * last tab, stores the `sidePanel` option, so the role cannot reach styles another way either; the tab
+ * grants stay, so turning the panel back on returns what it showed, and canvas pictures stay changeable.
+ */
+export function setRightPanel(roles: ProjectRoles, id: string, change: RightPanelChange): ProjectRoles {
+  assert(id !== ADMIN_ROLE_ID, 'Admin access is not editable');
+  const role = roleOf(roles, id);
+  const hidden = role.editorOff.includes('sidePanel');
+  const granted = RIGHT_PANEL_FEATURES.filter((feature) => role.access.includes(feature));
+  switch (change.kind) {
+    case 'panel': {
+      if (change.change === 'withdraw') {
+        return setEditorParts(roles, id, ['sidePanel'], 'withdraw');
+      }
+      const shown = setEditorParts(roles, id, ['sidePanel'], 'grant');
+      // A role that never had either tab gets both: a panel switched on has to show something.
+      return granted.length > 0 ? shown : setGroupAccess(shown, id, RIGHT_PANEL_FEATURES, 'grant');
+    }
+    case 'tab': {
+      if (change.change === 'grant') {
+        if (!hidden) {
+          return setAccess(roles, id, change.feature, 'grant');
+        }
+        // The panel was off: it comes back with the tab asked for, and only that one.
+        const cleared = setGroupAccess(roles, id, RIGHT_PANEL_FEATURES, 'withdraw');
+        return setEditorParts(setAccess(cleared, id, change.feature, 'grant'), id, ['sidePanel'], 'grant');
+      }
+      assert(!hidden, 'A tab of a panel that is off already reads off');
+      const others = granted.filter((feature) => feature !== change.feature);
+      return others.length > 0 ? setAccess(roles, id, change.feature, 'withdraw') : setEditorParts(roles, id, ['sidePanel'], 'withdraw');
+    }
+    default: {
+      const exhaustive: never = change;
+      return exhaustive;
+    }
+  }
 }
 
 /** Grants or withdraws a whole group of features at once: the group's "All" switch. */

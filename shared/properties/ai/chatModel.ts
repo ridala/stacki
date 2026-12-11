@@ -10,7 +10,6 @@
 import { assert } from '../../core/assert';
 import { parseMessageRef, type MessageRef } from '../../core/i18n/messageReference';
 import type { Brand } from '../../core/brand';
-import { toArray, toRecord } from '../../core/record';
 import { parseAgentId, type AgentId } from './agentIds';
 import { AI_LIMITS } from './aiLimits';
 import { PIN_LIMITS, PIN_SEND_MODES, parseSentPins, type PinSendMode, type SentPin } from './commentPinBrief';
@@ -25,6 +24,7 @@ import {
   type CodeOrReferenceChip,
   type SkillSource,
 } from './mentions';
+import { object, list, text, oneOf } from './mentions';
 
 export type ChatId = Brand<string, 'ChatId'>;
 export type TurnId = Brand<string, 'TurnId'>;
@@ -141,6 +141,20 @@ export interface ChatAttachmentName {
   readonly name: string;
   /** A small JPEG data URL of a sent image (`THUMBNAIL_PREFIX`); absent for files and in chats stored before thumbnails. */
   readonly thumbnail?: string | undefined;
+  /** The full copy of a sent image, kept beside the chat; absent in older chats, and the file may since have been removed. */
+  readonly original?: ChatImageId | undefined;
+}
+
+/** The file name of a kept image: 32 hex of its digest and its type's extension. Never a path. */
+export type ChatImageId = Brand<string, 'ChatImageId'>;
+const CHAT_IMAGE_ID = /^[0-9a-f]{32}\.(png|jpg|webp|gif)$/;
+
+export function toChatImageId(value: string): ChatImageId {
+  if (!CHAT_IMAGE_ID.test(value)) {
+    throw new Error('ChatImageId: expected <32 hex>.<png|jpg|webp|gif>');
+  }
+  assert(!value.includes('/'), 'ChatImageId: a file name, not a path');
+  return value as ChatImageId;
 }
 
 /** The only form a stored thumbnail takes: a JPEG, so the transcript never draws an unvetted media type. */
@@ -274,8 +288,6 @@ export type ChatEvent =
   | { readonly kind: 'unsupported'; readonly label: string; readonly labelRef?: MessageRef | undefined };
 
 export type UntrackedReason = 'off' | 'unavailable';
-
-export type ChatEventKind = ChatEvent['kind'];
 
 const TOOL_KINDS: readonly ToolKindName[] = ['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'other'];
 const TOOL_STATUSES: readonly ToolStatusName[] = ['pending', 'in_progress', 'completed', 'failed'];
@@ -454,7 +466,12 @@ function parseChatEventOfKind(kind: unknown, value: Record<string, unknown>): Ch
           const attachment = object(entry, 'attachment');
           const kind = oneOf(attachment['kind'], ['image', 'file'] as const, 'attachment.kind');
           const name = label(attachment['name']);
-          return attachment['thumbnail'] === undefined ? { kind, name } : { kind, name, thumbnail: thumbnailOf(kind, attachment['thumbnail']) };
+          return {
+            kind,
+            name,
+            ...(attachment['thumbnail'] === undefined ? {} : { thumbnail: thumbnailOf(kind, attachment['thumbnail']) }),
+            ...(attachment['original'] === undefined ? {} : { original: originalOf(kind, attachment['original']) }),
+          };
         }),
         at: count(value['at'], 'user.at'),
         parts: value['parts'] === undefined ? undefined : list(value['parts'], AI_LIMITS.promptPartsMax, 'user.parts').map(parseSentPart),
@@ -630,39 +647,6 @@ export function chatEventChars(event: ChatEvent): number {
   return size;
 }
 
-// ---------------------------------------------------------------------------
-// Bounded field readers (null is never a value here: these are our own files).
-// ---------------------------------------------------------------------------
-
-function object(input: unknown, name: string): Record<string, unknown> {
-  const value = toRecord(input);
-  if (value === undefined) {
-    throw new Error(`${name}: expected object`);
-  }
-  return value;
-}
-
-function list(input: unknown, max: number, name: string): readonly unknown[] {
-  const values = toArray(input);
-  if (values === undefined) {
-    throw new Error(`${name}: expected array`);
-  }
-  if (values.length > max) {
-    throw new Error(`${name}: exceeds limit`);
-  }
-  return values;
-}
-
-function text(input: unknown, max: number, name: string): string {
-  if (typeof input !== 'string') {
-    throw new Error(`${name}: expected string`);
-  }
-  if (input.length > max) {
-    throw new Error(`${name}: exceeds limit`);
-  }
-  return input;
-}
-
 /** An optional `messageRef` beside an English string: kept when well formed, dropped (English shows) when absent or damaged. */
 function optionalRef<Name extends string>(name: Name, input: unknown): { readonly [Key in Name]?: MessageRef } {
   if (input === undefined) {
@@ -677,6 +661,13 @@ function label(input: unknown): string {
 }
 
 /** An attachment's stored preview: a bounded JPEG data URL, and only on an image. Throws on anything else. */
+function originalOf(kind: 'image' | 'file', input: unknown): ChatImageId {
+  if (kind !== 'image') {
+    throw new Error('attachment.original: only an image has one');
+  }
+  return toChatImageId(text(input, AI_LIMITS.idCharsMax, 'attachment.original'));
+}
+
 function thumbnailOf(kind: 'image' | 'file', input: unknown): string {
   const value = text(input, AI_LIMITS.thumbnailCharsMax, 'attachment.thumbnail');
   if (kind !== 'image') {
@@ -722,14 +713,6 @@ function integer(input: unknown, name: string): number {
     throw new Error(`${name}: expected integer`);
   }
   return input;
-}
-
-function oneOf<T extends string>(input: unknown, allowed: readonly T[], name: string): T {
-  const found = allowed.find((candidate) => candidate === input);
-  if (found === undefined) {
-    throw new Error(`${name}: unknown value`);
-  }
-  return found;
 }
 
 function turnOf(value: Record<string, unknown>): TurnId {

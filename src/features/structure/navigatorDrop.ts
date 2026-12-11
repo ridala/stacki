@@ -33,7 +33,8 @@ export function parseNavigatorDrop(read: (type: string) => string): NavigatorDro
   }
   const id = read('avb/node');
   if (id !== '') {
-    return id.length <= LIMITS.tagNameCharsMax ? { kind: 'node', id } : undefined;
+    // A node id is its path, as long as the tree is deep: only the string ceiling bounds it.
+    return id.length <= LIMITS.ipcFieldCharsMax ? { kind: 'node', id } : undefined;
   }
   return undefined;
 }
@@ -56,6 +57,8 @@ export function navigatorHostsDrop(node: NavigatorNode): boolean {
       return true;
     case 'map':
       return node.bodyParts === undefined;
+    case 'function':
+      return false; // Each root it returns is a JavaScript site of its own, like a callback loop's.
     case 'cond':
       // The row of an `if` stands for its then branch (src/editor/branches.ts).
       return thenBranch(node) !== undefined;

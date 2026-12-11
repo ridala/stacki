@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'File tersebut tidak memiliki path di komputer ini untuk diunggah.',
   'error.bridge.sanityUnreachable': 'Tidak dapat menjangkau layanan masuk Sanity. Silakan coba lagi.',
   'error.cms.connectionSaveFailed': 'Tidak dapat menyimpan koneksi.',
-  'error.cms.fileTooLarge': 'File ini terlalu besar untuk diedit di sini (lebih dari 2 MB).',
   'error.cms.invalidJson': 'JSON tidak valid — {detail}',
   'error.component.alreadyThere': 'sudah ada file di sana',
   'error.component.foreignFiles': 'Folder ini berisi file yang bukan komponen, jadi dibiarkan apa adanya.',
@@ -42,9 +41,11 @@ export const messages = {
   'error.componentRename.same': 'Pilih nama atau folder yang berbeda.',
   'error.componentRename.unreadable':
     '{file} menyebut komponen ini tetapi tidak dapat dibaca dengan aman, jadi tidak ada yang diubah. Perbaiki file itu terlebih dahulu.',
+  'error.documents.changedWhileSaving': '{name} berubah di program lain saat disimpan, jadi perubahan Anda tidak ditulis.',
   'error.documents.createFailed': 'Tidak dapat membuat {file}',
   'error.documents.createRaced': '{file} berubah saat dibuat',
   'error.documents.exists': '{file} sudah ada',
+  'error.documents.fileInUse': 'Program lain sedang menggunakan {name}. Coba lagi sebentar lagi.',
   'error.documents.flushFailed': '{file} telah disimpan, tetapi foldernya tidak dapat di-flush: {reason}',
   'error.documents.lockFailed': 'Tidak dapat mengunci {file}: {reason}',
   'error.documents.lockHeld': '{file} sedang disimpan oleh program lain',
@@ -136,4 +137,6 @@ export const messages = {
   'error.terminal.outsideProject': 'Terminal hanya dapat dibuka di dalam proyek saat ini.',
   'error.thumbnails.devServerSlow': 'server dev tidak mulai tepat waktu',
   'error.thumbnails.noDependencies': 'Proyek ini belum memiliki dependensi yang terinstal.',
+  'error.project.yarnPlugAndPlay':
+    'Paket proyek ini dipasang dengan Yarn Plug’n’Play, yang belum bisa dipratinjau Stacki. Setel nodeLinker ke node-modules di .yarnrc.yml, pasang ulang, lalu buka kembali.',
 } as const satisfies CatalogOf<MessageKey>;

@@ -56,12 +56,6 @@ export function rememberedCounts(chat: ChatId, turn: TurnId, path: string): Chan
   return counts.get(keyOf(chat, turn, path));
 }
 
-/** Forgets everything; a new project or a test starts clean. */
-export function resetChangeDiffs(): void {
-  texts.clear();
-  counts.clear();
-}
-
 async function fetchDiff(chat: ChatId, turn: TurnId, path: string): Promise<LoadedDiff> {
   try {
     const reply = await loadChangeDiff(chat, turn, path);

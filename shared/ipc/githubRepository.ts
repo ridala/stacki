@@ -1,6 +1,14 @@
 import { assert } from '../core/assert';
 import { list, text, record, boolean, pathText } from '../core/boundary';
 import { parseOptionalMessageRef } from '../core/i18n/messageReference';
+import type { MessageRef } from '../properties/i18n/messageRef';
+import { parseNestedSitesChoice, parseWorkspaceAstroApps, type NestedSitesChoice, type WorkspaceAstroApp } from './astroCopy';
+
+export type CloneRepositoryResult =
+  | { readonly canceled: true }
+  | { readonly canceled: false; readonly error: string; readonly errorRef?: MessageRef }
+  | { readonly canceled: false; readonly projectPath: string; readonly workspaceApps?: readonly WorkspaceAstroApp[] }
+  | { readonly canceled: false; readonly nested: NestedSitesChoice };
 
 export function parseGitHubRepository(input: unknown): string {
   const value = text(input);
@@ -25,7 +33,7 @@ export function parseGitHubRepositories(input: unknown): readonly string[] {
   return repositories;
 }
 
-export function parseCloneResult(input: unknown) {
+export function parseCloneResult(input: unknown): CloneRepositoryResult {
   const value = record(input);
   if (boolean(value['canceled'])) {
     return { canceled: true as const };
@@ -36,5 +44,11 @@ export function parseCloneResult(input: unknown) {
       ? { canceled: false as const, error: text(value['error']) }
       : { canceled: false as const, error: text(value['error']), errorRef };
   }
-  return { canceled: false as const, projectPath: pathText(value['projectPath']) };
+  // A repository whose website sits in a folder of its own: the person chooses it.
+  if (value['nested'] !== undefined) {
+    return { canceled: false as const, nested: parseNestedSitesChoice(value['nested']) };
+  }
+  const projectPath = pathText(value['projectPath']);
+  const workspaceApps = value['workspaceApps'] === undefined ? undefined : parseWorkspaceAstroApps(value['workspaceApps']);
+  return workspaceApps === undefined ? { canceled: false as const, projectPath } : { canceled: false as const, projectPath, workspaceApps };
 }

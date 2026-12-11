@@ -79,6 +79,7 @@ export const messages = {
   'git.busy.pulling': 'Pullen…',
   'git.busy.switching': 'Overschakelen…',
   'git.busy.working': 'Bezig…',
+  'git.changes.discard': 'Wijzigingen in {name} negeren',
   'git.changes.more': { one: 'Nog {count} bestand niet weergegeven', other: 'Nog {count} bestanden niet weergegeven' },
   'git.changes.title': 'Wijzigingen',
   'git.chip.committed': 'Wijzigingen gecommit',
@@ -139,6 +140,11 @@ export const messages = {
   'git.conflict.toReview': '{count} te controleren',
   'git.conflict.yourEdit': 'Jouw bewerking',
   'git.conflict.yourEdits': 'Jouw bewerkingen',
+  'git.discard.body':
+    'Het bestand gaat terug naar hoe het was in de laatste commit. Alles wat je sindsdien hebt gewijzigd, gaat verloren en dit kan niet ongedaan worden gemaakt.',
+  'git.discard.confirm': 'Wijzigingen negeren',
+  'git.discard.done': 'Wijzigingen in {name} genegeerd',
+  'git.discard.title': 'Wijzigingen in {name} negeren?',
   'git.done': 'Klaar',
   'git.error.authFailed': 'GitHub heeft je aanmelding niet geaccepteerd. Meld je opnieuw aan in de publicatie-instellingen en probeer het dan opnieuw.',
   'git.error.branchExists': 'Er bestaat al een branch met die naam.',
@@ -151,6 +157,7 @@ export const messages = {
   'git.error.deleteTrunk': '“{branch}” is de branch waar alles naar terugkeert. Verwijderen zou het project zonder hoofdlijn van het werk achterlaten.',
   'git.error.deleteWorktree': '“{branch}” is uitgecheckt in een andere worktree ({path}). Sluit of verlaat die eerst.',
   'git.error.detachedHead': 'Je zit niet op een branch, dus er is niets om te versturen of te pullen. Schakel eerst over naar een branch.',
+  'git.error.folderNotInVersion': 'De map van deze website bestond nog niet in die versie, dus er valt niets te tonen of te herstellen.',
   'git.error.identityMissing':
     'Git weet nog niet wie je bent. Stel je naam en e-mailadres in (git config --global user.name en user.email) en sla dan opnieuw op.',
   'git.error.locked':
@@ -206,7 +213,7 @@ export const messages = {
   'git.file.moved.why': 'Dit bestand is verplaatst of hernoemd',
   'git.file.new': 'Nieuw',
   'git.file.new.inVersion': 'Nieuw in deze versie',
-  'git.file.new.why': 'Dit bestand is nieuw — het staat niet in de laatst opgeslagen versie',
+  'git.file.new.why': 'Dit bestand is nieuw — het staat niet in de laatste commit',
   'git.file.unknownWhy': 'Git noemt dit “{status}”',
   'git.publish.checkingCli': 'GitHub CLI controleren…',
   'git.publish.cliMissing': 'GitHub CLI (gh) is niet geïnstalleerd. Installeer het via cli.github.com en voer daarna gh auth login uit.',
@@ -244,6 +251,15 @@ export const messages = {
   'git.pull.none': 'Geen wijzigingen om te pullen',
   'git.pull.unavailable': 'GitHub kon niet worden gecontroleerd. Er wordt automatisch opnieuw geprobeerd. {message}',
   'git.pull.upToDate': 'Al up-to-date met GitHub',
+  'git.reminder.chip': 'Al {duration} niet-gecommitte wijzigingen',
+  'git.reminder.dot.due': 'Tijd om te committen: {reason}',
+  'git.reminder.dot.pending': 'Wijzigingen nog niet opgeslagen in een versie',
+  'git.reminder.hint.due': 'Gekleurde stip: er is veel werk opgestapeld. Overweeg het als versie te committen.',
+  'git.reminder.hint.pending':
+    'Grijze stip: je hebt wijzigingen die nog niet in een versie zijn opgeslagen. Na een uur, of bij {lines} gewijzigde regels, verandert de kleur.',
+  'git.reminder.lines': { one: '{count} gewijzigde regel nog niet gecommit', other: '{count} gewijzigde regels nog niet gecommit' },
+  'git.restore.fileBodyFinal':
+    'Het gaat terug naar hoe het was in “{subject}”. Je huidige versie van het bestand wordt vervangen en dit kan niet ongedaan worden gemaakt.',
   'git.studio.branchExists': 'Deze branch bestaat al.',
   'git.studio.branchGone': 'Deze branch bestaat niet meer.',
   'git.studio.branchLimit': 'Studio ondersteunt maximaal {max} branches.',

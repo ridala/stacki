@@ -14,6 +14,7 @@ import { boolean, count, digest, list, object, optional, pathText, record, text 
 import { toArray } from '../core/record';
 import { err, ok, type Result } from '../core/result';
 import { PACKAGE_MANAGERS, parseCreatePackageManager, type CreatePackageManager, type PackageManager } from '../properties/packageManager';
+import { parseCreateFormatter, type CreateFormatter } from '../properties/formatting/formatterRegistry';
 import { PROJECT_FOLDER_LIMITS, folderChoiceProblem, parseProjectFolder } from '../properties/projectFolders';
 
 export const ASTRO_COPY_LIMITS = {
@@ -21,6 +22,13 @@ export const ASTRO_COPY_LIMITS = {
   nameBytesMax: 255,
   /** Paths a reply lists by name (pages kept as plain files, entries left out); the rest are only counted. */
   reportPathsMax: 50,
+} as const satisfies Record<string, number>;
+
+export const NESTED_SITE_LIMITS = {
+  /** Astro sites one answer names. A longer list is not one to choose from; the answer then says it covers part of the folder. */
+  sitesMax: 24,
+  /** Characters of a site's `package.json` name, npm's own limit. */
+  nameCharsMax: 214,
 } as const satisfies Record<string, number>;
 
 /** What the default name adds to the picked folder's name. */
@@ -56,21 +64,63 @@ export interface AstroCopyRequest {
   readonly name: string;
 }
 
+export const WORKSPACE_ASTRO_APPS_MAX = 16;
+
+export interface WorkspaceAstroApp {
+  readonly name: string;
+  readonly relativePath: string;
+  readonly projectPath: string;
+}
+
+/** What the "Make an Astro copy" dialog starts from. */
+export interface AstroCopyOffer {
+  readonly sourcePath: string;
+  /** The picked folder's parent: where the copy goes unless the person chooses elsewhere. */
+  readonly parentPath: string;
+  /** `<folder>-astro`, the suggested name. */
+  readonly name: string;
+  /** The home folder, so a location can be shown as `~/…`. */
+  readonly homePath: string;
+}
+
+/** Whether the search for sites inside a folder read all of it, or stopped at one of its bounds. */
+export const SITE_SEARCH_REACHES = ['all', 'part'] as const;
+export type SiteSearchReach = (typeof SITE_SEARCH_REACHES)[number];
+
+/** An Astro site found inside the picked folder. */
+export interface NestedSite {
+  readonly projectPath: string;
+  /** The site's folder below the picked one, `/`-separated. */
+  readonly relative: string;
+  /** Its `package.json` name, when it has one. */
+  readonly name: string | undefined;
+}
+
+/**
+ * What the picked folder itself would have been without the sites inside it, still on offer so nothing the folder
+ * could do before is lost: open it as it is, copy it as a plain website, or nothing.
+ */
+export type NestedSitesInstead =
+  { readonly kind: 'openFolder' } | { readonly kind: 'plainWebsite'; readonly offer: AstroCopyOffer } | { readonly kind: 'nothing' };
+
+/** The picked folder is not a website's own folder, but Astro sites sit inside it. The person chooses; nothing opens unasked. */
+export interface NestedSitesChoice {
+  readonly kind: 'nestedSites';
+  readonly folderPath: string;
+  /** At least one, at most `NESTED_SITE_LIMITS.sitesMax`, in the order they are offered. */
+  readonly sites: readonly NestedSite[];
+  readonly searched: SiteSearchReach;
+  readonly instead: NestedSitesInstead;
+}
+
 /** What the picked folder turned out to be. */
 export type SiteFolderChoice =
   | { readonly kind: 'canceled' }
   | { readonly kind: 'astro'; readonly projectPath: string }
-  | {
-      readonly kind: 'plainWebsite';
-      readonly sourcePath: string;
-      /** The picked folder's parent: where the copy goes unless the person chooses elsewhere. */
-      readonly parentPath: string;
-      /** `<folder>-astro`, the suggested name. */
-      readonly name: string;
-      /** The home folder, so a location can be shown as `~/…`. */
-      readonly homePath: string;
-    }
-  | { readonly kind: 'notWebsite'; readonly folderPath: string };
+  | { readonly kind: 'workspace'; readonly workspaceRoot: string; readonly apps: readonly WorkspaceAstroApp[] }
+  | ({ readonly kind: 'plainWebsite' } & AstroCopyOffer)
+  | NestedSitesChoice
+  | { readonly kind: 'notWebsite'; readonly folderPath: string; readonly searched: SiteSearchReach };
 
 export type AstroCopyCheck = Result<{ readonly targetPath: string }, AstroCopyTargetProblem>;
 
@@ -215,6 +265,88 @@ export function parseAstroCopyRequest(input: unknown): AstroCopyRequest {
   };
 }
 
+function parseAstroCopyOffer(fields: Readonly<Record<string, unknown>>): AstroCopyOffer {
+  const name = parseAstroCopyName(fields['name']);
+  const homePath = pathText(fields['homePath']);
+  return { sourcePath: parseAbsolutePath(fields['sourcePath']), parentPath: parseAbsolutePath(fields['parentPath']), name, homePath };
+}
+
+function parseSiteSearchReach(input: unknown): SiteSearchReach {
+  const reach = SITE_SEARCH_REACHES.find((known) => known === input);
+  if (reach === undefined) {
+    throw new Error('SiteSearchReach: unknown value');
+  }
+  return reach;
+}
+
+export function parseNestedSitesChoice(input: unknown): NestedSitesChoice {
+  const fields = record(input);
+  if (fields['kind'] !== 'nestedSites') {
+    throw new Error('NestedSitesChoice.kind: unknown value');
+  }
+  const folderPath = parseAbsolutePath(fields['folderPath']);
+  const sites = list(parseNestedSite)(fields['sites']);
+  if (sites.length === 0) {
+    throw new Error('NestedSitesChoice.sites: expected at least one site');
+  }
+  if (sites.length > NESTED_SITE_LIMITS.sitesMax) {
+    throw new Error('NestedSitesChoice.sites: exceeds limit');
+  }
+  if (sites.some((site) => !isBelow(folderPath, site.projectPath))) {
+    throw new Error('NestedSitesChoice.sites: expected folders inside the picked folder');
+  }
+  return {
+    kind: 'nestedSites',
+    folderPath,
+    sites,
+    searched: parseSiteSearchReach(fields['searched']),
+    instead: parseNestedSitesInstead(fields['instead']),
+  };
+}
+
+// Both paths are absolute and normalized already, so "below" is a prefix that ends at a separator.
+function isBelow(folder: string, candidate: string): boolean {
+  assert(folder.length > 0, 'isBelow: the picked folder is a parsed absolute path');
+  assert(candidate.length > 0, 'isBelow: the site folder is a parsed absolute path');
+  if (candidate.length <= folder.length) {
+    return false;
+  }
+  if (!candidate.startsWith(folder)) {
+    return false;
+  }
+  const boundary = folder.endsWith('/') || folder.endsWith('\\') ? folder.charAt(folder.length - 1) : candidate.charAt(folder.length);
+  return boundary === '/' || boundary === '\\';
+}
+
+function parseNestedSite(input: unknown): NestedSite {
+  const fields = record(input);
+  const relative = pathText(fields['relative']);
+  if (relative.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    throw new Error('NestedSite.relative: expected a folder below the picked one');
+  }
+  const name = fields['name'] === undefined ? undefined : text(fields['name']);
+  if (name !== undefined) {
+    if (name.length === 0 || name.length > NESTED_SITE_LIMITS.nameCharsMax) {
+      throw new Error('NestedSite.name: expected a package name');
+    }
+  }
+  return { projectPath: parseAbsolutePath(fields['projectPath']), relative, name };
+}
+
+function parseNestedSitesInstead(input: unknown): NestedSitesInstead {
+  const fields = record(input);
+  const kind = fields['kind'];
+  switch (kind) {
+    case 'openFolder':
+    case 'nothing':
+      return { kind };
+    case 'plainWebsite':
+      return { kind, offer: parseAstroCopyOffer(record(fields['offer'])) };
+    default:
+      throw new Error('NestedSitesChoice.instead: unknown value');
+  }
+}
+
 export function parseSiteFolderChoice(input: unknown): SiteFolderChoice {
   const fields = record(input);
   const kind = fields['kind'];
@@ -223,16 +355,58 @@ export function parseSiteFolderChoice(input: unknown): SiteFolderChoice {
       return { kind };
     case 'astro':
       return { kind, projectPath: parseAbsolutePath(fields['projectPath']) };
-    case 'plainWebsite': {
-      const name = parseAstroCopyName(fields['name']);
-      const homePath = pathText(fields['homePath']);
-      return { kind, sourcePath: parseAbsolutePath(fields['sourcePath']), parentPath: parseAbsolutePath(fields['parentPath']), name, homePath };
-    }
+    case 'workspace':
+      return {
+        kind,
+        workspaceRoot: parseAbsolutePath(fields['workspaceRoot']),
+        apps: parseWorkspaceAstroApps(fields['apps']),
+      };
+    case 'plainWebsite':
+      return { kind, ...parseAstroCopyOffer(fields) };
+    case 'nestedSites':
+      return parseNestedSitesChoice(fields);
     case 'notWebsite':
-      return { kind, folderPath: parseAbsolutePath(fields['folderPath']) };
+      return { kind, folderPath: parseAbsolutePath(fields['folderPath']), searched: parseSiteSearchReach(fields['searched']) };
     default:
       throw new Error('SiteFolderChoice.kind: unknown value');
   }
+}
+
+export function parseWorkspaceAstroApps(input: unknown): readonly WorkspaceAstroApp[] {
+  const raw = boundedArray(input, WORKSPACE_ASTRO_APPS_MAX);
+  if (raw.length === 0) {
+    throw new Error('SiteFolderChoice.apps: expected at least one Astro app');
+  }
+  const apps = raw.map(parseWorkspaceAstroApp);
+  const uniquePaths = new Set(apps.map((app) => app.projectPath));
+  if (uniquePaths.size !== apps.length) {
+    throw new Error('SiteFolderChoice.apps: duplicate project path');
+  }
+  assert(apps.length <= WORKSPACE_ASTRO_APPS_MAX, 'Workspace Astro apps must stay within limit');
+  return apps;
+}
+
+function parseWorkspaceAstroApp(input: unknown): WorkspaceAstroApp {
+  const fields = record(input);
+  const name = text(fields['name']).trim();
+  if (name.length === 0 || name.length > 128) {
+    throw new Error('WorkspaceAstroApp.name: expected non-empty name');
+  }
+  const relativePath = parseRelativeProjectPath(fields['relativePath']);
+  const projectPath = parseAbsolutePath(fields['projectPath']);
+  return { name, relativePath, projectPath };
+}
+
+function parseRelativeProjectPath(input: unknown): string {
+  const value = pathText(input);
+  if (value.startsWith('/') || value.includes('\\') || /^[A-Za-z]:/.test(value)) {
+    throw new Error('Expected a project-relative path');
+  }
+  const segments = value.split('/');
+  if (segments.length === 0 || segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')) {
+    throw new Error('Expected a normalized project-relative path');
+  }
+  return value;
 }
 
 export function parseAstroCopyTargetProblem(input: unknown): AstroCopyTargetProblem {
@@ -329,8 +503,36 @@ export function parseAstroCopyReply(input: unknown): AstroCopyReply {
 // so Studio's vendored IPC surface stays within its release file target.
 export const PROJECT_SETUP_ENTRIES_MAX = 20_000;
 export const PROJECT_SETUP_EXAMPLES_MAX = 3;
+export const PROJECT_SETUP_FINDINGS_MAX = 12;
+export const PROJECT_SETUP_FINDING_FILES_MAX = 6;
+export const PROJECT_SETUP_FINDING_TEXT_MAX = 400;
+export const PROJECT_SETUP_PROMPT_CHARS_MAX = 12_000;
 export const PROJECT_SETUP_KINDS = ['components', 'layouts'] as const;
 export type ProjectSetupKind = (typeof PROJECT_SETUP_KINDS)[number];
+
+export const PROJECT_SETUP_FINDING_SEVERITIES = ['blocker', 'warning', 'info'] as const;
+export type ProjectSetupFindingSeverity = (typeof PROJECT_SETUP_FINDING_SEVERITIES)[number];
+
+export const PROJECT_SETUP_FINDING_CODES = [
+  'workspace-nested-app',
+  'dependencies-missing',
+  'astro-config-unverified',
+  'astro-config-external-imports',
+  'ssr-dynamic-routes',
+  'framework-components-only',
+  'framing-headers-present',
+  'scan-incomplete',
+  'settings-unavailable',
+] as const;
+export type ProjectSetupFindingCode = (typeof PROJECT_SETUP_FINDING_CODES)[number];
+
+export interface ProjectSetupFinding {
+  readonly code: ProjectSetupFindingCode;
+  readonly severity: ProjectSetupFindingSeverity;
+  readonly summary: string;
+  readonly action: string;
+  readonly files: readonly string[];
+}
 
 export interface ProjectSetupSuggestion {
   readonly kind: ProjectSetupKind;
@@ -354,6 +556,62 @@ export interface ProjectSetupReport {
   readonly incomplete: boolean;
   readonly settings: 'editable' | 'unavailable';
   readonly suggestions: readonly ProjectSetupSuggestion[];
+  readonly workspaceAppPath?: string;
+  readonly packageManager: PackageManager;
+  readonly dependenciesInstalled: boolean;
+  readonly findings: readonly ProjectSetupFinding[];
+}
+
+/** Builds a short, bounded handoff prompt from a setup report so an agent can adapt the project safely. */
+export function buildProjectSetupPrompt(report: ProjectSetupReport, options?: { readonly projectName?: string }): string {
+  const lines: string[] = [];
+  const label = options?.projectName?.trim();
+  const title = label !== undefined && label.length > 0 ? ` (${label})` : '';
+  lines.push(`Adapt this existing Astro project${title} so it opens and edits cleanly in Stacki without breaking production behavior.`);
+  lines.push('');
+  lines.push('Observed project setup (read-only scan):');
+  if (report.workspaceAppPath !== undefined) {
+    lines.push(`- Monorepo Astro app path: ${report.workspaceAppPath}`);
+  }
+  lines.push(`- Package manager: ${report.packageManager} (dependencies ${report.dependenciesInstalled ? 'installed' : 'not installed'})`);
+  lines.push(`- Pages folder: ${report.pagesFolder} (${report.pagesSource}); Desktop pages: ${report.desktopPages}, Studio pages: ${report.studioPages}`);
+
+  if (report.findings.length > 0) {
+    lines.push('');
+    lines.push('Findings to address:');
+    for (const finding of report.findings) {
+      const severityLabel = finding.severity === 'blocker' ? 'Blocker' : finding.severity === 'warning' ? 'Warning' : 'Info';
+      lines.push(`- [${severityLabel}] ${finding.summary}`);
+      lines.push(`  Action: ${finding.action}`);
+      if (finding.files.length > 0) {
+        lines.push(`  Files: ${finding.files.join(', ')}`);
+      }
+    }
+  }
+
+  if (report.suggestions.length > 0) {
+    lines.push('');
+    lines.push('Suggested .stacki/folders.json mappings:');
+    for (const suggestion of report.suggestions) {
+      lines.push(
+        `- ${suggestion.kind}: ${suggestion.folders.join(', ')} (Desktop ${suggestion.desktopBefore} -> ${suggestion.desktopAfter}, Studio ${suggestion.studioBefore} -> ${suggestion.studioAfter})`,
+      );
+    }
+  }
+
+  lines.push('');
+  lines.push('Instructions:');
+  lines.push('1. Inspect the listed files, package manifests, lockfile, and Astro config before making edits.');
+  lines.push('2. Propose any dependency, script, or config changes and wait for approval before modifying them.');
+  lines.push('3. Keep public routes, SEO tags, SSR/adapter behavior, lockfile, and existing build/test checks intact.');
+  lines.push('4. Never read, copy, or commit .env files or local credentials.');
+  lines.push('5. Run the project lint, typecheck, and build after approved changes and report what was verified.');
+
+  const joined = lines.join('\n');
+  const prompt = joined.length <= PROJECT_SETUP_PROMPT_CHARS_MAX ? joined : `${joined.slice(0, PROJECT_SETUP_PROMPT_CHARS_MAX - 1)}…`;
+  assert(prompt.length > 0, 'buildProjectSetupPrompt: prompt must be non-empty');
+  assert(prompt.length <= PROJECT_SETUP_PROMPT_CHARS_MAX, 'buildProjectSetupPrompt: prompt must stay within limit');
+  return prompt;
 }
 
 export const parseProjectSetupScan = object({ projectPath: parseAbsolutePath, permission: optional(parseScanPermission) });
@@ -385,6 +643,10 @@ function parseReport(input: unknown): ProjectSetupReport {
     incomplete: boolean,
     settings,
     suggestions: parseSuggestions,
+    workspaceAppPath: optional(parseRelativeProjectPath),
+    packageManager: parsePackageManagerValue,
+    dependenciesInstalled: boolean,
+    findings: parseFindings,
   })(input);
   if (report.suggestions.length > 0) {
     if (report.incomplete || report.settings === 'unavailable' || report.pagesSource === 'unverified') {
@@ -394,6 +656,65 @@ function parseReport(input: unknown): ProjectSetupReport {
   assert(report.desktopPages <= PROJECT_SETUP_ENTRIES_MAX, 'Desktop page count must stay within setup limit');
   assert(report.studioPages <= PROJECT_SETUP_ENTRIES_MAX, 'Studio page count must stay within setup limit');
   return report;
+}
+
+function parsePackageManagerValue(input: unknown): PackageManager {
+  const manager = PACKAGE_MANAGERS.find((known) => known === input);
+  if (manager === undefined) {
+    throw new Error('Unknown project package manager');
+  }
+  return manager;
+}
+
+function parseFindings(input: unknown): readonly ProjectSetupFinding[] {
+  const findings = boundedArray(input, PROJECT_SETUP_FINDINGS_MAX).map(parseFinding);
+  const codes = new Set(findings.map(({ code }) => code));
+  if (codes.size !== findings.length) {
+    throw new Error('Repeated project setup finding code');
+  }
+  assert(findings.length <= PROJECT_SETUP_FINDINGS_MAX, 'Project setup findings must stay within limit');
+  return findings;
+}
+
+function parseFinding(input: unknown): ProjectSetupFinding {
+  const finding = object({
+    code: parseFindingCode,
+    severity: parseFindingSeverity,
+    summary: parseFindingText,
+    action: parseFindingText,
+    files: parseFindingFiles,
+  })(input);
+  return finding;
+}
+
+function parseFindingCode(input: unknown): ProjectSetupFindingCode {
+  const code = PROJECT_SETUP_FINDING_CODES.find((known) => known === input);
+  if (code === undefined) {
+    throw new Error('Unknown project setup finding code');
+  }
+  return code;
+}
+
+function parseFindingSeverity(input: unknown): ProjectSetupFindingSeverity {
+  const severity = PROJECT_SETUP_FINDING_SEVERITIES.find((known) => known === input);
+  if (severity === undefined) {
+    throw new Error('Unknown project setup finding severity');
+  }
+  return severity;
+}
+
+function parseFindingText(input: unknown): string {
+  const value = text(input).trim();
+  if (value.length === 0 || value.length > PROJECT_SETUP_FINDING_TEXT_MAX) {
+    throw new Error('Project setup finding text out of bounds');
+  }
+  return value;
+}
+
+function parseFindingFiles(input: unknown): readonly string[] {
+  const files = boundedArray(input, PROJECT_SETUP_FINDING_FILES_MAX).map(parseRelativeProjectPath);
+  assert(files.length <= PROJECT_SETUP_FINDING_FILES_MAX, 'Finding files must stay within limit');
+  return files;
 }
 
 function parsePagesFolder(input: unknown): string {
@@ -535,6 +856,7 @@ interface StarterLocation {
   readonly parentPath: string;
   readonly name: string;
   readonly packageManager?: CreatePackageManager;
+  readonly formatter?: CreateFormatter;
 }
 
 export type StarterRequest = StarterLocation &
@@ -599,9 +921,15 @@ const parseStarterLocation = object({
   parentPath: parseAbsolutePath,
   name: parseStarterName,
   packageManager: optional(parseCreatePackageManager),
+  formatter: optional(parseCreateFormatter),
 });
 
-const parseLumosLocation = object({ parentPath: pathText, name: text, packageManager: optional(parseCreatePackageManager) });
+const parseLumosLocation = object({
+  parentPath: pathText,
+  name: text,
+  packageManager: optional(parseCreatePackageManager),
+  formatter: optional(parseCreateFormatter),
+});
 
 const parseShadcnOptions = object({
   base: parseShadcnBase,
@@ -657,7 +985,11 @@ function parseShadcnIconLibrary(input: unknown): ShadcnIconLibrary {
 
 export const parseShadcnSettingsRequest = object({ projectPath: parseAbsolutePath });
 export const parseShadcnSettingsChange = object({ projectPath: parseAbsolutePath, setting: parseShadcnSetting, enabled: boolean });
-const parseShadcnSettingsValue = object({ pointer: boolean, rtl: boolean });
+const parseShadcnSettingsValue = object({
+  pointer: boolean,
+  rtl: boolean,
+  packagePath: optional(parseRelativeProjectPath),
+});
 const parseShadcnSettingsError = object({ message: text });
 
 export type ShadcnSettings = ReturnType<typeof parseShadcnSettingsValue>;

@@ -23,6 +23,9 @@ import { ChevronRightIcon, CopyIcon, ElementComponentIcon, GearIcon, PinIcon } f
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { buildComponentTree } from './componentTree';
 import { permissionCounts, type RoleSection } from './roleDetailModel';
+import { readOnlyRole } from './roleCanvasModel';
+import type { RightPanelChange } from './rolesEdits';
+import type { EditorPart } from '../../../shared/properties/projectRoles';
 import type { ComponentRule, ComponentState, ComponentTarget } from '../../../shared/properties/componentAccess';
 
 export interface RoleCardActions {
@@ -39,6 +42,10 @@ export interface RoleCardActions {
   readonly setAppAccess: (appId: string, change: 'grant' | 'withdraw') => void;
   /** Turns one app permission, or all of an app's, on or off. */
   readonly setAppPermissions: (appId: string, permissionIds: readonly string[], change: 'grant' | 'withdraw') => void;
+  /** Switches canvas controls on (`grant`) or off (`withdraw`). */
+  readonly setEditing: (parts: readonly EditorPart[], change: 'grant' | 'withdraw') => void;
+  /** Shows or hides the right panel, or one of its tabs (`setRightPanel`). */
+  readonly setRightPanel: (change: RightPanelChange) => void;
   /** Pins an app to the left rail for the role, or unpins it. */
   readonly setPinnedApp: (appId: string, change: 'pin' | 'unpin') => void;
   /** Puts the role's pins in this order, top to bottom. */
@@ -87,6 +94,7 @@ export function RoleCard(props: {
       label: translate('settings.roles.components.title'),
       summary: translate('settings.roles.summary.ofTotal', { count: tree.visible, total: tree.total }),
     },
+    // Admin's access is fixed, so it has no Permissions row.
     ...(role.id === ADMIN_ROLE_ID
       ? []
       : [
@@ -94,7 +102,10 @@ export function RoleCard(props: {
             section: 'permissions' as const,
             icon: <GearIcon size={14} />,
             label: translate('settings.roles.permissions.title'),
-            summary: translate('settings.roles.summary.ofTotal', { count: permissions.granted, total: permissions.total }),
+            // A role that can change nothing says so in place of its counts.
+            summary: readOnlyRole(role)
+              ? translate('roles.permissions.readOnly')
+              : translate('settings.roles.summary.ofTotal', { count: permissions.granted, total: permissions.total }),
           },
         ]),
   ];
@@ -168,7 +179,7 @@ function RoleHeadingActions(props: Omit<SectionProps, 'projectPath'> & { readonl
         type="button"
         className="app-role-icon"
         aria-label={translate('settings.roles.duplicate.label', { name: role.name })}
-        title={translate('settings.roles.duplicate.tip', { name: role.name })}
+        data-tooltip={translate('settings.roles.duplicate.tip', { name: role.name })}
         onClick={actions.duplicate}
       >
         <CopyIcon size={14} />
@@ -209,7 +220,7 @@ function RoleName(props: {
         <button
           type="button"
           className="app-role-name-button"
-          title={translate('settings.roles.menu.rename')}
+          data-tooltip={translate('settings.roles.menu.rename')}
           aria-label={translate('settings.roles.name.rename', { name: role.name })}
           onClick={() => props.setNaming('editing')}
         >

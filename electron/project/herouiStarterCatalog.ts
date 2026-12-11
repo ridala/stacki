@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { assert } from '../../shared/core/assert';
-import { COMPONENT_DEFAULTS_FILE, DEFAULT_LIMITS, parseComponentDefaults, type ComponentRecipe } from '../../shared/properties/componentDefaults';
+import { COMPONENT_DEFAULTS_FILE, parseComponentDefaults, type ComponentRecipe } from '../../shared/properties/componentDefaults';
 import { HEROUI_ACTIONS } from './herouiCatalogActions';
 import { HEROUI_DISPLAY } from './herouiCatalogDisplay';
 import { HEROUI_FIELDS } from './herouiCatalogFields';
@@ -30,7 +30,6 @@ export async function writeHeroUICatalog(directory: string): Promise<void> {
     components: Object.fromEntries(entries.map((entry) => [componentFile(entry), buildRecipe(entry)])),
   });
   const source = JSON.stringify(recipes, null, 2) + '\n';
-  assert(source.length <= DEFAULT_LIMITS.sourceCharsMax, 'HeroUI recipes fit the shared source limit');
 
   // The caller owns the staging directory. Exclusive writes prevent accidental replacement.
   await mkdir(path.join(directory, COMPONENT_DIRECTORY), { recursive: true });

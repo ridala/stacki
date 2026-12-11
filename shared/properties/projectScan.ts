@@ -7,6 +7,7 @@ import { parseComponentOrigin, type ComponentOrigin } from './componentSources';
 import { parseField, type PropField } from './propSchema';
 import { parseLengthUnit, type LengthUnit } from './lengthUnit';
 import { PACKAGE_MANAGERS, type PackageManager } from './packageManager';
+import { parsePageRendering, parseProjectRendering, type PageRendering, type ProjectRendering } from './pageRendering';
 
 export interface ScanPage {
   readonly path: string;
@@ -17,6 +18,10 @@ export interface ScanPage {
   readonly title?: string | undefined;
   /** Wrapper's literal title, used when a live page removes its own override. */
   readonly inheritedTitle?: string | undefined;
+  /** How the page is built (shared/page/pageRendering.ts). Absent from an older host: read as built once. */
+  readonly rendering?: PageRendering | undefined;
+  /** Written only for a page with `[name]` in its address: whether its code lists its addresses (getStaticPaths). */
+  readonly staticPaths?: boolean | undefined;
 }
 
 export interface RenderTag {
@@ -86,6 +91,12 @@ export interface ScanComponent {
   readonly setHtml?: boolean;
   /** Props the template sets as HTML (`set:html={prop}`), at most eight. Absent from an older host: none. */
   readonly htmlProps?: readonly string[];
+  /**
+   * The `htmlProps` whose HTML some use writes where only inline content is valid (`<h1 set:html={title} />`;
+   * shared/page/htmlContentModel.ts), edited as one run of words with inline marks. Absent from an older host: none,
+   * so every prop keeps the full rich text editor.
+   */
+  readonly inlineHtmlProps?: readonly string[];
 }
 
 /** One file's share of a component's instance count (ScanComponent.uses). */
@@ -96,11 +107,28 @@ export interface ScanComponentUse {
   readonly count: number;
 }
 
+export const FRAMEWORK_COMPONENT_KINDS = ['react', 'vue', 'svelte'] as const;
+export type FrameworkComponentKind = (typeof FRAMEWORK_COMPONENT_KINDS)[number];
+
+export interface ScanFrameworkComponent {
+  readonly name: string;
+  /** POSIX path relative to project root (or workspace-relative path for shared packages). */
+  readonly file: string;
+  /** Import specifier ready to use from an `.astro` wrapper in the primary component folder. */
+  readonly importPath: string;
+  readonly exportKind: 'default' | 'named';
+  readonly framework: FrameworkComponentKind;
+  readonly packageName?: string;
+  readonly wrapped?: boolean;
+}
+
 export interface ScanResult {
   readonly pages: readonly ScanPage[];
   readonly pageFolders: readonly string[];
   readonly layouts: readonly ScanComponent[];
   readonly components: readonly ScanComponent[];
+  /** Non-Astro UI components (`.tsx`/`.jsx`/`.vue`/`.svelte`) discovered locally or in declared workspace packages. */
+  readonly frameworkComponents?: readonly ScanFrameworkComponent[];
   readonly trailingSlash?: string;
   /** What the style panel writes lengths in (lengthUnit.ts). Absent from an older host → px. */
   readonly lengthUnit?: LengthUnit;
@@ -112,6 +140,8 @@ export interface ScanResult {
   readonly packageManager?: PackageManager;
   /** What the scan could not read or had to assume; absent from an older host, empty when nothing. */
   readonly warnings?: readonly ScanWarning[];
+  /** What astro.config says about how pages are built; absent from an older host. */
+  readonly rendering?: ProjectRendering;
 }
 
 function fail(where: string, what: string): never {
@@ -141,6 +171,13 @@ function asString(value: unknown, where: string): string {
   return value;
 }
 
+function asBoolean(value: unknown, where: string): boolean {
+  if (typeof value !== 'boolean') {
+    fail(where, 'expected boolean');
+  }
+  return value;
+}
+
 function asArray(input: unknown, where: string, max: number): unknown[] {
   if (!Array.isArray(input)) {
     fail(where, 'expected array');
@@ -160,12 +197,17 @@ function asRecord(input: unknown, where: string): Record<string, unknown> {
 
 function parsePage(input: unknown, where: string): ScanPage {
   const record = asRecord(input, where);
+  if (record['staticPaths'] !== undefined && !String(record['name']).includes('[')) {
+    fail(`${where}.staticPaths`, 'written only for a page with [name] in its address');
+  }
   return {
     path: asString(record['path'], `${where}.path`),
     name: asString(record['name'], `${where}.name`),
     route: asString(record['route'], `${where}.route`),
     ...(record['title'] === undefined ? {} : { title: asString(record['title'], `${where}.title`) }),
     ...(record['inheritedTitle'] === undefined ? {} : { inheritedTitle: asString(record['inheritedTitle'], `${where}.inheritedTitle`) }),
+    ...(record['rendering'] === undefined ? {} : { rendering: parsePageRendering(record['rendering']) }),
+    ...(record['staticPaths'] === undefined ? {} : { staticPaths: asBoolean(record['staticPaths'], `${where}.staticPaths`) }),
   };
 }
 
@@ -278,6 +320,14 @@ function parseComponent(input: unknown, where: string): ScanComponent {
     }
     out['htmlProps'] = props;
   }
+  if (record['inlineHtmlProps'] !== undefined) {
+    const props = record['inlineHtmlProps'];
+    if (!Array.isArray(props) || props.length > 8 || !props.every((name) => typeof name === 'string' && /^[A-Za-z_$][\w$]{0,99}$/.test(name))) {
+      // A subset of htmlProps, so the same eight (shared/page/htmlContentModel.ts INLINE_HTML_PROPS_MAX).
+      fail(where, 'inlineHtmlProps: expected at most eight prop names');
+    }
+    out['inlineHtmlProps'] = props;
+  }
   if (record['setHtml'] !== undefined) {
     if (typeof record['setHtml'] !== 'boolean') {
       fail(where, 'setHtml: expected boolean');
@@ -326,7 +376,49 @@ export function parseScanResult(input: unknown): ScanResult {
   if (record['warnings'] !== undefined) {
     result['warnings'] = parseScanWarnings(record['warnings']);
   }
+  if (record['frameworkComponents'] !== undefined) {
+    result['frameworkComponents'] = parseFrameworkComponents(record['frameworkComponents']);
+  }
+  if (record['rendering'] !== undefined) {
+    result['rendering'] = parseProjectRendering(record['rendering']);
+  }
   return result as unknown as ScanResult;
+}
+
+function parseFrameworkComponents(input: unknown): readonly ScanFrameworkComponent[] {
+  return asArray(input, 'frameworkComponents', LIMITS.scanEntriesMax).map((entry, index) => parseFrameworkComponent(entry, `frameworkComponents[${index}]`));
+}
+
+function parseFrameworkComponent(input: unknown, where: string): ScanFrameworkComponent {
+  const record = asRecord(input, where);
+  const name = asString(record['name'], `${where}.name`);
+  const file = asString(record['file'], `${where}.file`);
+  const importPath = asString(record['importPath'], `${where}.importPath`);
+  const rawExportKind = record['exportKind'];
+  if (rawExportKind !== 'default' && rawExportKind !== 'named') {
+    fail(`${where}.exportKind`, 'expected default or named');
+  }
+  const framework = FRAMEWORK_COMPONENT_KINDS.find((candidate) => candidate === record['framework']);
+  if (framework === undefined) {
+    fail(`${where}.framework`, `expected ${FRAMEWORK_COMPONENT_KINDS.join(', ')}`);
+  }
+  const packageName = record['packageName'] === undefined ? undefined : asString(record['packageName'], `${where}.packageName`);
+  let wrapped: boolean | undefined;
+  if (record['wrapped'] !== undefined) {
+    if (typeof record['wrapped'] !== 'boolean') {
+      fail(`${where}.wrapped`, 'expected boolean');
+    }
+    wrapped = record['wrapped'];
+  }
+  return {
+    name,
+    file,
+    importPath,
+    exportKind: rawExportKind,
+    framework,
+    ...(packageName === undefined ? {} : { packageName }),
+    ...(wrapped === undefined ? {} : { wrapped }),
+  };
 }
 
 export function parseScanWarnings(input: unknown): readonly ScanWarning[] {

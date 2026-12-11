@@ -1,6 +1,7 @@
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { planCatalogs } from './catalogBundle';
 import { record, string } from '../src/shared/primitiveValidation';
 import { syncTree, withVendorLock, writeIfChanged } from './vendorSync';
 
@@ -10,8 +11,10 @@ const studio = fileURLToPath(new URL('../', import.meta.url));
 const root = path.dirname(studio);
 const inventory = record(JSON.parse(await readFile(path.join(studio, 'scripts/shared-source.json'), 'utf8')));
 
-// Files the inventory may list: about 2,300 today, of which 720 are the 18 interface languages' catalogs (40 files each).
-const INVENTORY_FILES_MAX = 4000;
+// Files the inventory may list: a guard on a malformed inventory, not a budget. It listed 2,489 on 2026-12-01 (859 a month
+// earlier), of which 792 are the 18 interface languages' catalogs (44 files each). What a release may carry is a separate,
+// real limit that installed clients enforce, held by test/releaseSize.test.ts.
+const INVENTORY_FILES_MAX = 20_000;
 
 function paths(value: unknown): readonly string[] {
   if (!Array.isArray(value) || value.length > INVENTORY_FILES_MAX) {
@@ -69,13 +72,20 @@ if (record(parent)['name'] === 'stacki' && development) {
   const files = paths(inventory['files']);
   const version = string(record(parent)['version'], 50);
   const contents = new Map<string, string | Buffer>();
-  for (const file of files) {
+  // Each language's namespace catalogs become its one index (catalogBundle.ts says why).
+  const catalogs = await planCatalogs(root, files);
+  for (const file of catalogs.files) {
     contents.set(file, await assembledContent(file, adapters));
   }
+  for (const [file, text] of catalogs.bundles) {
+    contents.set(file, text);
+  }
+  const assembledCount = contents.size;
   contents.set(
     'PROVENANCE.md',
     `# Stacki shared source\n\nGenerated from the Stacki ${version} source tree. See docs/central-icons.md for separately licensed icon assets.\n` +
       'Edit the canonical Stacki source or studio/adapters, then run npm run assemble.\n' +
+      'Each language’s message catalogs are merged into its index.ts (scripts/catalogBundle.ts).\n' +
       'scripts/shared-source.json records the included files and host adapter boundaries.\n',
   );
   // Locked and incremental (vendorSync.ts): concurrent assembles never leave the tree half written.
@@ -83,5 +93,5 @@ if (record(parent)['name'] === 'stacki' && development) {
     await syncTree(path.join(studio, 'vendor/stacki'), contents);
     await writeIfChanged(path.join(studio, 'src/shared/release.json'), JSON.stringify({ version }, null, 2) + '\n');
   });
-  console.log(`Assembled ${files.length} shared files for Stacki Studio ${version}.`);
+  console.log(`Assembled ${assembledCount} files from ${files.length} shared sources for Stacki Studio ${version}.`);
 }

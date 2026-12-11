@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'Bu dosyaların bu bilgisayarda yüklenebilecek bir yolu yok.',
   'error.bridge.sanityUnreachable': 'Sanity girişine ulaşılamadı. Lütfen yeniden deneyin.',
   'error.cms.connectionSaveFailed': 'Bağlantı kaydedilemedi.',
-  'error.cms.fileTooLarge': 'Bu dosya burada düzenlemek için çok büyük (2 MB üzeri).',
   'error.cms.invalidJson': 'Geçerli bir JSON değil: {detail}',
   'error.component.alreadyThere': 'orada zaten bir dosya var',
   'error.component.foreignFiles': 'Bu klasör bileşen olmayan dosyalar içeriyor, bu yüzden dokunulmadı.',
@@ -42,9 +41,11 @@ export const messages = {
   'error.componentRename.restored': 'Yeniden adlandırma başarısız oldu ve tüm dosyalar geri konuldu: {detail}',
   'error.componentRename.same': 'Farklı bir ad veya klasör seçin.',
   'error.componentRename.unreadable': '{file} bu bileşenden söz ediyor ancak güvenle okunamıyor, bu yüzden hiçbir şey değiştirilmedi. Önce o dosyayı düzeltin.',
+  'error.documents.changedWhileSaving': '{name}, kaydedilirken başka bir programda değişti, bu yüzden değişikliğin yazılmadı.',
   'error.documents.createFailed': '{file} oluşturulamadı',
   'error.documents.createRaced': '{file}, oluşturulurken değişti',
   'error.documents.exists': '{file} zaten var',
+  'error.documents.fileInUse': 'Başka bir program {name} dosyasını kullanıyor. Biraz sonra tekrar dene.',
   'error.documents.flushFailed': '{file} kaydedildi, ancak klasörü diske yazılamadı: {reason}',
   'error.documents.lockFailed': '{file} kilitlenemedi: {reason}',
   'error.documents.lockHeld': '{file} başka bir program tarafından kaydediliyor',
@@ -136,4 +137,6 @@ export const messages = {
   'error.terminal.outsideProject': 'Terminal yalnızca geçerli proje içinde açılabilir.',
   'error.thumbnails.devServerSlow': 'geliştirme sunucusu zamanında başlamadı',
   'error.thumbnails.noDependencies': 'Bu projede henüz bağımlılık yüklü değil.',
+  'error.project.yarnPlugAndPlay':
+    'Bu projenin paketleri Yarn Plug’n’Play ile kurulmuş; Stacki bunun önizlemesini henüz gösteremiyor. .yarnrc.yml dosyasında nodeLinker değerini node-modules yapın, yeniden kurun ve projeyi tekrar açın.',
 } as const satisfies CatalogOf<MessageKey>;

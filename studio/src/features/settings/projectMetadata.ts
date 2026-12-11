@@ -34,15 +34,18 @@ export async function metadataFiles(root: string): Promise<readonly string[]> {
     'componentCanvas',
     'guide',
     'publish',
+    'publishDestinations',
     'pages',
     'componentSources',
     'styles',
     'folders',
+    'formatting',
     'roles',
     'instructions',
     'audits',
     'breakpoints',
     'breakpointSync',
+    'cmsViews',
     'variables',
   ];
   const files = await Promise.all(

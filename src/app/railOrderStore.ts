@@ -13,15 +13,6 @@ import { DEFAULT_RAIL_ORDER } from './railDefaults';
 
 export const RAIL_ORDER_KEY = 'stacki.rail.order';
 
-/** The stored order laid over `defaults`; the default when nothing usable is stored. */
-export function loadRailOrder(defaults: RailOrder): RailOrder {
-  try {
-    return resolveRailOrder(defaults, parseStoredRailOrder(localStorage.getItem(RAIL_ORDER_KEY)));
-  } catch {
-    return defaults;
-  }
-}
-
 /** Remembers `order`; the default order is remembered by forgetting, so a later default change still reaches the person. */
 export function saveRailOrder(defaults: RailOrder, order: RailOrder): void {
   try {

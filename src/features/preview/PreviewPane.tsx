@@ -3,9 +3,13 @@ import type { PseudoLayer } from '../../../shared/page/pseudoPath';
 import React, { useSyncExternalStore } from 'react';
 import { canvasDragActive, subscribeCanvasDrag } from '../../editor/canvasDragSession';
 import { useTranslate } from '../../lib/i18n/useTranslate';
+import { useCurrentRole } from '../../lib/useCurrentRole';
 import { useCanvasInteraction } from './useCanvasInteraction';
 import { usePreviewSource } from './usePreviewSource';
 import { PreviewFrame } from './PreviewFrame';
+import { PreviewCover } from './PreviewCover';
+import { componentCanvasShown } from './componentCanvas/componentCanvasSession';
+import { defaultsPreviewTransition } from '../../../shared/properties/previewRoute';
 import { useCanvasWidthRequest, usePreviewDimensions, usePreviewSizing, type CanvasWidthRequest, type PreviewDimensions } from './usePreviewSizing';
 import { SizedFrame } from './SizedFrame';
 import CanvasView from './CanvasView';
@@ -104,18 +108,23 @@ interface PreviewPaneProps {
   readonly extraTrackPaths?: readonly string[] | undefined;
   /** A drag on the canvas, or one crossing into it (src/app/state/appCanvasDrag.ts decides the drop). */
   readonly onCanvasDrag?: PreviewRuntimeProps['onCanvasDrag'];
+  readonly onPickProp?: PreviewRuntimeProps['onPickProp'];
   /** Draws over the canvas, above the outlines, from the same measurements (Stacki Apps' overlays). */
   readonly overlayLayer?: ((frame: { readonly rects: RectMap; readonly scale: number }) => React.ReactNode) | undefined;
 }
 
-export default function PreviewPane(props: PreviewPaneProps) {
+export default function PreviewPane(hostProps: PreviewPaneProps) {
+  // A role may have no canvas bar (projectRoles.ts): the canvas is then the ordinary fluid one, in select mode,
+  // with no device keys and no column guide.
+  const bar = !useCurrentRole().editorOff.has('canvasBar');
+  const props: PreviewPaneProps = bar ? hostProps : { ...hostProps, device: 'desktop' };
   const url = props.devUrl && props.route ? props.devUrl + props.route : undefined;
   const runtime = usePreviewRuntime({ ...props, selPath: props.selPath }, url);
-  useCanvasText({ document: props.textDocument, frame: runtime.iframeRef, url, ...runtime });
+  useCanvasText({ document: props.textDocument, frame: runtime.iframeRef, url, occurrence: runtime.selOcc, ...runtime });
   const interaction = useCanvasInteraction({
     projectKey: props.projectPath,
     url,
-    available: props.device !== 'canvas',
+    available: bar && props.device !== 'canvas',
     frame: runtime.iframeRef,
     post: runtime.post,
     subscribeLoad: runtime.subscribeLoad,
@@ -123,12 +132,12 @@ export default function PreviewPane(props: PreviewPaneProps) {
     // The dev server serves every page at the site root.
     pages: props.pageRoutes === undefined ? undefined : { base: '', routes: props.pageRoutes },
   });
-  const source = usePreviewSource(url, runtime.post);
+  const source = usePreviewSource(url, runtime.post, componentCanvasMorphs);
   const ownDimensions = usePreviewDimensions();
   const dimensions = props.dimensions ?? ownDimensions;
   const { resolved: breakpoints, desktopFramePx } = useProjectBreakpoints(props.projectPath);
   const viewKey = [props.projectPath ?? '', props.route ?? '', String(props.refreshKey ?? '')].join('\n');
-  const sizing = usePreviewSizing(props.device, dimensions, breakpoints, { deviceShortcuts: true, desktopFramePx, viewKey }, props.onDevice);
+  const sizing = usePreviewSizing(props.device, dimensions, breakpoints, { deviceShortcuts: bar, desktopFramePx, viewKey }, props.onDevice);
   useCanvasWidthRequest(props.canvasWidthRequest, dimensions.setCustomWidth);
   // A fluid canvas is 1px wide until its container is measured: that is not a width to follow.
   const measured = props.device !== 'canvas' && (sizing.width !== undefined || sizing.wrapWidth > 0);
@@ -136,31 +145,33 @@ export default function PreviewPane(props: PreviewPaneProps) {
   const columnGuide = useColumnGuide({
     projectKey: props.projectPath,
     metrics: runtime.guide,
-    available: props.device !== 'canvas',
+    available: bar && props.device !== 'canvas',
     frame: runtime,
     subject: props.guideSubject,
   });
   return (
     <>
-      <PreviewToolbar
-        breakpoints={breakpoints}
-        crumbs={props.crumbs ?? []}
-        {...(props.onCrumb === undefined ? {} : { onCrumb: props.onCrumb })}
-        activeDevice={sizing.activeDevice}
-        onDevice={sizing.pickDevice}
-        {...(props.device === 'canvas'
-          ? {}
-          : {
-              sizing: {
-                width: sizing.viewport.width,
-                scale: sizing.viewport.scale,
-                onWidth: sizing.setWidth,
-                onFit: () => sizing.pickDevice('desktop'),
-              },
-            })}
-        guide={columnGuide.menu}
-        interaction={interaction}
-      />
+      {bar && (
+        <PreviewToolbar
+          breakpoints={breakpoints}
+          crumbs={props.crumbs ?? []}
+          {...(props.onCrumb === undefined ? {} : { onCrumb: props.onCrumb })}
+          activeDevice={sizing.activeDevice}
+          onDevice={sizing.pickDevice}
+          {...(props.device === 'canvas'
+            ? {}
+            : {
+                sizing: {
+                  width: sizing.viewport.width,
+                  scale: sizing.viewport.scale,
+                  onWidth: sizing.setWidth,
+                  onFit: () => sizing.pickDevice('desktop'),
+                },
+              })}
+          guide={columnGuide.menu}
+          interaction={interaction}
+        />
+      )}
       {/* `dir="ltr"`: the person's own site and the overlays drawn over it never mirror when Stacki is in Arabic or Hebrew. */}
       <div className="preview-frame-wrap" dir="ltr" data-canvas-interactive={interaction.active} ref={sizing.wrapRef}>
         <PreviewContent
@@ -180,9 +191,17 @@ export default function PreviewPane(props: PreviewPaneProps) {
           desktopFramePx={desktopFramePx}
           shownGuide={columnGuide.shown}
         />
+        <PreviewCover />
       </div>
     </>
   );
+}
+
+// A component canvas page swaps the page's scripts for its own chrome, so patching the open page into it always ends in
+// a reload after a render spent for nothing: entering and leaving it navigates the frame instead, one render, not two.
+// The defaults canvas (the same page with its defaults) keeps its patch.
+function componentCanvasMorphs(before: string, after: string): boolean {
+  return defaultsPreviewTransition(before, after) && !componentCanvasShown();
 }
 
 // Apply each new width request once, as the width field would.
@@ -316,14 +335,14 @@ function PreviewPlaceholder({ props }: { readonly props: PreviewPaneProps }) {
   if (props.coveredByBusyOverlay) {
     return undefined;
   }
+  // A server on its way shows the canvas's own background until the page paints: never a spinner, a line of loading
+  // text or a page-shaped placeholder (docs/ui-loading.md). The address bar's status dot says so after a while.
+  if (props.devStatus === 'starting') {
+    return undefined;
+  }
   return (
     <div className="preview-placeholder">
-      {props.devStatus === 'starting' ? (
-        <>
-          <div className="spinner" />
-          <div>{translate('preview.pane.starting')}</div>
-        </>
-      ) : props.devStatus === 'on' ? (
+      {props.devStatus === 'on' ? (
         <div className="offline-title">{translate('preview.pane.empty')}</div>
       ) : (
         <DevOffline

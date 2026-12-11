@@ -17,7 +17,7 @@ import { assert } from '../core/assert';
 import { record, text } from '../core/boundary';
 import { parseMessageRef, type MessageRef } from '../core/i18n/messageReference';
 import { toArray } from '../core/record';
-import { described, englishText, messageRef, type MessageKey, type TypedMessageRef } from './i18n/messageRef';
+import { described, messageRef, type MessageKey, type TypedMessageRef } from './i18n/messageRef';
 
 export const APP_SECRET_LIMITS = {
   /** Files scanned: every file a bundle may hold (APP_LIMITS.filesMax). */
@@ -362,9 +362,4 @@ export function secretRuleRef(rule: AppSecretRule): TypedMessageRef {
       return exhaustive;
     }
   }
-}
-
-/** What each kind of finding is, in English words (logs, tests). */
-export function secretRuleLabel(rule: AppSecretRule): string {
-  return englishText(secretRuleRef(rule));
 }

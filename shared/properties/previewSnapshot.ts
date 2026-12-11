@@ -13,7 +13,7 @@ import { assert } from '../core/assert';
 /** Bounds of a snapshot, stated once: the page enforces them while capturing, the parser again on arrival. */
 export const PREVIEW_SNAPSHOT_LIMITS = {
   /** The attempt labels a page reports (previewAttemptLabels), so a message names one of a few words. */
-  attemptsMax: 4,
+  attemptsMax: 6,
   /** One snapshot's markup. A cache policy, not a limit on any project file: a larger render is shown live instead. */
   htmlCharsMax: 3_000_000,
   /** A rendered box's side, in CSS pixels; a stage cannot be wider than the 1200 px layout, but may be tall. */
@@ -23,8 +23,17 @@ export const PREVIEW_SNAPSHOT_LIMITS = {
   reasonCharsMax: 500,
 } as const;
 
-/** The order a page tries to render a component in; the first that renders wins. */
-export const PREVIEW_ATTEMPT_LABELS = ['authored', 'sample', 'sample-minimal', 'sample-bare'] as const;
+/**
+ * The order a page tries to render a component in; the first that renders wins. `authored` is the project's insertion
+ * recipe (.stacki/components.json): the preview shows what inserting the component writes. `instance` is the first
+ * real use on a page, when there is no recipe. `defaults` is the component with nothing set, so its own prop defaults
+ * draw it. Each is given the required props nothing else gives, sampled (a collection entry is the project's own).
+ * The `sample` attempts are the ones "Try with sample data" draws.
+ */
+export const PREVIEW_ATTEMPT_LABELS = ['authored', 'instance', 'defaults', 'sample', 'sample-minimal', 'sample-bare'] as const;
+
+/** The attempts "Try with sample data" keeps: the project's own inputs are skipped, sample data draws the component. */
+export const SAMPLE_ATTEMPT_LABELS: readonly PreviewAttemptLabel[] = ['sample', 'sample-minimal', 'sample-bare'];
 export type PreviewAttemptLabel = (typeof PREVIEW_ATTEMPT_LABELS)[number];
 
 /**
@@ -104,7 +113,19 @@ export function previewRendersOnlyName(markup: string, name: string): boolean {
   if (typeof markup !== 'string' || typeof name !== 'string') {
     throw new Error('previewRendersOnlyName: expected strings');
   }
-  const body = markup.replace(/<(script|style|template|noscript)[\s\S]*?<\/\1>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+  // Removing repeats until nothing is left to remove: one pass can join the text around a removal into a new block.
+  // A changing pass shortens the markup, so there are at most as many passes as characters.
+  let body = markup;
+  let previous: string;
+  let passesLeft = markup.length + 1;
+  do {
+    if (passesLeft === 0) {
+      throw new Error('previewRendersOnlyName: every changing pass shortens the markup');
+    }
+    passesLeft -= 1;
+    previous = body;
+    body = body.replace(/<(script|style|template|noscript)\b[\s\S]*?<\/\1\b[^>]*>/gi, '').replace(/<!--[\s\S]*?--!?>/g, '');
+  } while (body !== previous);
   // A picture, a control or a frame is content, whatever words come with it.
   if (/<(img|svg|video|canvas|picture|iframe|object|embed|input|textarea|select|hr)\b/i.test(body)) {
     return false;
@@ -129,7 +150,19 @@ export function previewRendersNoContent(markup: string): boolean {
   if (typeof markup !== 'string') {
     throw new Error('previewRendersNoContent: expected a string');
   }
-  const body = markup.replace(/<(script|style|template|noscript)[\s\S]*?<\/\1>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+  // Removing repeats until nothing is left to remove: one pass can join the text around a removal into a new block.
+  // A changing pass shortens the markup, so there are at most as many passes as characters.
+  let body = markup;
+  let previous: string;
+  let passesLeft = markup.length + 1;
+  do {
+    if (passesLeft === 0) {
+      throw new Error('previewRendersNoContent: every changing pass shortens the markup');
+    }
+    passesLeft -= 1;
+    previous = body;
+    body = body.replace(/<(script|style|template|noscript)\b[\s\S]*?<\/\1\b[^>]*>/gi, '').replace(/<!--[\s\S]*?--!?>/g, '');
+  } while (body !== previous);
   if (/<(img|svg|video|canvas|picture|iframe|object|embed|input|textarea|select|hr)\b/i.test(body)) {
     return false;
   }
@@ -149,6 +182,39 @@ export interface PreviewSnapshotMessage {
   /** The rendered box inside the 1200 px stage: where it starts and how big it is, in CSS pixels. */
   readonly box: SnapshotBox;
   readonly attempt: PreviewAttemptLabel;
+  readonly paint: SnapshotPaint;
+}
+
+/**
+ * How a card around the component is painted. `fill` is the component's own background where its root has one, else
+ * the page's: the card shows it edge to edge, so a section's colour is not a box on a grey card. `scheme` is the page's
+ * color-scheme: a frame whose document says another than the frame element is painted opaque by the browser.
+ */
+export interface SnapshotPaint {
+  readonly fill: string;
+  readonly scheme: string;
+}
+
+/** A card painted as before a page said how: nothing behind the component, the browser's own scheme. */
+export const SNAPSHOT_PAINT_NONE: SnapshotPaint = { fill: 'transparent', scheme: 'normal' };
+
+const PAINT_FILL = /^(transparent|#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|color|oklch|oklab|lab|lch)\([0-9a-z.,%/\s-]{1,120}\))$/i;
+const PAINT_SCHEME = /^(normal|light|dark|light dark|dark light|only light|only dark)$/;
+
+/** A page's paint, or none when it names a colour or scheme this side does not trust. */
+export function parseSnapshotPaint(input: unknown): SnapshotPaint {
+  if (typeof input !== 'object' || input === null) {
+    return SNAPSHOT_PAINT_NONE;
+  }
+  const fill: unknown = Reflect.get(input, 'fill');
+  const scheme: unknown = Reflect.get(input, 'scheme');
+  if (typeof fill !== 'string' || typeof scheme !== 'string') {
+    return SNAPSHOT_PAINT_NONE;
+  }
+  if (!PAINT_FILL.test(fill.trim()) || !PAINT_SCHEME.test(scheme.trim())) {
+    return SNAPSHOT_PAINT_NONE;
+  }
+  return { fill: fill.trim(), scheme: scheme.trim() };
 }
 
 export interface SnapshotBox {
@@ -180,7 +246,7 @@ export function parsePreviewSnapshotMessage(input: unknown): PreviewSnapshotMess
   if (html.length === 0 || html.length > PREVIEW_SNAPSHOT_LIMITS.htmlCharsMax) {
     return undefined;
   }
-  return { key, html, box, attempt };
+  return { key, html, box, attempt, paint: parseSnapshotPaint('paint' in input ? input.paint : undefined) };
 }
 
 export function parsePreviewUnchangedMessage(input: unknown): PreviewUnchangedMessage | undefined {

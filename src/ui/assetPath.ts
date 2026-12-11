@@ -86,10 +86,6 @@ export function assetRelCandidates(value: unknown, baseDirectory?: string | unde
   return guesses.filter((value): value is string => Boolean(value));
 }
 
-// The single rel a value most likely names, for messages and for opening the
-// picker in the right folder.
-export const assetRelOf = (value: unknown, baseDirectory?: string): string | undefined => assetRelCandidates(value, baseDirectory)[0] || undefined;
-
 // "src/data" + "src/assets/a.png" → "../assets/a.png".
 export function relativeAssetPath(fromDirectory: string | undefined, toRel: string | undefined): string {
   const from = String(fromDirectory || '')

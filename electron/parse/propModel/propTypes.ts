@@ -15,9 +15,10 @@ import ts from 'typescript';
 import { assert } from '../../../shared/core/assert';
 import { LIMITS } from '../../../shared/core/limits';
 import type { ChoiceOption, PropControl, PropMember } from '../../../shared/properties/propModel';
-import { PROP_MODEL_LIMITS } from '../../../shared/properties/propModel';
+import { COLLECTION_NAME_RE, PROP_MODEL_LIMITS } from '../../../shared/properties/propModel';
 import { readPropTags } from '../../../shared/properties/propTags';
 import { commentDocumentation } from './propProse';
+import { listVariantsOf } from './listVariants';
 
 /** A declaration a type may name, with the file it was read from (the component, or an imported file). */
 export type TypeDeclaration =
@@ -219,6 +220,12 @@ export function controlOfParts(parts: readonly TypePart[], scope: TypeScope, wal
     const aliases = first.kind === 'type' ? [...new Set([...walk.aliases, ...first.aliases])] : walk.aliases;
     return controlOfPart(first, scope, { depth: walk.depth, aliases });
   }
+  // Different shapes of data, one of them structured (`Record<string, unknown> | Record<string, unknown>[] | false`):
+  // the designer picks the shape, then fills it.
+  const union = unionControl(parts, values, scope, walk);
+  if (union !== undefined) {
+    return union;
+  }
   // A union of different things takes the primitive it leads with, as it
   // always has: `string | number` edits as text (plan D9 revisits this).
   if (first.kind === 'type') {
@@ -254,13 +261,21 @@ function controlOfPart(part: TypePart, scope: TypeScope, walk: TypeWalk): PropCo
       : { kind: 'code', reason: 'unrecognized' };
   }
   if (ts.isArrayTypeNode(node)) {
-    return { kind: 'list', item: itemControl(node.elementType, file, scope, walk) };
+    return listControl(node.elementType, file, scope, walk);
   }
   if (ts.isTupleTypeNode(node)) {
     return { kind: 'list', item: { kind: 'code', reason: 'tuple' } };
   }
   if (ts.isTypeLiteralNode(node)) {
+    const indexed = indexSignatureRecord(node, file, scope, walk);
+    if (indexed !== undefined) {
+      return indexed;
+    }
     return node.members.length === 0 ? { kind: 'code', reason: 'opaque' } : groupOf(node.members, file, scope, walk);
+  }
+  if (node.kind === ts.SyntaxKind.ObjectKeyword) {
+    // `object`: fields the designer names, each of any kind.
+    return walk.depth + 1 > PROP_MODEL_LIMITS.propNestingDepthMax ? { kind: 'code', reason: 'nestingDepth' } : { kind: 'record' };
   }
   if (ts.isIntersectionTypeNode(node)) {
     return intersectionControl(node, file, scope, walk);
@@ -268,10 +283,106 @@ function controlOfPart(part: TypePart, scope: TypeScope, walk: TypeWalk): PropCo
   if (ts.isTypeReferenceNode(node)) {
     return referenceControl(node, file, scope, walk);
   }
+  if (ts.isImportTypeNode(node)) {
+    // `import("astro:content").CollectionEntry<"clinics">`, the spelling an editor writes without an import.
+    return (
+      astroTypeControl(node.qualifier === undefined ? undefined : rightmostName(node.qualifier), node.typeArguments) ?? { kind: 'code', reason: 'unrecognized' }
+    );
+  }
   if (isOpaque(node)) {
     return { kind: 'code', reason: 'opaque' };
   }
   return { kind: 'code', reason: 'unrecognized' };
+}
+
+// `Record<string, string>` and its kin hold words an element's attributes take; anything else in a Record is data.
+function wordsRecord(node: ts.TypeReferenceNode): boolean {
+  const value = node.typeArguments?.[1];
+  if (value === undefined) {
+    return true;
+  }
+  const inner = ts.isParenthesizedTypeNode(value) ? value.type : value;
+  const parts = ts.isUnionTypeNode(inner) ? inner.types : [inner];
+  const wordy = (part: ts.TypeNode): boolean =>
+    part.kind === ts.SyntaxKind.StringKeyword || ts.isTemplateLiteralTypeNode(part) || (ts.isLiteralTypeNode(part) && ts.isStringLiteral(part.literal));
+  const scalar = (part: ts.TypeNode): boolean =>
+    wordy(part) ||
+    part.kind === ts.SyntaxKind.NumberKeyword ||
+    part.kind === ts.SyntaxKind.BooleanKeyword ||
+    part.kind === ts.SyntaxKind.UndefinedKeyword ||
+    ts.isLiteralTypeNode(part);
+  // Words, or words beside numbers and yes/no (`string | number | boolean`): what an attribute is written as.
+  return parts.every(scalar) && parts.some(wordy);
+}
+
+// Fields the designer names, each holding `value`: absent when it may be anything (`unknown`, `any`, `object`).
+function recordControl(value: ts.TypeNode, file: ts.SourceFile, scope: TypeScope, walk: TypeWalk): PropControl {
+  if (walk.depth + 1 > PROP_MODEL_LIMITS.propNestingDepthMax) {
+    return { kind: 'code', reason: 'nestingDepth' };
+  }
+  const inner = controlOfType(value, file, scope, nested(walk));
+  const any = inner.kind === 'code' && inner.reason === 'opaque';
+  return any ? { kind: 'record' } : { kind: 'record', value: inner };
+}
+
+// `{ [key: string]: T }` with no named members: a record of T.
+function indexSignatureRecord(node: ts.TypeLiteralNode, file: ts.SourceFile, scope: TypeScope, walk: TypeWalk): PropControl | undefined {
+  const signatures = node.members.filter(ts.isIndexSignatureDeclaration);
+  if (signatures.length !== 1 || node.members.length !== 1) {
+    return undefined;
+  }
+  const signature = signatures[0];
+  assert(signature !== undefined, 'indexSignatureRecord: one signature');
+  const key = signature.parameters[0]?.type;
+  if (key?.kind !== ts.SyntaxKind.StringKeyword) {
+    return undefined;
+  }
+  return recordControl(signature.type, file, scope, walk);
+}
+
+// What makes a part of a union structured data: the designer builds it, rather than typing one word.
+const STRUCTURED: ReadonlySet<PropControl['kind']> = new Set(['record', 'list', 'group']);
+
+/**
+ * A union of different shapes with at least one structured part, as the shapes a designer picks
+ * from: `false` and `null` are its "off"; each other part's control is a branch, one per kind
+ * (two objects of different fields are one "item" to pick). Undefined for any other union.
+ */
+function unionControl(parts: readonly TypePart[], values: readonly TypePart[], scope: TypeScope, walk: TypeWalk): PropControl | undefined {
+  const isFalse = (part: TypePart): boolean => literalOf(part)?.text === 'false';
+  const rest = values.filter((part) => !isFalse(part));
+  // A union of any number of shapes is modelled (AGENTS.md rule 11): each part is read once.
+  if (rest.length === 0) {
+    return undefined;
+  }
+  if (walk.depth + 1 > PROP_MODEL_LIMITS.propNestingDepthMax) {
+    return undefined;
+  }
+  const controls = rest.map((part) => controlOfParts([part], scope, walk));
+  if (!controls.some((control) => STRUCTURED.has(control.kind))) {
+    return undefined;
+  }
+  // Inside a list or an object, words or an object (`(string | { src: string })[]`) stay as they were read
+  // before: a list holds them as kinds of item (listVariants.ts), and a member takes the words.
+  const wordsOrObject = controls.every((control) => control.kind === 'text' || control.kind === 'choice' || control.kind === 'group');
+  if (walk.depth > 0 && wordsOrObject) {
+    return undefined;
+  }
+  const branches: PropControl[] = [];
+  for (const control of controls) {
+    if (control.kind === 'union') {
+      return undefined;
+    }
+    if (!branches.some((branch) => branch.kind === control.kind)) {
+      branches.push(control);
+    }
+  }
+  const off = values.some(isFalse) ? 'false' : parts.some(isNull) ? 'null' : undefined;
+  if (branches.length + (off === undefined ? 0 : 1) < 2) {
+    return undefined;
+  }
+  assert(branches.length <= controls.length, 'unionControl: branches are made unique, never added');
+  return off === undefined ? { kind: 'union', branches } : { kind: 'union', branches, off };
 }
 
 function primitiveControl(node: ts.TypeNode): PropControl | undefined {
@@ -291,6 +402,33 @@ function nested(walk: TypeWalk): TypeWalk {
   return { depth: walk.depth + 1, aliases: walk.aliases };
 }
 
+// A list, with the kinds of item it holds when its items are a union of words and objects.
+function listControl(node: ts.TypeNode, file: ts.SourceFile, scope: TypeScope, walk: TypeWalk): PropControl {
+  const item = itemControl(node, file, scope, walk);
+  if (walk.depth + 1 > PROP_MODEL_LIMITS.propNestingDepthMax) {
+    return { kind: 'list', item };
+  }
+  const parts = unionParts(node, file, scope, walk.aliases).filter((part) => !isNullish(part) && !isNever(part));
+  const variants = listVariantsOf(parts.map((part) => controlOfParts([part], scope, nested(walk))));
+  return variants === undefined ? { kind: 'list', item } : { kind: 'list', item, variants };
+}
+
+// A union's parts, through the local aliases that name one: `Part[]` where
+// `type Part = string | { src: string }`, which flattenParts leaves whole
+// because the alias holds an object's braces.
+function unionParts(node: ts.TypeNode, file: ts.SourceFile, scope: TypeScope, followed: readonly string[]): readonly TypePart[] {
+  let parts = flattenParts(node, file, scope, followed);
+  for (let step = 0; step < PROP_TYPE_LIMITS.aliasDepthMax; step++) {
+    const only = parts.length === 1 ? parts[0] : undefined;
+    const declaration = only?.kind === 'type' ? referencedDeclaration(only.node, scope) : undefined;
+    if (only?.kind !== 'type' || declaration?.kind !== 'alias' || only.aliases.includes(declaration.node.name.text)) {
+      return parts;
+    }
+    parts = flattenParts(declaration.node.type, declaration.file, scope, [...only.aliases, declaration.node.name.text]);
+  }
+  return parts;
+}
+
 function itemControl(node: ts.TypeNode, file: ts.SourceFile, scope: TypeScope, walk: TypeWalk): PropControl {
   if (walk.depth + 1 > PROP_MODEL_LIMITS.propNestingDepthMax) {
     return { kind: 'code', reason: 'nestingDepth' };
@@ -306,7 +444,8 @@ function attributesTag(node: ts.TypeReferenceNode, file: ts.SourceFile): PropCon
     return ts.isIdentifier(name.left) && name.left.text === 'astroHTML' ? { kind: 'attributes', tag: undefined } : undefined;
   }
   if (name.text === 'Record') {
-    return { kind: 'attributes', tag: undefined };
+    // A record of words is attributes, as it always was; a record of anything else is data (recordControl).
+    return wordsRecord(node) ? { kind: 'attributes', tag: undefined } : undefined;
   }
   if (name.text !== 'HTMLAttributes') {
     return undefined;
@@ -324,8 +463,13 @@ function referenceControl(node: ts.TypeReferenceNode, file: ts.SourceFile, scope
   }
   const name = ts.isIdentifier(node.typeName) ? node.typeName.text : undefined;
   const argument = node.typeArguments?.[0];
+  if (name === 'Record' && node.typeArguments?.length === 2 && !scope.declarations.has('Record')) {
+    const value = node.typeArguments[1];
+    assert(value !== undefined, 'referenceControl: a Record names its value type');
+    return recordControl(value, file, scope, walk);
+  }
   if ((name === 'Array' || name === 'ReadonlyArray') && argument !== undefined) {
-    return { kind: 'list', item: itemControl(argument, file, scope, walk) };
+    return listControl(argument, file, scope, walk);
   }
   if (name === 'Function') {
     return { kind: 'callback', signature: node.getText(file) };
@@ -335,13 +479,47 @@ function referenceControl(node: ts.TypeReferenceNode, file: ts.SourceFile, scope
   }
   const declaration = referencedDeclaration(node, scope);
   if (declaration === undefined) {
-    return { kind: 'code', reason: 'unrecognized' };
+    // A local declaration of the same name wins; only a name nothing here declares is Astro's or the platform's.
+    const named = scope.declarations.has(rightmostName(node.typeName)) ? undefined : astroTypeControl(rightmostName(node.typeName), node.typeArguments);
+    return named ?? { kind: 'code', reason: 'unrecognized' };
   }
   const followed = declaration.node.name.text;
   if (walk.aliases.includes(followed) || walk.aliases.length >= PROP_TYPE_LIMITS.aliasDepthMax) {
     return { kind: 'code', reason: 'unrecognized' };
   }
   return declarationControl(declaration, scope, { depth: walk.depth, aliases: [...walk.aliases, followed] });
+}
+
+/**
+ * The types Astro and the platform name that a field can fill: a content
+ * collection's entry (`CollectionEntry<"clinics">`, or `astro.CollectionEntry`
+ * through a namespace import), a `Date`, an imported picture's `ImageMetadata`.
+ * Undefined for any other name, and for an entry of a collection the type does
+ * not name as one literal word (`CollectionEntry<C>`, `CollectionEntry<"a" | "b">`).
+ */
+export function astroTypeControl(name: string | undefined, typeArguments: ts.NodeArray<ts.TypeNode> | undefined): PropControl | undefined {
+  if (name === 'Date' && typeArguments === undefined) {
+    return { kind: 'date' };
+  }
+  if (name === 'ImageMetadata' && typeArguments === undefined) {
+    return { kind: 'image' };
+  }
+  if (name !== 'CollectionEntry' || typeArguments?.length !== 1) {
+    return undefined;
+  }
+  const argument = typeArguments[0];
+  assert(argument !== undefined, 'astroTypeControl: one type argument exists');
+  const inner = ts.isParenthesizedTypeNode(argument) ? argument.type : argument;
+  if (!ts.isLiteralTypeNode(inner) || !(ts.isStringLiteral(inner.literal) || ts.isNoSubstitutionTemplateLiteral(inner.literal))) {
+    return undefined;
+  }
+  const collection = inner.literal.text;
+  return COLLECTION_NAME_RE.test(collection) ? { kind: 'entry', collection } : undefined;
+}
+
+// The last name of `astro.CollectionEntry` or `CollectionEntry`.
+function rightmostName(name: ts.EntityName): string {
+  return ts.isIdentifier(name) ? name.text : name.right.text;
 }
 
 /** The control a local alias or interface stands for. */
@@ -571,7 +749,6 @@ function isFunctionType(node: ts.TypeNode, scope: TypeScope): boolean {
 const OPAQUE_KEYWORDS: ReadonlySet<ts.SyntaxKind> = new Set([
   ts.SyntaxKind.AnyKeyword,
   ts.SyntaxKind.UnknownKeyword,
-  ts.SyntaxKind.ObjectKeyword,
   ts.SyntaxKind.SymbolKeyword,
   ts.SyntaxKind.BigIntKeyword,
   ts.SyntaxKind.NeverKeyword,

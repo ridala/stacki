@@ -1,9 +1,10 @@
+import { editingOffFor } from '../../lib/editorGate';
 import type { Translator } from '../../lib/i18n/localeContext';
 import { isComponentCanvasPage } from '../../features/preview/componentCanvas/componentCanvasSession';
-import { canvasContentEdits } from '../model/canvasTextContent';
+import { canvasContentEdits, contentCollectionHost } from '../model/canvasTextContent';
 import { canvasPropEdits, type ComponentSource } from '../model/canvasPropText';
 import { readPage, readText, resolvePath, writeText } from '../../ipc/bridge';
-import { boundPropReader, canvasBoundEdits, type BoundTextHost, type BoundTextWords } from '../model/canvasBoundText';
+import { boundCollectionReader, boundListCounter, boundPropReader, canvasBoundEdits, type BoundTextHost, type BoundTextWords } from '../model/canvasBoundText';
 import type { ShellView } from '../App';
 import type { CanvasTextDocument } from '../../features/preview/useCanvasText';
 import { canvasRichRootsOf, canvasTextBreaksOf, canvasTextFormatter, type CanvasTextBreaking } from '../model/canvasTextFormat';
@@ -18,7 +19,7 @@ export function desktopCanvasText(app: ShellView, translate: Translator): Canvas
   if (!file || !state?.editable || state.parsedFrom !== state.source) {
     return undefined;
   }
-  if (!file.endsWith('.astro')) {
+  if (!file.endsWith('.astro') || editingOffFor('text') !== undefined) {
     return undefined;
   }
   // The component canvas's page is generated and never edited: a double click there opens a frame's instance, so its
@@ -47,11 +48,15 @@ export function desktopCanvasText(app: ShellView, translate: Translator): Canvas
         file,
         nodes: state.model.nodes,
         imports: 'imports' in state.model ? state.model.imports : [],
+        frontmatter: state.model.extraFrontmatter,
         components: app.insertables,
         relative: (path) => projectRelativePath(app.project.path, path, window.avb.platform),
         read: readComponent,
-        setProp: (nodeId, prop, value) => app.setProp(nodeId, prop, value, true),
+        setProp: (nodeId, prop, value, placement) =>
+          app.setProp(nodeId, prop, value, true, undefined, placement === undefined ? undefined : { [prop]: placement }),
         bound: boundPropReader(document, host, words),
+        boundList: boundListCounter(document, host),
+        boundCollection: boundCollectionReader(document, host, words),
       })),
     ],
     source: state.source,
@@ -132,6 +137,7 @@ function boundTextHost(app: ShellView): BoundTextHost {
       await write(file, before, after);
       app.pushCommand({ label: file, undo: () => write(file, after, before), redo: () => write(file, before, after) });
     },
+    collections: contentCollectionHost(root, app.pushCommand),
     undo: async () => {
       await app.undo();
     },

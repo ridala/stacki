@@ -8,9 +8,12 @@ import type { SettingsSectionsContext, SettingsViewId } from '../../lib/settings
 import McpTab from './McpTab';
 import ProjectSettingsShell from './ProjectSettingsShell';
 import SecretsTab from './SecretsTab';
+import type { EnvSchemaHost } from '../../lib/envSchemaHost';
 
 export interface ProjectSettingsPanelProps {
   readonly projectPath: string;
+  /** Opens a project file in the code window (the MCP header's `.mcp.json`); undefined where the role may not open code. */
+  readonly openFile?: ((file: string) => void) | undefined;
   /** The views the person's role may open, in the order the root lists them. */
   readonly views: readonly SettingsViewId[];
   /** Closes what a view opened in the main area when the person leaves it by Back or Escape. */
@@ -19,6 +22,18 @@ export interface ProjectSettingsPanelProps {
   readonly shortcuts?: Readonly<Partial<Record<SettingsViewId, string>>> | undefined;
   /** Draws the Instructions view's sections; called only for that view. */
   readonly renderInstructions: (context: SettingsSectionsContext) => ReactNode;
+  /** Draws the robots.txt and sitemap editors (their own features, from the app layer); called only for those views. */
+  readonly renderSearchFiles?: ((view: 'robots' | 'sitemap') => ReactNode) | undefined;
+  /** Draws the Fonts screen (its own feature, from the app layer); called only for that view. */
+  readonly renderFonts?: (() => ReactNode) | undefined;
+  /** astro.config's environment declarations and "Check secrets on start", shown with the .env values. */
+  readonly envSchema?: EnvSchemaHost | undefined;
+  /** Draws the Redirects screen (its own feature, from the app layer); called only for that view. */
+  readonly renderRedirects?: (() => ReactNode) | undefined;
+  /** Draws the Packages screen (its own feature, from the app layer); called only for that view. */
+  readonly renderPackages?: (() => ReactNode) | undefined;
+  /** Draws the Config screen (its own feature, from the app layer); called only for that view. */
+  readonly renderConfig?: (() => ReactNode) | undefined;
   /** Draws the Agents view (Settings > Agents, from the app layer); called only for that view. */
   readonly renderAgents?: (() => ReactNode) | undefined;
   /** Draws the root's rows (the app layer's reorderable list); the plain list of `views` when absent. */
@@ -27,9 +42,16 @@ export interface ProjectSettingsPanelProps {
 
 export default function ProjectSettingsPanel({
   projectPath,
+  openFile,
   views,
   renderInstructions,
   renderAgents,
+  renderSearchFiles,
+  renderFonts,
+  renderRedirects,
+  envSchema,
+  renderPackages,
+  renderConfig,
   renderRoot,
   onLeaveView,
   shortcuts,
@@ -47,13 +69,24 @@ export default function ProjectSettingsPanel({
       renderView={(view, context) => {
         switch (view) {
           case 'secrets':
-            return <SecretsTab projectPath={projectPath} />;
+            return <SecretsTab projectPath={projectPath} envSchema={envSchema} />;
           case 'mcp':
-            return <McpTab projectPath={projectPath} />;
+            return <McpTab projectPath={projectPath} openFile={openFile} />;
           case 'instructions':
             return renderInstructions(context);
           case 'agents':
             return renderAgents?.();
+          case 'robots':
+          case 'sitemap':
+            return renderSearchFiles?.(view);
+          case 'fonts':
+            return renderFonts?.();
+          case 'redirects':
+            return renderRedirects?.();
+          case 'packages':
+            return renderPackages?.();
+          case 'config':
+            return renderConfig?.();
           case 'roles':
             // Desktop's Roles are in its Settings dialog; its root never lists this view.
             return undefined;

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { toDigest } from '../../shared/core/brand';
 import { assert } from '../../shared/core/assert';
 import { readSource } from '../lib/mainLimits';
-import { runSliced, runSync, type SlicedWork } from '../lib/slicedWork';
+import { runSliced, type SlicedWork } from '../lib/slicedWork';
 import { isPathWithin } from '../lib/platform';
 export type ImageAliases = readonly (readonly [string, readonly string[]])[];
 
@@ -34,11 +34,6 @@ function* imageReferenceWork(projectPath: string, from: string, to: string, alia
   }
   assert(edits.length <= files.length, 'Every edited file was scanned');
   return edits;
-}
-
-/** The edits that point every reference to `from` at `to`, computed in one go. */
-export function planImageReferences(projectPath: string, from: string, to: string, aliases: ImageAliases): readonly ImageReferenceEdit[] {
-  return runSync(imageReferenceWork(projectPath, from, to, aliases));
 }
 
 /** The same edits, returning to the event loop between files and folders. */

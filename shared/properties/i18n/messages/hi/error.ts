@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'इन फ़ाइलों का इस कंप्यूटर पर कोई पाथ नहीं है, जहाँ से अपलोड किया जा सके।',
   'error.bridge.sanityUnreachable': 'Sanity साइन-इन तक नहीं पहुँचा जा सका। कृपया फिर कोशिश करें।',
   'error.cms.connectionSaveFailed': 'कनेक्शन सहेजा नहीं जा सका।',
-  'error.cms.fileTooLarge': 'यह फ़ाइल यहाँ संपादित करने के लिए बहुत बड़ी है (2 MB से अधिक)।',
   'error.cms.invalidJson': 'मान्य JSON नहीं है — {detail}',
   'error.component.alreadyThere': 'वहाँ पहले से एक फ़ाइल है',
   'error.component.foreignFiles': 'इस फ़ोल्डर में ऐसी फ़ाइलें हैं जो कंपोनेंट नहीं हैं, इसलिए इसे छोड़ दिया गया है।',
@@ -43,9 +42,11 @@ export const messages = {
   'error.componentRename.same': 'कोई दूसरा नाम या फ़ोल्डर चुनें।',
   'error.componentRename.unreadable':
     '{file} में इस कंपोनेंट का उल्लेख है पर उसे सुरक्षित रूप से पढ़ा नहीं जा सकता, इसलिए कुछ नहीं बदला गया। पहले वह फ़ाइल ठीक करें।',
+  'error.documents.changedWhileSaving': 'सहेजते समय {name} किसी दूसरे प्रोग्राम में बदल गई, इसलिए आपका बदलाव नहीं लिखा गया।',
   'error.documents.createFailed': '{file} बनाई नहीं जा सकी',
   'error.documents.createRaced': 'बनाते समय {file} बदल गई',
   'error.documents.exists': '{file} पहले से मौजूद है',
+  'error.documents.fileInUse': '{name} को कोई दूसरा प्रोग्राम इस्तेमाल कर रहा है। थोड़ी देर बाद फिर कोशिश करें।',
   'error.documents.flushFailed': '{file} सहेज ली गई, पर उसके फ़ोल्डर को फ़्लश नहीं किया जा सका: {reason}',
   'error.documents.lockFailed': '{file} को लॉक नहीं किया जा सका: {reason}',
   'error.documents.lockHeld': '{file} को कोई दूसरा प्रोग्राम सहेज रहा है',
@@ -137,4 +138,6 @@ export const messages = {
   'error.terminal.outsideProject': 'टर्मिनल केवल मौजूदा प्रोजेक्ट के भीतर खुल सकता है।',
   'error.thumbnails.devServerSlow': 'डेव सर्वर समय पर शुरू नहीं हुआ',
   'error.thumbnails.noDependencies': 'इस प्रोजेक्ट में अभी कोई डिपेंडेंसी इंस्टॉल नहीं है।',
+  'error.project.yarnPlugAndPlay':
+    'इस प्रोजेक्ट के पैकेज Yarn Plug’n’Play से इंस्टॉल हुए हैं, जिसका प्रीव्यू Stacki अभी नहीं दिखा सकता। .yarnrc.yml में nodeLinker को node-modules करें, फिर से इंस्टॉल करें और प्रोजेक्ट दोबारा खोलें।',
 } as const satisfies CatalogOf<MessageKey>;

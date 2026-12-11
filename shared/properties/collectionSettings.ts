@@ -88,7 +88,6 @@ export const MEMBER_KINDS = [
   'constant',
   'any',
 ] as const;
-export type MemberKind = (typeof MEMBER_KINDS)[number];
 
 /** Whether a group or repeater holds fields of its own. */
 export function holdsMembers(kind: SettingsFieldKind): boolean {

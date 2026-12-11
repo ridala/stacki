@@ -9,7 +9,6 @@ import type { CoalescedRun } from '../lib/coalescedRun';
 import type { EditsRecord } from '../editor/pageEdits';
 import type { EditorNode } from '../editor/pageView';
 import type { TypedMessageRef } from '../../shared/properties/i18n/messageRef';
-import type { VariableSelection } from '../ipc/variablesBridge';
 
 export interface ProjectIdentity {
   readonly path: string;
@@ -135,7 +134,6 @@ export interface CanvasCopy {
 export type GitInfo = IpcResults['git:info'];
 export type RepositoryInfo = WireGitInfo;
 export type InjectedRoute = WireInjectedRoute;
-export type VariablesGroup = VariableSelection;
 export type AssetPick = AssetRequest;
 
 /** The open project's scans: one in flight, at most one waiting. */

@@ -5,6 +5,7 @@
 // old value in between. Shared by Desktop's preload and Studio's preview client.
 
 import { assert } from '../../shared/core/assert';
+import { ensureStyleElement } from './frameScrollbar';
 import { LIVE_VARIABLE_LIMITS, liveVariableKey, liveVariablesCss, parseLiveVariableMessage, type LiveVariable } from '../../shared/properties/liveVariables';
 
 const STYLE_ID = 'avb-live-variables';
@@ -63,23 +64,8 @@ export function receiveLiveVariables(input: unknown): boolean {
   return true;
 }
 
-function styleElement(): HTMLStyleElement | undefined {
-  const existing = document.getElementById(STYLE_ID);
-  if (existing instanceof HTMLStyleElement) {
-    return existing;
-  }
-  const parent = document.head ?? document.documentElement;
-  if (parent === null) {
-    return undefined;
-  }
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  parent.appendChild(style);
-  return style;
-}
-
 function paint(variables: readonly LiveVariable[]): void {
-  const style = styleElement();
+  const style = ensureStyleElement(STYLE_ID);
   if (style === undefined) {
     return;
   }

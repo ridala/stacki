@@ -160,6 +160,15 @@ export const messages = {
   'styleModel.embed.card.followCanvasFollow': '캔버스 크기 따르기(0)',
   'styleModel.embed.card.followCanvasHold': '캔버스 크기 따르기 중지(0)',
   'styleModel.embed.card.other': '기타',
+  'styleModel.embed.card.pinNamed': '{location} 고정',
+  'styleModel.embed.card.pinRowTip': '고정: 다른 요소를 선택해도 스타일을 계속 여기에 씁니다 (Shift+Enter)',
+  'styleModel.embed.card.pinnedTip': '스타일이 {location}에 고정되어 있습니다. 클릭하여 고정 해제',
+  'styleModel.embed.card.pinQueryElsewhereTip':
+    '{location}에 고정되어 있지만 이 쿼리가 {current}에 작성되어 있어 스타일이 그곳에 들어갑니다. 클릭하여 고정 해제',
+  'styleModel.embed.card.pinUnreachableTip':
+    '{location}에 고정되어 있지만 이 선택 항목의 스타일을 담을 수 없어 스타일이 {current}에 들어갑니다. 클릭하여 고정 해제',
+  'styleModel.embed.card.unpinNamed': '{location} 고정 해제',
+  'styleModel.embed.card.unpinRowTip': '고정됨: 스타일이 여기에 들어갑니다. 클릭하여 고정 해제 (Shift+Enter)',
   'styleModel.embed.card.context': '스타일 컨텍스트',
   'styleModel.embed.card.editQuery': '{query} 편집',
   'styleModel.embed.card.fetching': '임베드 가져오는 중…',
@@ -297,6 +306,9 @@ export const messages = {
   'styleModel.inline.branch.whenSet': '{name}이(가) 설정되었을 때',
   'styleModel.inline.label': '인라인 스타일',
   'styleModel.inline.reason.componentUnreadable': '이 스타일을 작성하는 컴포넌트를 읽을 수 없습니다.',
+  'styleModel.inline.reason.componentDrops': '{file}에서 요소에 스타일을 전달하지 않으므로 여기의 인라인 스타일은 무시됩니다.',
+  'styleModel.inline.reason.componentWrites':
+    '{file}에서 이 요소의 스타일을 직접 작성하므로 이 인스턴스만의 스타일은 사라지거나 컴포넌트의 스타일을 대체합니다.',
   'styleModel.inline.reason.fromProp': '한 분기가 텍스트 대신 prop의 값을 사용하므로 설정에서 편집합니다.',
   'styleModel.inline.reason.onlyChain': '각각 텍스트나 템플릿을 반환하는 조건 체인만 여기서 편집할 수 있습니다.',
   'styleModel.inline.reason.rendersNothing': '이 style 속성은 아무것도 렌더링하지 않습니다.',

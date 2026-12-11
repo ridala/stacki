@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': '这些文件在此电脑上没有可用于上传的路径。',
   'error.bridge.sanityUnreachable': '无法连接到 Sanity 登录，请重试。',
   'error.cms.connectionSaveFailed': '无法保存连接。',
-  'error.cms.fileTooLarge': '此文件太大，无法在此编辑（超过 2 MB）。',
   'error.cms.invalidJson': '不是有效的 JSON：{detail}',
   'error.component.alreadyThere': '该位置已有文件',
   'error.component.foreignFiles': '此文件夹包含非组件文件，因此不做处理。',
@@ -41,9 +40,11 @@ export const messages = {
   'error.componentRename.restored': '重命名失败，所有文件均已恢复：{detail}',
   'error.componentRename.same': '请选择其他名称或文件夹。',
   'error.componentRename.unreadable': '{file} 引用了此组件，但无法安全读取，因此未做任何更改。请先修复该文件。',
+  'error.documents.changedWhileSaving': '保存时 {name} 在另一个程序中发生了变化，因此你的更改未被写入。',
   'error.documents.createFailed': '无法创建 {file}',
   'error.documents.createRaced': '{file} 在创建时发生了变化',
   'error.documents.exists': '{file} 已存在',
+  'error.documents.fileInUse': '另一个程序正在使用 {name}。请稍后再试。',
   'error.documents.flushFailed': '{file} 已保存，但无法刷新其文件夹：{reason}',
   'error.documents.lockFailed': '无法锁定 {file}：{reason}',
   'error.documents.lockHeld': '另一个程序正在保存 {file}',
@@ -134,4 +135,6 @@ export const messages = {
   'error.terminal.outsideProject': '终端只能在当前项目内打开。',
   'error.thumbnails.devServerSlow': '开发服务器未能及时启动',
   'error.thumbnails.noDependencies': '此项目尚未安装依赖。',
+  'error.project.yarnPlugAndPlay':
+    '此项目的依赖使用 Yarn Plug’n’Play 安装，Stacki 暂时无法预览。请在 .yarnrc.yml 中将 nodeLinker 设为 node-modules，重新安装后再打开。',
 } as const satisfies CatalogOf<MessageKey>;

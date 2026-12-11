@@ -86,9 +86,3 @@ export function branchNameError(name: unknown, existing: readonly string[] = [],
   }
   return undefined;
 }
-
-/** Whether this name can be created as it stands. */
-export function isValidBranchName(name: unknown, existing: readonly string[] = []): boolean {
-  const trimmed = String(name ?? '').trim();
-  return !!trimmed && !branchNameError(trimmed, existing);
-}

@@ -1,29 +1,48 @@
-import type { Hosting, PublishConfig, PublishTarget } from '../../../shared/properties/publishConfig';
+import { deploysFromStacki, type Hosting, type PublishConfig } from '../../../shared/properties/publishConfig';
+import { destinationRequest, type Destination, type PublishRequestTarget } from '../../../shared/properties/publishDestinations';
 import { ExternalIcon, GearIcon, UploadCloudIcon } from '../../ui/Icons';
 import { PublishProviderIcon } from './PublishProviderIcon';
 import type { PublishAvailability } from '../../../shared/properties/publishState';
 import { usePublishedSiteURL } from './usePublishedSiteURL';
-import { useTranslate } from '../../lib/i18n/useTranslate';
+import { useFormat, useTranslate } from '../../lib/i18n/useTranslate';
+import { CustomHostOption } from './PublishCustomOption';
+import { OpenSiteLink } from './PublishSiteLink';
+import { DestinationOption } from './PublishDestinationOption';
 
 interface Props {
   readonly projectPath: string;
-  readonly publish: (target: PublishTarget) => void;
+  readonly publish: (target: PublishRequestTarget) => void;
   readonly openSettings: () => void;
   readonly availability: PublishAvailability;
   readonly repositoryURL: string | undefined;
   readonly busy: boolean;
   readonly provider: Hosting['provider'];
   readonly config: PublishConfig | undefined;
+  /** Added destinations, in the order the menu lists them. */
+  readonly destinations: readonly Destination[];
 }
 
-export function PublishMenuOptions({ projectPath, publish, openSettings, availability, repositoryURL, busy, provider, config }: Props) {
+export function PublishMenuOptions(props: Props) {
   const translate = useTranslate();
+  const { destinations, config } = props;
+  const added = destinations.length > 0;
+  // With destinations, a production that is GitHub alone is the push row: there is no host to offer a deploy to.
+  const gitHubOnly = config !== undefined && config.customHosting === undefined && !deploysFromStacki(config);
   return (
     <>
-      <GitHubPushOption availability={availability} repositoryURL={repositoryURL} busy={busy} publish={publish} />
-      <HostingDeployOption projectPath={projectPath} provider={provider} config={config} availability={availability} busy={busy} publish={publish} />
+      <GitHubPushOption availability={props.availability} repositoryURL={props.repositoryURL} busy={props.busy} publish={props.publish} />
+      {added && gitHubOnly ? undefined : <HostingDeployOption {...props} />}
+      {destinations.map((destination) => (
+        <DestinationOption
+          key={destination.id}
+          destination={destination}
+          status={props.availability.destinations?.find((status) => status.id === destination.id)}
+          busy={props.busy}
+          publish={() => props.publish(destinationRequest(destination.id))}
+        />
+      ))}
       <hr />
-      <button onClick={openSettings}>
+      <button onClick={props.openSettings}>
         <GearIcon />
         <span>{translate('publish.menu.settings')}</span>
       </button>
@@ -31,16 +50,23 @@ export function PublishMenuOptions({ projectPath, publish, openSettings, availab
   );
 }
 
-function HostingDeployOption({
-  projectPath,
-  availability,
-  busy,
-  publish,
-  provider,
-  config,
-}: Pick<Props, 'projectPath' | 'availability' | 'busy' | 'publish' | 'provider' | 'config'>) {
+function HostingDeployOption({ projectPath, availability, busy, publish, provider, config, destinations }: Props) {
   const translate = useTranslate();
+  const format = useFormat();
   const url = usePublishedSiteURL(projectPath, config);
+  const added = destinations.length > 0;
+  if (config?.customHosting !== undefined) {
+    return (
+      <CustomHostOption
+        custom={config.customHosting}
+        availability={availability}
+        busy={busy}
+        publish={() => publish('hosting')}
+        url={url}
+        hasDestinations={added}
+      />
+    );
+  }
   const current = availability.hosting === 'current';
   const descriptions = {
     current: translate('publish.menu.hostingCurrent'),
@@ -48,27 +74,24 @@ function HostingDeployOption({
     unknown: translate('publish.menu.hostingUnknown'),
     unconfigured: translate('publish.menu.hostingChoose'),
   } as const;
+  const status = descriptions[availability.hosting];
+  // Last published is shown beside each destination's, so they can be told apart at a glance.
+  const publishedAtMs = added ? availability.hostingPublishedAtMs : undefined;
+  const title = current ? translate('publish.upToDate') : added ? translate('publish.destination.menu.productionTip') : undefined;
   return (
-    <span className="stacki-publish-option stacki-publish-hosting" title={current ? translate('publish.upToDate') : undefined}>
+    <span className="stacki-publish-option stacki-publish-hosting" data-tooltip={title}>
       <button disabled={busy || current} onClick={() => publish('hosting')}>
         {provider === 'none' ? <UploadCloudIcon /> : <PublishProviderIcon provider={provider} />}
         <span>
-          {translate('publish.menu.deploy')}
-          <small>{descriptions[availability.hosting]}</small>
+          {translate(added ? 'publish.destination.menu.production' : 'publish.menu.deploy')}
+          <small>
+            {publishedAtMs === undefined
+              ? status
+              : translate('publish.destination.menu.published', { status, time: format.formatRelativeTime(publishedAtMs, Date.now()) })}
+          </small>
         </span>
       </button>
-      {url !== undefined && (
-        <a
-          className="stacki-publish-repository"
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={translate('publish.menu.openSite')}
-          title={translate('publish.menu.openUrl', { url })}
-        >
-          <ExternalIcon size={12} />
-        </a>
-      )}
+      {url !== undefined && <OpenSiteLink url={url} label={translate('publish.menu.openSite')} />}
     </span>
   );
 }
@@ -83,7 +106,7 @@ function GitHubPushOption({ availability, repositoryURL, busy, publish }: Pick<P
       ? translate('publish.menu.commitsUnavailable')
       : translate('publish.menu.commitsToPush', { count: details.commits });
   return (
-    <span className="stacki-publish-option stacki-publish-github" title={current ? translate('publish.upToDate') : undefined}>
+    <span className="stacki-publish-option stacki-publish-github" data-tooltip={current ? translate('publish.upToDate') : undefined}>
       <button disabled={busy || current} onClick={() => publish('github')}>
         <PublishProviderIcon provider="github" />
         <span>
@@ -98,7 +121,7 @@ function GitHubPushOption({ availability, repositoryURL, busy, publish }: Pick<P
           target="_blank"
           rel="noopener noreferrer"
           aria-label={translate('publish.menu.openRepository')}
-          title={translate('publish.menu.openRepository')}
+          data-tooltip={translate('publish.menu.openRepository')}
         >
           <ExternalIcon size={12} />
         </a>
