@@ -70,8 +70,6 @@ export type DataHome =
     }
   | { readonly kind: 'code-only'; readonly file: string; readonly reason: DataHomeReason };
 
-export type DataHomeKind = DataHome['kind'];
-
 /** The project's content collections, as the content config lists them, or unknown when they could not be read. */
 export type KnownCollections =
   | { readonly kind: 'known'; readonly list: readonly { readonly name: string; readonly sourceKind: CmsSourceKind | undefined }[] }

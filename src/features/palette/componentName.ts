@@ -57,8 +57,3 @@ export function componentNameProblem(input: unknown, taken: readonly string[] = 
   }
   return undefined;
 }
-
-/** The English sentence of `componentNameProblem`: for tests and logs. */
-export function componentNameError(input: unknown, taken: readonly string[] = []): string | undefined {
-  return componentNameProblem(input, taken)?.message;
-}

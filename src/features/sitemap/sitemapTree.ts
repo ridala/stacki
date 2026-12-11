@@ -200,14 +200,3 @@ export function folderRules(rules: readonly string[], folder: string, choice: 'l
   const under = rules.filter((rule) => rule === whole || rule === folder || rule.startsWith(`${folder}/`));
   return choice === 'list' ? { add: [], remove: under } : { add: [whole], remove: under.filter((rule) => rule !== whole) };
 }
-
-/** The folder rule holding `path` out, when one does and it is not the path's own. */
-export function coveringRule(rules: readonly string[], path: string): string | undefined {
-  return rules.find((rule) => rule !== path && ruleCovers(rule, path));
-}
-
-/** Rules that match no page or folder shown: typed by hand, or for pages the build makes. */
-export function otherRules(rules: readonly string[], rows: readonly TreeRow[]): readonly string[] {
-  const shown = new Set(rows.flatMap((row) => (row.kind === 'folder' ? [`${row.path}/*`] : [row.path])));
-  return rules.filter((rule) => !shown.has(rule));
-}

@@ -5,7 +5,6 @@
 // siteSettingsReplies.ts.
 import { boolean, count, digest, list, optional, record, text } from '../../core/boundary';
 import type { Digest } from '../../core/brand';
-import type { Result } from '../../core/result';
 import { webAddress } from '../seo/seoValues';
 import { SITE_SETTINGS_LIMITS } from './siteSettingsLimits';
 
@@ -74,10 +73,6 @@ export const SITE_FIELDS: Readonly<Record<SiteFieldId, FieldSpec>> = {
   checkOrigin: { path: ['security', 'checkOrigin'], kind: 'toggle', section: 'security', fallback: true },
 };
 
-export function fieldSpec(field: SiteFieldId): FieldSpec {
-  return SITE_FIELDS[field];
-}
-
 /**
  * `unset`: Astro's default applies. `value`: written plainly, editable. `code`: decided by code (computed, spread,
  * changed later), shown read-only with a way to the file. `unsupported`: written plainly in a form this screen
@@ -123,8 +118,6 @@ export type SiteErrorCode = (typeof SITE_ERROR_CODES)[number];
 export interface SiteError {
   readonly code: SiteErrorCode;
 }
-
-export type SiteResult<T> = Result<T, SiteError>;
 
 export interface SiteChange {
   readonly field: SiteFieldId;
@@ -275,18 +268,6 @@ export function parseFieldValue(field: SiteFieldId, input: unknown): SiteValue {
       return exhaustive;
     }
   }
-}
-
-// ---------------------------------------------------------------------------
-// Request parsers
-// ---------------------------------------------------------------------------
-
-export function parseSiteFieldId(input: unknown): SiteFieldId {
-  const found = SITE_FIELD_IDS.find((field) => field === input);
-  if (found === undefined) {
-    throw new Error('Unknown setting');
-  }
-  return found;
 }
 
 export function parseSiteRevertRequest(input: unknown): SiteRevertRequest {

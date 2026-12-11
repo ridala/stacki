@@ -273,19 +273,6 @@ export function attrsAsWritten(node: ParserNode): string | undefined {
   return flat(expandShorthand(node.attrSource)) === flat(serializeAttrs(node.props, node.attrOrder)) ? node.attrSource : undefined;
 }
 
-// A tag's attributes and the order the file wrote them in. An object remembers
-// the order its keys were added, which is the file's order right up until a
-// prop is taken out and put back — clearing a field and typing into it again is
-// exactly that — and then it returns at the end, behind everything it used to
-// sit in front of. One line reordered against the four like it underneath is a
-// diff about nothing. So the order is written down when the file is read.
-//
-// `attrsAt` is where the attribute string starts in the file, or undefined when no
-// offsets were asked for; with it, every attribute also reports its spans.
-export function tagProps(attrs: string, attrsAt: number | undefined): { props: Record<string, Attr>; attrOrder?: string[]; attrSpans?: AttrSpan[] } {
-  return tagFields(attrs, attrsAt).fields;
-}
-
 /**
  * A tag's attribute fields from one scan, with the first attribute the model
  * cannot carry. `attrSource` rides along when the tag's own layout is worth

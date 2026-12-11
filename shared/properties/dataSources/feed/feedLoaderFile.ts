@@ -14,9 +14,6 @@ export const FEED_LOADER_LIMITS = {
   sourceBytesMax: 80 * 1024,
 } as const satisfies Record<string, number>;
 
-/** Bumped whenever the text changes in a way an existing project file should receive. */
-export const FEED_LOADER_VERSION = 1;
-
 export const FEED_LOADER_PATH = SOURCE_LOADER_FILES['rss-feed'];
 
 export const FEED_LOADER_TEXT: string = FEED_LOADER_SOURCE;

@@ -51,9 +51,3 @@ export function planOption(settings: ComposerSettings): ChatOption | undefined {
 export function currentChoiceName(option: ChatOption | undefined): string | undefined {
   return option?.choices.find((choice) => choice.value === option.currentValue)?.name;
 }
-
-/** The ids of the options that hold the mode (Claude's mode, and Codex's plan switch beside it). */
-export function modeOptionIds(agent: AgentId): readonly string[] {
-  const modes = AGENT_PRESENTATION[agent].modes;
-  return modes.planOptionId === undefined ? [modes.optionId] : [modes.optionId, modes.planOptionId];
-}

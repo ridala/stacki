@@ -6,7 +6,6 @@
 // keeps its config writer and catalog loader per provider in tables keyed the same way
 // (electron/project/astroConfig/configFontProviders.ts, electron/project/fonts/fontOnline.ts), and the screen its logo
 // (src/features/fonts/fontProviderLogos.tsx); test/shared/properties/fonts/fontProviderRegistry.test.ts holds them equal.
-import { assert } from '../../core/assert';
 
 /**
  * Where a configured font comes from: Astro's providers, by the name `fontProviders.<name>()` gives them, and `other`
@@ -65,17 +64,6 @@ export const PROVIDER_ORDER: readonly SettableProvider[] = ['google', 'fontsourc
 
 /** The online providers "Add a font" offers: every provider but the person's own files. */
 export const ONLINE_PROVIDER_ORDER = PROVIDER_ORDER.filter((provider): provider is Exclude<SettableProvider, 'local'> => provider !== 'local');
-
-export function providerSpecOf(provider: SettableProvider): ProviderSpec {
-  const spec = FONT_PROVIDER_SPECS[provider];
-  assert(CATALOG_KINDS.includes(spec.catalog), 'A provider names a known catalog');
-  assert((spec.catalog === 'files') === (provider === 'local'), 'Only the local provider is the person’s own files');
-  return spec;
-}
-
-export function isSettableProvider(value: string): value is SettableProvider {
-  return SETTABLE_PROVIDERS.some((provider) => provider === value);
-}
 
 // ---------------------------------------------------------------------------
 // The values a provider needs, checked the same way wherever they arrive

@@ -5,7 +5,6 @@ import { assert } from '../../../shared/core/assert';
 import {
   EXPLORER_ROOT,
   childPath,
-  isFileKind,
   isFolderKind,
   isProtectedPath,
   isWithinPath,
@@ -257,11 +256,6 @@ export function dropVerdict(sources: readonly ExplorerPath[], folder: ExplorerPa
 export function targetFolderOf(rows: readonly TreeRow[], focused: ExplorerPath | undefined): ExplorerPath {
   const row = rows.find((each) => each.kind === 'entry' && each.path === focused);
   return dropFolderOf(row);
-}
-
-/** Whether a row opens in the editor (a file, or a link to a file inside the project). */
-export function opensAsFile(row: TreeRow): boolean {
-  return row.kind === 'entry' && isFileKind(row.entryKind);
 }
 
 /** Open folders after `from` became `to` (a rename or move): the open folders inside it follow it. */

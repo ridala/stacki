@@ -99,9 +99,6 @@ export const BRAND_LOGO_GRADIENTS: Readonly<Partial<Record<BrandSlug, BrandLogoG
   bing: { x1: 9438.21, y1: 2509.42, x2: 9012.51, y2: 23085.06, stops: ['26B8F4', '1B48EF'] },
 };
 
-/** The bound on vendored marks: each is data in the app, so the set stays small (brandLogos.test.js). */
-export const BRAND_LOGOS_MAX = 64;
-
 export function isBrandSlug(value: string): value is BrandSlug {
   return Object.hasOwn(BRAND_LOGOS, value);
 }

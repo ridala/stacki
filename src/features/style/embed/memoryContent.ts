@@ -130,8 +130,3 @@ function sameSource(left: EmbedSource, right: EmbedSource): boolean {
   }
   return JSON.stringify(left.origin) === JSON.stringify(right.origin);
 }
-
-/** For tests: how many documents are remembered. */
-export function rememberedDocumentCount(): number {
-  return remembered.size;
-}

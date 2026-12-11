@@ -90,22 +90,6 @@ export function nodeTextEdit(source: string, id: string, value: string): Edit {
   }
   throw new Error('Open Code to edit this node.');
 }
-export function renameTag(source: string, id: string, name: string): string {
-  if (!/^[A-Za-z][\w.:-]*$/.test(name)) {
-    throw new Error('Invalid tag name');
-  }
-  const node = nodeAt(source, id);
-  if (!node.name) {
-    throw new Error('This node has no tag');
-  }
-  const range = bounds(node);
-  const edits: Edit[] = [{ start: range.start + 1, end: range.start + 1 + node.name.length, text: name }];
-  const closing = source.lastIndexOf('</' + node.name, range.end);
-  if (closing >= range.start) {
-    edits.push({ start: closing + 2, end: closing + 2 + node.name.length, text: name });
-  }
-  return applyEdits(source, edits);
-}
 export function frontmatterEdit(source: string, value: string): Edit {
   const range = frontmatterRange(source);
   const eol = source.includes('\r\n') ? '\r\n' : '\n';

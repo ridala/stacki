@@ -6,7 +6,6 @@
 // (`href: '/'`, `"url": "/"`, `to="/"`); anywhere else it is left alone.
 import { assert } from '../../shared/core/assert';
 import { isStringQuote, plainStringBody, stringBody } from '../../shared/core/codeLiteral';
-import { pageURLPath } from '../../shared/properties/pageRename';
 import { NON_PAGE_FILE, readsRelative } from './pageRenameLinks';
 
 export interface SwapRoutes {
@@ -205,9 +204,4 @@ function withinBase(pathname: string, base: string): string | undefined {
     return pathname.slice(base.length);
   }
   return undefined;
-}
-
-/** The route a page file answers at, for the owner context: `/` for the homepage. */
-export function ownerRoute(page: string): string {
-  return pageURLPath(page);
 }

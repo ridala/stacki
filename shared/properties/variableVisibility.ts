@@ -144,11 +144,6 @@ export function hiddenNameSet(value: VariableVisibility): ReadonlySet<string> {
   return new Set(value.hiddenFromSuggestions);
 }
 
-/** True when `name` is left out of suggestion lists. A name that is not hidden, or not a name at all, is not. */
-export function isHiddenFromSuggestions(hidden: ReadonlySet<string>, name: string): boolean {
-  return hidden.has(name);
-}
-
 /**
  * The names a suggestion list shows: every candidate except the hidden ones, and except nothing the property being
  * edited already uses. `applied` is the variable currently applied to that property (`--light-100`), or undefined.

@@ -1,6 +1,6 @@
 // What the robots.txt controls show, worked out from the file's lines: each crawler's answer, the answer for a
 // kind of crawler, the folders and pages to pick from, and whether a choice would take written rules with it.
-import { assert } from '../../../shared/core/assert';
+
 import type { SeoPage } from '../../../shared/properties/seo/seoContract';
 import { accessOf, groupNames } from '../../../shared/properties/seo/robots/robotsAccess';
 import { CRAWLERS } from '../../../shared/properties/seo/robots/robotsCrawlers';
@@ -17,13 +17,6 @@ export function crawlerChoice(outline: RobotsOutline, agent: string): CrawlerCho
   }
   const access = accessOf(outline, agent);
   return access === 'open' ? 'allow' : access === 'blocked' ? 'block' : 'partly';
-}
-
-export function kindChoice(outline: RobotsOutline, agents: readonly string[]): CrawlerChoice | 'mixed' {
-  assert(agents.length > 0, 'A kind of crawler names some');
-  const choices = new Set(agents.map((agent) => crawlerChoice(outline, agent)));
-  const [first = 'default'] = choices;
-  return choices.size === 1 ? first : 'mixed';
 }
 
 /** Crawlers the file names that the editor has no list entry for. */

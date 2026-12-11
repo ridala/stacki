@@ -408,17 +408,6 @@ function cascadeTruthOf(askedKey: string, textsKey: string): ReadonlyMap<string,
 }
 
 /**
- * The computed value for `prop`, but only when it's one of `values` — the options
- * this control can actually highlight. Anything else ('normal' for a justify-content
- * the page never sets, a resolved `14px` for a keyword control) returns '', leaving
- * the control's own default in charge.
- */
-export function useComputedChoice(prop: string, values: readonly string[]): string {
-  const computed = useComputedValue(prop).toLowerCase();
-  return computed && values.includes(computed) ? computed : '';
-}
-
-/**
  * Which option a control should highlight: the authored value, else what the page
  * computes, else `fallback` — and, while the page is still being asked, whatever
  * was being highlighted a moment ago.

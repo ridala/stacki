@@ -3,7 +3,7 @@
 // The launch and the probe are shared with the macOS and Windows smoke tests
 // (packagedSmoke.ts); Linux adds the setuid sandbox flag and bash.
 import assert = require('node:assert/strict');
-import { launchAndProbe, packagedRendererProbe, smokeTerminalStart, type SmokeProbe } from './packagedSmoke';
+import { launchAndProbe, type SmokeProbe } from './packagedSmoke';
 
 // The Linux probe's own names, kept since 1.1: the release logs and linuxSmoke.test.ts read them.
 const LINUX_PROBE: SmokeProbe = {
@@ -15,14 +15,6 @@ const LINUX_PROBE: SmokeProbe = {
   marker: 'stacki-linux-pty-ok',
   result: 'linux-package-ok',
 };
-
-export function linuxSmokeRendererProbe(project: string): string {
-  return packagedRendererProbe(project, LINUX_PROBE);
-}
-
-export function linuxSmokeTerminalStart(project: string) {
-  return smokeTerminalStart(project, LINUX_PROBE.terminalId);
-}
 
 async function main(): Promise<void> {
   assert.equal(process.platform, 'linux', 'Run the package smoke test on Linux');

@@ -425,14 +425,6 @@
       "expires": "2027-05-18"
     },
     {
-      "file": "test/helpers/e2e/soakScenarios.js",
-      "rule": "fixed-pause",
-      "count": 17,
-      "reason": "Predates the test-timing scan (2026-11-19); replace each fixed pause with a wait on the state it reads, or a timing the test drives (docs/test-timing-audit.md).",
-      "added": "2026-11-19",
-      "expires": "2027-05-18"
-    },
-    {
       "file": "test/helpers/e2e/startupEntry.js",
       "rule": "fixed-pause",
       "count": 4,

@@ -18,9 +18,6 @@ export const DEEP_LINK_CHANNEL_LIMITS = {
   labelCharsMax: 512,
 } as const satisfies Record<string, number>;
 
-/** Why an offer could not be made for a link that parsed. */
-export const DEEP_LINK_NOTICE_KINDS = ['rejected', 'unknownHost', 'queued', 'replaced', 'cooldown', 'notProject', 'noRoom'] as const;
-
 export type DeepLinkNotice =
   | { readonly kind: 'rejected'; readonly reason: DeepLinkRejection }
   /** A host that is neither GitHub, GitLab nor Bitbucket, nor one the person's own projects come from. */

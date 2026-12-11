@@ -86,12 +86,6 @@ export function usePermissionAttention(): PermissionAttention {
   );
 }
 
-/** Forgets every card; a test starts clean. */
-export function resetPermissionAttention(): void {
-  elements.clear();
-  publish({ waiting: [], hidden: new Set() });
-}
-
 /**
  * Whether a key press belongs to a text field. The shortcuts answer a request only outside text
  * fields, so a digit typed into the composer is a digit, not an answer. (A card that appears while

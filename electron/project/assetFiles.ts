@@ -14,12 +14,6 @@ import { capture, toPosix } from '../lib/mainHelpers';
 import { projectFoldersFor } from '../lib/projectFolders';
 import { folderHolding, isAboveFolder } from '../../shared/properties/projectFolders';
 
-// ---------------------------------------------------------------------------
-// Assets (public/) — list, upload, move, rename, folders
-// ---------------------------------------------------------------------------
-
-export const publicDirectoryOf = (projectPath: string) => path.join(projectPath, 'public');
-
 // Assets live in two places and they mean different things:
 //
 //   public/  copied to the site as-is; referenced by URL ("/hero.png")

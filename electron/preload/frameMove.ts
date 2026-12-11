@@ -70,8 +70,6 @@ let shown: Shown[] = [];
 // same stamps is a render of the old file.
 let shownFrom: string | undefined;
 let holdTimer: ReturnType<typeof setTimeout> | undefined;
-// Set while this module dispatches `avb:morphed` itself, so its own listener ignores it.
-let announcing = false;
 
 /**
  * Moves the node's elements now. False when the canvas cannot show this move safely
@@ -158,11 +156,6 @@ export function listenForCanvasMoves(): void {
   });
 }
 
-/** Whether `avb:morphed` came from a shown move rather than a patch. */
-export function announcingCanvasMove(): boolean {
-  return announcing;
-}
-
 // --- Internals ---------------------------------------------------------------------
 
 function forget(): void {
@@ -185,12 +178,7 @@ function takeBack(): void {
 // Everything that measures the page listens for a patch: the outline, hover, the
 // regions, the guide. A shown move is one, without a rendering to hand them.
 function announceMoved(): void {
-  announcing = true;
-  try {
-    document.dispatchEvent(new CustomEvent('avb:morphed', { detail: undefined }));
-  } finally {
-    announcing = false;
-  }
+  document.dispatchEvent(new CustomEvent('avb:morphed', { detail: undefined }));
 }
 
 function applyMove(move: CanvasMove): Undo | undefined {

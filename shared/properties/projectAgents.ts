@@ -164,11 +164,6 @@ export function agentProviderOf(path: string): AgentId | undefined {
   return undefined;
 }
 
-/** Whether `path` is a Codex agent definition: the one TOML file the Instructions editor opens. */
-export function isCodexAgentPath(path: string): boolean {
-  return agentProviderOf(path) === 'codex';
-}
-
 /** The file name without its folder or extension: the name of a definition that names none. */
 export function agentFileStem(path: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1);

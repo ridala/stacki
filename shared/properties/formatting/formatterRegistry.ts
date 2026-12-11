@@ -219,19 +219,3 @@ export function extensionOf(path: string): string {
   assert(!extension.includes('/'), 'extensionOf: an extension is part of the name');
   return extension;
 }
-
-/**
- * Whether `entry` formats a file at `path`, given the packages the project installed: an extension of its own, or one
- * its plugin adds when that plugin is installed.
- */
-export function formatterSupports(entry: FormatterEntry, path: string, installed: ReadonlySet<string>): boolean {
-  const extension = extensionOf(path);
-  if (extension === '') {
-    return false;
-  }
-  if (entry.extensions.includes(extension)) {
-    return true;
-  }
-  const plugin = entry.pluginExtensions[extension];
-  return plugin !== undefined && installed.has(plugin.packageName);
-}

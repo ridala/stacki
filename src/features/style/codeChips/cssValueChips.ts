@@ -68,8 +68,6 @@ export type CssValueChip =
   | (CssChipRange & { readonly kind: 'keyword'; readonly value: string; readonly property: KeywordPropertyName })
   | (CssChipRange & { readonly kind: 'layers'; readonly value: string; readonly property: LayeredProperty });
 
-export type CssValueChipKind = CssValueChip['kind'];
-
 /**
  * Text longer than this has no chips: the scan runs on every edit, and a stylesheet this size is
  * generated or minified rather than written by hand, where chips help nobody.

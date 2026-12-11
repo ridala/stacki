@@ -88,11 +88,6 @@ export function clearPendingDeletes(): void {
   }
 }
 
-/** Whether deletes are shown and waiting for the page to confirm them. */
-export function pendingDeletesCount(): number {
-  return deleted.length;
-}
-
 /** The patcher's two moments (morphClient.ts): before it patches, and after. */
 export function listenForPendingDeletes(): void {
   let replay: readonly Pick<Deleted, 'path' | 'base'>[] = [];

@@ -45,10 +45,6 @@ export function knownBranchStatus(projectPath: string): BranchStatus | undefined
   return remembered.get(projectPath) ?? bootSnapshotFor(projectPath)?.branch;
 }
 
-export function forgetRememberedBranches(): void {
-  remembered.clear();
-}
-
 export function BranchIndicator({ projectPath, info, onOpen, reminder }: Props) {
   const translate = useTranslate();
   const read = branchStatusOf(info);

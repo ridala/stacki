@@ -18,14 +18,7 @@ import { windowHeld } from '../../ui/busyLock';
 // The commit type's key, so both Git preferences tell projects apart the same way (Studio's included).
 import { COMMIT_TYPE_PROJECTS_MAX, commitTypeProjectKey } from './commitTypePreference';
 import { pullGitBranch } from './gitChipBridge';
-import {
-  COMMIT_REMINDER_INTERVAL_MS,
-  COMMIT_REMINDER_LINES,
-  NO_COMMIT_REMINDER_DOT,
-  commitReminderDot,
-  type CommitReminderChanges,
-  type CommitReminderDot,
-} from './commitReminderDot';
+import { COMMIT_REMINDER_INTERVAL_MS, COMMIT_REMINDER_LINES, commitReminderDot, type CommitReminderChanges, type CommitReminderDot } from './commitReminderDot';
 import type { Conflict } from './gitConflictModel';
 
 export type ToastKind = 'error' | 'success' | 'info';
@@ -386,9 +379,6 @@ export interface CommitReminder {
   /** The rail Git tab's dot, from the same clock and counts as `state` (commitReminderDot.ts). */
   readonly dot: CommitReminderDot;
 }
-
-/** A reminder with nothing to commit, for hosts and tests with no git status yet. */
-export const QUIET_COMMIT_REMINDER: CommitReminder = { state: { kind: 'quiet', dueAtMs: undefined }, nowMs: 0, dot: NO_COMMIT_REMINDER_DOT };
 
 /**
  * The sentence the panel, the branch chip and the Git tab say for a due reminder, in plain words that name its reason; or

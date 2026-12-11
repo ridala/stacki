@@ -40,10 +40,6 @@ export const NEW_COLLECTION = '\u0000new';
 /** The slug dropdown's value for an entry's own id. */
 export const ENTRY_ID = '\u0000id';
 
-/** What a designer reads when something failed that no form value could cause. */
-// i18n-ignore: the English reference text; the dialog shows the `pages.template.unexpected` message, which tests hold equal to it.
-export const UNEXPECTED_FAILURE = 'Something went wrong on Stacki’s side. Restart Stacki and try again.';
-
 export interface HeaderRow {
   readonly name: string;
   readonly env: string;

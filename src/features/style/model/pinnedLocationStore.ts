@@ -16,14 +16,6 @@ interface Held {
 let held: Held | undefined;
 const listeners = new Set<() => void>();
 
-/** The pin of `projectPath`, or undefined when nothing is pinned for it. */
-export function pinnedLocationFor(projectPath: string | undefined): PinnedLocation | undefined {
-  if (projectPath === undefined || held === undefined) {
-    return undefined;
-  }
-  return held.projectPath === projectPath ? held.pin : undefined;
-}
-
 /** Pin `pin` for `projectPath`, in place of whatever was pinned. */
 export function pinLocation(projectPath: string, pin: PinnedLocation): void {
   assert(projectPath.length > 0, 'pinLocation: a pin belongs to a project');

@@ -13,7 +13,6 @@ import {
   effectiveLocation,
   fileRuleWrappers,
   sameNewStyleLocations,
-  type NewStyleLocation,
   type NewStyleLocations,
   type NewStyleScope,
 } from '../../../../shared/properties/newStyleLocations';
@@ -47,11 +46,6 @@ export function onNewStyleLocations(listener: () => void): () => void {
 /** The scope the open file writes in: a component file is `component`, anything else `page`. */
 export function openStyleScope(): NewStyleScope {
   return getHost().openFileKind === 'component' ? 'component' : 'page';
-}
-
-/** The location of a scope; the open file's scope when none is named. */
-export function getNewStyleLocation(scope: NewStyleScope = openStyleScope()): NewStyleLocation {
-  return current[scope];
 }
 
 /** What a `<style>` tag created in `scope` starts with (the scope's tag default, whatever place is chosen). */

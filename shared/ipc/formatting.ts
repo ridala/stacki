@@ -10,8 +10,7 @@ import { FORMATTERS, parseFormatterId, type FormatterId } from '../properties/fo
 import { OTHER_FORMATTERS, type FormatterDetection, type PrettierAstroState, type ResolvedFormatter } from '../properties/formatting/formattingTypes';
 import { CODE_STYLE_LIMITS } from '../properties/formatting/codeStyle';
 import { parseFormatterChoice } from '../properties/formatting/formattingSetting';
-import type { ExplorerPath } from './fileExplorer';
-import { FORMAT_ERROR_CODES, type AstroSupportReply, type FormatErrorCode, type FormatInfo, type FormatTextReply } from './formattingChannels';
+import { FORMAT_ERROR_CODES, type AstroSupportReply, type FormatErrorCode, type FormatInfo } from './formattingChannels';
 
 export * from './formattingChannels';
 
@@ -93,19 +92,6 @@ export function formatDetail(raw: string): string {
       .map((each) => each.trim())
       .find((each) => each.length > 0) ?? '';
   return line.length > FORMAT_LIMITS.detailCharsMax ? `${line.slice(0, FORMAT_LIMITS.detailCharsMax)}…` : line;
-}
-
-export function parseFormatTextReply(input: unknown): FormatTextReply {
-  const value = record(input);
-  if (boolean(value['ok'])) {
-    return ok({ text: text(record(value['value'])['text']) });
-  }
-  const error = record(value['error']);
-  const detail = optional(text)(error['detail']);
-  if (detail !== undefined && detail.length > FORMAT_LIMITS.detailCharsMax + 1) {
-    throw new Error('Format: the detail exceeds the bound');
-  }
-  return err({ code: formatErrorCode(error['code']), ...(detail === undefined ? {} : { detail }) });
 }
 
 export function parseFormatInfo(input: unknown): FormatInfo {
@@ -227,11 +213,4 @@ function parseStyle(input: unknown): CodeStyle {
     ...(tabWidth === undefined ? {} : { tabWidth }),
     ...(printWidth === undefined ? {} : { printWidth }),
   };
-}
-
-/** Whether `path`'s type is one the info says its formatter formats. */
-export function infoFormats(info: FormatInfo, path: ExplorerPath | string): boolean {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  const dot = name.lastIndexOf('.');
-  return dot > 0 && info.extensions.includes(name.slice(dot).toLowerCase());
 }

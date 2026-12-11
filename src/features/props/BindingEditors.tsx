@@ -703,10 +703,6 @@ export function VarSourceEditorView({ state }: { readonly state: SourceEditorSta
   );
 }
 
-export function eventElement(target: unknown): Element | undefined {
-  return target instanceof window.Element ? target : undefined;
-}
-
 export function SourceEditorHeader(props: { readonly name: string; readonly file?: SourceFileLabel | undefined; readonly onClose: () => void }) {
   const translate = useTranslate();
   const { name, file, onClose } = props;

@@ -181,8 +181,3 @@ export function sourceDescriptor<K extends CmsSourceKind>(kind: K): (typeof SOUR
 export function isCmsSourceKind(input: unknown): input is CmsSourceKind {
   return typeof input === 'string' && CMS_SOURCE_KINDS.some((kind) => kind === input);
 }
-
-/** Whether a kind is one Stacki writes loader code for. */
-export function isGeneratedSourceKind(kind: CmsSourceKind): kind is GeneratedSourceKind {
-  return GENERATED_SOURCE_KINDS.some((generated) => generated === kind);
-}

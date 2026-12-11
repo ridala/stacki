@@ -55,12 +55,6 @@ export interface CanvasRichPlusState {
 
 export const canvasRichPlus = createLiveValue<CanvasRichPlusState | undefined>(undefined);
 
-export function clearCanvasRichPlus(session: string): void {
-  if (canvasRichPlus.get()?.session === session) {
-    canvasRichPlus.set(undefined);
-  }
-}
-
 export const canvasTextSelection = createLiveValue<CanvasTextSelectionState | undefined>(undefined);
 
 export function clearCanvasTextSelection(session: string): void {

@@ -107,13 +107,6 @@ export function useColumnGuide(options: {
   return { menu, shown: settings.visible ? { guide, settings } : undefined };
 }
 
-/** The settings for the open project, and the one way to change them. */
-export function useGuideSettings(projectKey: string | undefined): readonly [GuideSettings, GuideUpdate] {
-  const { settings, update } = useProjectGuideSettings(projectKey);
-  useGuideShortcut(update, 'page');
-  return [settings, update] as const;
-}
-
 // The frame measures the menu's variables once told their names: whenever they
 // change, and on every load, since a new page starts from none. The names are
 // compared as one key, and the link is read through a ref, so a host whose

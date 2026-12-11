@@ -18,7 +18,6 @@ export interface PublishStatusView {
 export const STUDIO_PUBLISH_RUNNING_NOTE_KEY = 'publish.studio.runningNote' satisfies MessageKey;
 
 const PUBLISH_INTERRUPTED = described('publish.studio.interrupted');
-export const PUBLISH_INTERRUPTED_MESSAGE = PUBLISH_INTERRUPTED.message;
 
 // `completed` counts the stages already finished when this stage starts.
 const STAGES: Readonly<Record<PublishStage, { readonly completed: number; readonly step: Described & { readonly messageRef: TypedMessageRef } }>> = {

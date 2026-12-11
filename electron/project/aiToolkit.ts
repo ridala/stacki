@@ -341,7 +341,7 @@ function readSmallFile(file: string): string | undefined {
   }
 }
 
-function realDirectory(directory: string): string | undefined {
+export function realDirectory(directory: string): string | undefined {
   try {
     const resolved = fs.realpathSync(directory);
     return fs.statSync(resolved).isDirectory() ? resolved : undefined;

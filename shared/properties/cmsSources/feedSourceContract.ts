@@ -8,6 +8,7 @@ import { assert } from '../../core/assert';
 import { record, text } from '../../core/boundary';
 import { FEED_ID_SOURCES, type FeedFormat, type FeedIdSource } from '../dataSources/feed/feedRead';
 import { SOURCE_CONFIG_LIMITS } from './sourceConfig';
+import { boundedText } from './csvSourceContract';
 
 export const FEED_SOURCE_LIMITS = {
   /** Posts the Add source preview shows; the feed's own bound (1,000) holds for the rest. */
@@ -278,14 +279,6 @@ function boundedList(input: unknown, max: number): readonly unknown[] {
   const items: readonly unknown[] = input;
   assert(items.length <= max, 'A parsed list keeps its bound');
   return items;
-}
-
-function boundedText(input: unknown, max: number): string {
-  const value = text(input);
-  if (value.length > max) {
-    throw new Error('Text exceeds its limit.');
-  }
-  return value;
 }
 
 function optionalText(input: unknown, max: number): string | undefined {

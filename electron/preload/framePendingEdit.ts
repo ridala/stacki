@@ -77,10 +77,6 @@ export function revertCanvasEdits(): void {
   }
 }
 
-export function canvasEditsPending(): boolean {
-  return shown.length > 0;
-}
-
 /** The patcher's two moments (morphClient.ts): before it patches, and after. */
 export function listenForCanvasEdits(): void {
   let replay: readonly CanvasEdit[] = [];

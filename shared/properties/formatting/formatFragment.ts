@@ -10,7 +10,6 @@ import { extensionOf } from './formatterRegistry';
 
 /** `file`: the whole file at the path; the others are fragments formatted as their own language. */
 export type FormatFragment = 'file' | 'css' | 'declarations' | 'script' | 'expression';
-export const FORMAT_FRAGMENTS: readonly FormatFragment[] = ['file', 'css', 'declarations', 'script', 'expression'];
 
 export interface WrappedFragment {
   /** Project-relative path the formatter is told the text has. */

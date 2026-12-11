@@ -95,10 +95,6 @@ export function isFontshareKey(value: string): boolean {
   return FONTSHARE_KEY.test(value);
 }
 
-export function isCategoryWord(value: string): boolean {
-  return WORD.test(value);
-}
-
 export function isCatalogId(value: string): boolean {
   return ID.test(value);
 }

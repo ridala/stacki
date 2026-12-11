@@ -53,7 +53,6 @@ const WHISPER_MODELS_COUNT = Object.keys(WHISPER_MODELS).length;
 
 /** The payload of every per-model channel: which model. */
 export const parseModelRequest = object({ modelId: parseWhisperModelId });
-export type ModelRequest = { readonly modelId: WhisperModelId };
 
 export function parseDownloadFailure(input: unknown): DownloadFailure {
   const found = DOWNLOAD_FAILURES.find((failure) => failure === input);

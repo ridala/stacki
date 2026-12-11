@@ -29,10 +29,6 @@ export type AuthoredInspection = {
   readonly origins: Readonly<Record<string, CascadeProperty | undefined>>;
 };
 
-export function authoredProperties(element: Element, properties: readonly string[]) {
-  return inspectAuthoredProperties(element, properties).values;
-}
-
 export function inspectAuthoredProperties(element: Element, properties: readonly string[]): AuthoredInspection {
   const empty: AuthoredInspection = { values: {}, sources: {}, origins: {} };
   if (typeof window.CSS?.registerProperty !== 'function') {

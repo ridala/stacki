@@ -117,8 +117,6 @@ export type Edit =
    * The result may not parse (plan §3.6). */
   | { readonly tag: 'code-patch'; readonly hunks: readonly CodeHunk[] };
 
-export type EditTag = Edit['tag'];
-
 export interface EditRequest {
   readonly pagePath: string;
   /** The checksum of the bytes the renderer's parse was read from. */

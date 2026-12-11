@@ -4,12 +4,7 @@
 import { assert } from '../../../shared/core/assert';
 import { remoteObject, type RemoteValue } from '../../../shared/properties/cmsRemoteSchema';
 import type { RemoteDocumentField } from '../../../shared/properties/cmsRemote';
-import { ENTRY_SLUG_LIMITS, slugify as entrySlugify } from '../../../shared/properties/entrySlug';
-
-export const SLUG_SYNC_LIMITS = {
-  /** Sanity's own slug default; a longer name is cut at a word where it can be. */
-  slugCharsMax: ENTRY_SLUG_LIMITS.charsMax,
-} as const;
+import { slugify as entrySlugify } from '../../../shared/properties/entrySlug';
 
 /** The slug field and the text field it follows. */
 export interface SlugPair {

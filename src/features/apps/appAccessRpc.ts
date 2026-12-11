@@ -127,10 +127,6 @@ export async function runAccessMethod(
   }
 }
 
-export function isAccessMethod(method: AppMethod): method is AppAccessMethod {
-  return APP_ACCESS_METHODS.some((known) => known === method);
-}
-
 // A change: run while the app is marked as its origin, so the project change it makes reaches it as its own.
 async function change(context: AppRpcContext, appId: string, operation: AppFileOperation, label: string): Promise<AppFileOutcome> {
   assert(operation.kind !== 'list', 'A listing is not a change');

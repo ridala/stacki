@@ -48,15 +48,6 @@ export function styleBranches(expression: string): readonly InlineBranch[] {
   return branches;
 }
 
-/**
- * The expression of the first `style={…}` attribute in a component's template, or
- * undefined. For an instance on a page, whose own tag holds no style but whose
- * component writes one on the element it renders.
- */
-export function styleExpressionInSource(code: string): string | undefined {
-  return styleExpressionSpanInSource(code)?.expression;
-}
-
 /** The same, with the expression's offsets in `code` (trimmed), for writing it back. */
 export function styleExpressionSpanInSource(code: string): { readonly expression: string; readonly start: number; readonly end: number } | undefined {
   const text = code.length <= SOURCE_SCAN_CHARS_MAX ? code : code.slice(0, SOURCE_SCAN_CHARS_MAX);

@@ -227,8 +227,6 @@ export const MCP_PROVIDERS = [
   }, // verify
 ] as const satisfies readonly McpProviderEntry[];
 
-export type McpProviderId = (typeof MCP_PROVIDERS)[number]['id'];
-
 export function findMcpProvider(id: string): McpProviderEntry | undefined {
   return MCP_PROVIDERS.find((provider) => provider.id === id);
 }

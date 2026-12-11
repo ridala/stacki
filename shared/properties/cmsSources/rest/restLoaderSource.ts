@@ -19,9 +19,6 @@
 //
 // The template avoids backticks and `${` so it can sit in String.raw unchanged.
 
-/** Bumped whenever the text below changes in a way an existing project file should receive. */
-export const REST_LOADER_VERSION = 1;
-
 export const REST_LOADER_SOURCE = String.raw`// stacki:source rest-api v1. Written by Stacki; safe to edit.
 // Fetches a list of items from a web address that returns JSON, for Astro's content layer. This file is yours:
 // edit it freely. Stacki only updates it while it is unchanged. It needs nothing but Astro and Node.

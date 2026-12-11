@@ -170,11 +170,3 @@ export function settingHomeProblems(exposures: readonly PanelExposure[]): readon
   }
   return problems;
 }
-
-/** Whether a prerequisite write is allowed: by a panel that is not the setting's home, to a setting that has one. */
-export function prerequisiteProblems(prerequisites: readonly SettingPrerequisite[]): readonly SettingPrerequisite[] {
-  return prerequisites.filter((each) => {
-    const home = homeOf(each.setting);
-    return home === undefined || home === each.panel;
-  });
-}

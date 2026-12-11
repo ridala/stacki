@@ -140,11 +140,6 @@ export const CONFIG_OPTIONS: readonly ConfigOption[] = buildCatalog();
  * words; this reason is the registry's explicit mark that the raw tip is deliberate (test/shared/properties/settingHomes.test.ts).
  */
 export const UNCURATED_HELP_REASON = 'Shown by its exact astro.config key and type, which is what to look up in Astro’s reference.';
-
-/** Where an option's tip comes from: its curated words, or the deliberate raw tip with its reason. */
-export function helpSourceOf(option: ConfigOption): { readonly kind: 'words'; readonly key: string } | { readonly kind: 'raw'; readonly reason: string } {
-  return option.curated === undefined ? { kind: 'raw', reason: UNCURATED_HELP_REASON } : { kind: 'words', key: option.curated.help };
-}
 const BY_ID: ReadonlyMap<string, ConfigOption> = new Map(CONFIG_OPTIONS.map((option) => [option.id, option]));
 
 export function configOption(id: string): ConfigOption | undefined {

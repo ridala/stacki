@@ -122,7 +122,6 @@ export const parseSyncScan = object({
   old: object({ direction, value: count, unit: text }),
   next: object({ direction, value: count, unit: text }),
 });
-export type BreakpointSyncScanRequest = Parsed<typeof parseSyncScan>;
 
 export interface BreakpointSyncApplied {
   readonly ok: boolean;
@@ -235,7 +234,6 @@ export const parseUsageRequest = object({
   projectPath: pathText,
   breakpoints: list(object({ id: key, direction, value: count, unit: text })),
 });
-export type BreakpointUsageRequest = Parsed<typeof parseUsageRequest>;
 
 export interface BreakpointUsage {
   readonly entries: ReadonlyArray<{ readonly id: string; readonly files: readonly SyncFile[] }>;

@@ -1005,5 +1005,3 @@ export function parseIpcPayload<K extends IpcChannel>(channel: K, input: unknown
 // which would switch the terminal's backpressure off for good.
 export const parseTerminalInput = object({ id: text, data: text });
 export const parseTerminalAck = object({ id: text, count });
-export type TerminalInput = Parsed<typeof parseTerminalInput>;
-export type TerminalAck = Parsed<typeof parseTerminalAck>;

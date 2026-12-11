@@ -54,8 +54,3 @@ export function rememberChipProvenance(scope: string, answer: { readonly greenKe
   assert(green.size <= PROVENANCE_SCOPES_MAX, 'rememberChipProvenance: bounded by PROVENANCE_SCOPES_MAX');
   assert(held.size <= PROVENANCE_CHIPS_MAX, 'rememberChipProvenance: bounded by PROVENANCE_CHIPS_MAX');
 }
-
-/** Forgets everything; tests. */
-export function forgetChipProvenance(): void {
-  green.clear();
-}

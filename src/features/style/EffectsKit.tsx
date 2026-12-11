@@ -11,10 +11,11 @@ import type { SelectOption } from './components/Select';
 import { VariableSelect, variableIn } from './KeywordConnect';
 import useScrub from './components/useScrub';
 import { type SegOption } from './SegmentedField';
+import { stepInPlace } from './BackgroundKit';
+export { stepInPlace };
 import { CURSOR_ICONS } from './cursorIcons';
 import { keywordIcon, keywordValueName } from './keywordIcons';
 import { useStyleHint, useHighlight } from './model/computedStyle';
-import { handleArrowStep } from './model/numberStep';
 import ProvenanceList from './ProvenanceList';
 import VariableConnect from './VariableConnect';
 import type { Contributor, ResolvedProp } from './model/resolved';
@@ -62,24 +63,6 @@ export function useLiveTimer(liveNow: (text: string) => void) {
     timer.current = window.setTimeout(() => liveNow(text), 100);
   };
   return { live, cancel };
-}
-
-// Enter commits in place; ↑/↓ step the number under the caret (unit preserved) in the
-// field itself. Returns the stepped text, or undefined when the key did not step.
-export function stepInPlace(event: React.KeyboardEvent<HTMLInputElement>): string | undefined {
-  const input = event.currentTarget;
-  if (event.key === 'Enter') {
-    commitInPlace(input);
-    return undefined;
-  }
-  const stepped = handleArrowStep(event);
-  if (!stepped) {
-    return undefined;
-  }
-  event.preventDefault();
-  input.value = stepped.text;
-  input.setSelectionRange(stepped.caret, stepped.caret);
-  return stepped.text;
 }
 
 // A draft field's own handlers, spread onto the input after the scrub's: typing

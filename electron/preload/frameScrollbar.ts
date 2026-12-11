@@ -190,7 +190,7 @@ function bodyScrolls(body: HTMLElement): boolean {
 }
 
 function hidePageScrollbar(): void {
-  const style = styleElement();
+  const style = ensureStyleElement(STYLE_ID);
   if (style === undefined) {
     return;
   }
@@ -202,10 +202,10 @@ function hidePageScrollbar(): void {
   scheduleReport();
 }
 
-// The one <style> this module writes, last in <head> when made. A canvas patch keeps it: the patch only touches
+// The one <style> a preload module writes, last in <head> when made. A canvas patch keeps it: the patch only touches
 // nodes the server rendered (morphPatch.ts), and a reload starts a new page that the app tells again.
-function styleElement(): HTMLStyleElement | undefined {
-  const existing = document.getElementById(STYLE_ID);
+export function ensureStyleElement(id: string): HTMLStyleElement | undefined {
+  const existing = document.getElementById(id);
   if (existing instanceof HTMLStyleElement) {
     return existing;
   }
@@ -214,7 +214,7 @@ function styleElement(): HTMLStyleElement | undefined {
     return undefined;
   }
   const style = document.createElement('style');
-  style.id = STYLE_ID;
+  style.id = id;
   parent.appendChild(style);
   return style;
 }

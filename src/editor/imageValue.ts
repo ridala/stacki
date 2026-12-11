@@ -9,17 +9,11 @@
 
 import { toRecord } from '../../shared/core/record';
 
-/** Extensions an image path may end in. */
-export const IMAGE_PATH_EXTENSIONS = ['avif', 'gif', 'jpeg', 'jpg', 'png', 'svg', 'webp'] as const;
-
 // A path or web address with no whitespace, an image extension, and an optional query or fragment.
 const IMAGE_PATH = /^(?:https?:\/\/|\/|\.{1,2}\/)\S*\.(?:avif|gif|jpe?g|png|svg|webp)(?:[?#]\S*)?$/i;
 
 /** Most characters of text read as a path: an address longer than this is data, not a file name. */
 export const IMAGE_PATH_CHARS_MAX = 2048;
-
-/** The members Astro's ImageMetadata always has. */
-export const IMAGE_METADATA_MEMBERS = ['src', 'width', 'height', 'format'] as const;
 
 /** True when `text` is one path or address that names an image file. */
 export function isImagePathText(text: string): boolean {

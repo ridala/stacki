@@ -9,23 +9,16 @@ import { parseSheetLink } from '../../shared/properties/cmsSources/sheet/sheetLi
 import {
   parseSheetPreview,
   parseSheetRefreshed,
-  parseSheetStatus,
   type SheetPreview,
   type SheetPreviewRequest,
   type SheetRefreshed,
   type SheetSourceSpec,
-  type SheetStatus,
 } from '../../shared/properties/cmsSources/sheet/sheetSourceContract';
 import { edit, read } from './remoteSource';
 
 /** A pasted link fetched and read the way the generated loader will read it: the first rows and column guesses. */
 export function sheetPreview(projectPath: string, preview: SheetPreviewRequest): Promise<RemoteResult<SheetPreview>> {
   return read(projectPath, { operation: 'sheetRead', request: { kind: 'preview', preview } }, parseSheetPreview);
-}
-
-/** When a source's rows were last fetched, whether the last attempt failed, and whether this app can fetch. */
-export function sheetStatus(projectPath: string, collection: string): Promise<RemoteResult<SheetStatus>> {
-  return read(projectPath, { operation: 'sheetRead', request: { kind: 'status', collection } }, parseSheetStatus);
 }
 
 /** Adds a sheet source exactly as the reviewed plan (`revision`) said. */

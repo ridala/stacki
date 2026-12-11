@@ -503,11 +503,6 @@ export function followPinElement(id: PinId, path: string): void {
   update((current) => ({ ...current, board: changePin(current.board, id, Date.now(), (old) => ({ ...old, anchor: { ...old.anchor, path } })) }));
 }
 
-/** The box's words as plain text: unsaved until Save. */
-export function setPinComment(id: PinId, comment: string): void {
-  setPinSegments(id, comment === '' ? [] : [{ kind: 'text', text: comment }]);
-}
-
 /** The box's words and chips as typed or dictated: unsaved until Save. */
 export function setPinSegments(id: PinId, segments: ComposerSegments): void {
   const words = pinWordsOf(segments);
@@ -1073,19 +1068,4 @@ function nextPaint(): Promise<void> {
   return new Promise((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
   });
-}
-
-/** For tests: the store as a fresh app has it. */
-export function resetPinStore(): void {
-  clearTimeout(saveTimer);
-  saveTimer = undefined;
-  saving = Promise.resolve();
-  stored = new Set();
-  following?.();
-  following = undefined;
-  posting.clear();
-  chatsAsked = new Set();
-  navigator = undefined;
-  mover = undefined;
-  state = INITIAL;
 }

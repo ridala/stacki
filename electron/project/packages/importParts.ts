@@ -55,17 +55,6 @@ export function clauseNames(clause: string): readonly string[] {
   return names;
 }
 
-/** The plugins a file registers with `gsap.registerPlugin(...)`: identifiers only; a spread is skipped. */
-export function registeredPlugins(text: string): readonly string[] {
-  const plugins: string[] = [];
-  for (const each of registeredPluginNames(text)) {
-    if (!plugins.includes(each.name)) {
-      plugins.push(each.name);
-    }
-  }
-  return plugins;
-}
-
 /** Each plugin name registered, with where it is written, in reading order (a name registered twice is listed twice). */
 function registeredPluginNames(text: string): readonly { readonly name: string; readonly offset: number }[] {
   const found: { readonly name: string; readonly offset: number }[] = [];

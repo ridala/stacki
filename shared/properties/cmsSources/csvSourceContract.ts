@@ -610,7 +610,7 @@ export function boundedList(input: unknown, max: number): readonly unknown[] {
   return items;
 }
 
-function boundedText(input: unknown, max: number): string {
+export function boundedText(input: unknown, max: number): string {
   const value = text(input);
   if (value.length > max) {
     throw new Error('Text exceeds its limit.');

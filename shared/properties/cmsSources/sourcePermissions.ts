@@ -17,8 +17,3 @@ export function canChangeSources(role: RoleView): boolean {
   }
   return false;
 }
-
-/** Whether the role may see a source's rows and refresh them. */
-export function canUseSources(role: RoleView): boolean {
-  return can(role, SOURCE_USE_FEATURE);
-}

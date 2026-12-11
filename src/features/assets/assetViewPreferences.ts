@@ -9,13 +9,7 @@
  * blocked storage falls back to the defaults without ever stopping the panel from drawing.
  */
 import { useCallback, useState } from 'react';
-import {
-  loadProjectPreference,
-  parseStoredPreferences,
-  saveProjectPreference,
-  type PreferenceStorage,
-  type ProjectPreferenceSpec,
-} from '../../lib/projectPreference';
+import { loadProjectPreference, saveProjectPreference, type PreferenceStorage, type ProjectPreferenceSpec } from '../../lib/projectPreference';
 import { ASSET_SORT_DEFAULT, ASSET_VIEW_DEFAULT, isAssetSort, isAssetView, type AssetSort, type AssetView } from './assetOrder';
 
 export const ASSET_VIEWS_KEY = 'stacki.assetsPanel.views';
@@ -44,11 +38,6 @@ function parseChoice(stored: unknown): AssetViewChoice | undefined {
 }
 
 const SPEC: ProjectPreferenceSpec<AssetViewChoice> = { storageKey: ASSET_VIEWS_KEY, projectsMax: ASSET_VIEW_PROJECTS_MAX, parseValue: parseChoice };
-
-/** The stored list, or an empty one: unreadable, malformed or oversized entries are dropped, never trusted. */
-export function parseStoredAssetViews(raw: unknown): StoredAssetViews {
-  return parseStoredPreferences(raw, SPEC);
-}
 
 /** The project's remembered choice, or the defaults. */
 export function loadAssetViewChoice(project: string, storage?: ViewStorage): AssetViewChoice {

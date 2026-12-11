@@ -391,11 +391,6 @@ function tagIcon(tag: string): ElementIcon | undefined {
 }
 const TAG_NAME_LENGTH_MAX = 32;
 
-/** Whether `tag` has an icon of its own rather than the generic custom-element one (the Add elements catalog's test asks). */
-export function hasElementIcon(tag: string): boolean {
-  return tagIcon(tag.toLowerCase()) !== undefined;
-}
-
 export function elementIcon(tag: unknown, size = 12, className?: string) {
   const name = typeof tag === 'string' ? tag.slice(0, TAG_NAME_LENGTH_MAX + 1).toLowerCase() : '';
   const Icon = tagIcon(name) ?? CustomElementIcon;
