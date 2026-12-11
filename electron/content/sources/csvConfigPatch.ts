@@ -15,7 +15,7 @@ import type { TableDelimiter } from '../../../shared/properties/cmsSources/sourc
 import { SOURCE_LOADER_FILES } from '../../../shared/properties/cmsSources/sourceKinds';
 import type { CsvHeaderMode } from '../../../shared/properties/dataSources/csv/csvTypes';
 import { editCollectionSchema } from '../astroSchemaEdit';
-import { applyEdits, collectionsObject, defineCall, keyText, locate, propertyList, propertyName, schemaObject, type SpanEdit } from '../astroSchemaSyntax';
+import { applyEdits, collectionsObject, keyText, locate, propertyList, propertyName, type SpanEdit } from '../astroSchemaSyntax';
 
 /** What a CSV collection's declaration states. */
 export interface CsvDeclaration {
@@ -247,17 +247,6 @@ export function renameIdColumn(source: string, collection: string, from: string,
   return ok(applyEdits(source, [{ start: literal.getStart(file), end: literal.getEnd(), text: stringText(to, quote) }]));
 }
 
-/** Whether the collection is declared with tableFile() over `file`: the duplicate check reads the config, not a cache. */
-export function tableFileOf(source: string, collection: string): string | undefined {
-  const located = locate(source, collection);
-  if (!located.ok) {
-    return undefined;
-  }
-  const loader = loaderCall(located.value.call);
-  const first = loader?.arguments[0];
-  return first !== undefined && ts.isStringLiteralLike(first) ? first.text.replace(/^\.\//, '') : undefined;
-}
-
 // --- the declaration ---------------------------------------------------------------------------
 
 // A CSV collection's declaration as a call of Stacki's tableFile(file, { delimiter, idColumn, header? }).
@@ -399,7 +388,7 @@ function moduleOf(statement: ts.ImportDeclaration): string | undefined {
 }
 
 // The module a name is imported from, by its local name.
-function importedFrom(file: ts.SourceFile, name: string): string | undefined {
+export function importedFrom(file: ts.SourceFile, name: string): string | undefined {
   for (const statement of file.statements) {
     if (ts.isImportDeclaration(statement) && importedNames(statement).includes(name)) {
       return moduleOf(statement);
@@ -408,7 +397,7 @@ function importedFrom(file: ts.SourceFile, name: string): string | undefined {
   return undefined;
 }
 
-function importedNames(statement: ts.ImportDeclaration): readonly string[] {
+export function importedNames(statement: ts.ImportDeclaration): readonly string[] {
   const clause = statement.importClause;
   const names: string[] = clause?.name === undefined ? [] : [clause.name.text];
   const bindings = clause?.namedBindings;
@@ -429,7 +418,7 @@ function withoutImportNames(file: ts.SourceFile, statement: ts.ImportDeclaration
 }
 
 // Whether a top-level statement declares `name` (an import, a const, a function, a class).
-function boundAtTop(file: ts.SourceFile, name: string): boolean {
+export function boundAtTop(file: ts.SourceFile, name: string): boolean {
   for (const statement of file.statements) {
     if (ts.isImportDeclaration(statement) && importedNames(statement).includes(name)) {
       return true;
@@ -444,7 +433,7 @@ function boundAtTop(file: ts.SourceFile, name: string): boolean {
   return false;
 }
 
-function statementOf(node: ts.Node): ts.Statement | undefined {
+export function statementOf(node: ts.Node): ts.Statement | undefined {
   let current: ts.Node = node;
   for (let depth = 0; depth < 16; depth += 1) {
     if (ts.isVariableStatement(current)) {
@@ -460,7 +449,7 @@ function usesLoaderNames(file: ts.SourceFile): boolean {
 }
 
 // How often an identifier appears in the file, imports included; property names and member names are not uses.
-function identifierUses(file: ts.SourceFile, name: string): number {
+export function identifierUses(file: ts.SourceFile, name: string): number {
   let uses = 0;
   const pending: ts.Node[] = [file];
   for (let visited = 0; pending.length > 0 && visited < 200_000; visited += 1) {
@@ -511,10 +500,4 @@ export function syntaxErrorsIn(text: string, fileName: string): boolean {
     fileName,
   });
   return (compiled.diagnostics ?? []).length > 0;
-}
-
-/** Whether a declared collection's schema is a plain object Stacki can add columns to. */
-export function hasPlainSchema(source: string, collection: string): boolean {
-  const located = locate(source, collection);
-  return located.ok && schemaObject(defineCall(located.value.entry, located.value.file)) !== undefined;
 }

@@ -15,6 +15,7 @@ import { isRestFieldType, kindOfType, type DetectedField, type DetectedList, typ
 import { parseKeyEnvName, parseKeyHeaderName, parseKeyParamName, parseKeyValue, type RestKey } from './restKey';
 import { REST_SOURCE_LIMITS } from './restLimits';
 import { isReadableKey, pathSegments, type RestFieldPath } from './restPick';
+import { boundedText } from '../csvSourceContract';
 
 /** One field as the person set it up: where it is read, how it is kept, and its type in the schema. */
 export interface RestFieldSpec extends RestFieldPath {
@@ -488,14 +489,6 @@ function boundedList(input: unknown, max: number): readonly unknown[] {
   }
   const items: readonly unknown[] = input;
   return items;
-}
-
-function boundedText(input: unknown, max: number): string {
-  const value = text(input);
-  if (value.length > max) {
-    throw new Error('Text exceeds its limit.');
-  }
-  return value;
 }
 
 function count(input: unknown): number {

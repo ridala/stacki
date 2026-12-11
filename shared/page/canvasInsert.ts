@@ -442,7 +442,7 @@ function scopeOf(
   return split === undefined ? undefined : { scope: split.scope };
 }
 
-function splitCanvasPath(path: string | undefined): { readonly scope: string; readonly trail: readonly number[] } | undefined {
+export function splitCanvasPath(path: string | undefined): { readonly scope: string; readonly trail: readonly number[] } | undefined {
   if (path === undefined) {
     return undefined;
   }

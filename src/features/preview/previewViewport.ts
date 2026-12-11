@@ -72,8 +72,3 @@ export function previewViewport(
   const viewportHeight = height ?? Math.max(1, available.height - (fixed ? FRAMED_GUTTER_PX.vertical : 0)) / scale;
   return { width: viewportWidth, height: viewportHeight, scale };
 }
-
-export interface PreviewSize {
-  readonly width: number;
-  readonly height: number;
-}

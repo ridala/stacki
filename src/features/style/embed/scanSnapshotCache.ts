@@ -57,11 +57,6 @@ export function rememberScanSnapshot(key: string, snapshot: ScanSnapshot): void 
   assert(entries.size <= SCAN_SNAPSHOT_ENTRIES_MAX, 'rememberScanSnapshot: the cache is bounded');
 }
 
-/** Forget every element: used when what the answers were read against is gone (another project, a test). */
-export function forgetScanSnapshots(): void {
-  entries.clear();
-}
-
 // A 32-bit FNV-1a over every document's key and text. Collisions only cost a stale
 // paint that the canvas's answer corrects a moment later, and the text is hashed rather
 // than kept so a cache of large stylesheets does not hold a copy of each.

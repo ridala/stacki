@@ -10,7 +10,7 @@ import { installFolders } from '../lib/installFolders';
 import { toPosix, readJson, parseRecord, parseOptionalString } from '../lib/mainHelpers';
 import { ASTRO_CONFIG_FILES } from '../../shared/properties/astroSourceDirectory';
 import { walkFolderSliced, type WalkProblem } from './projectWalk';
-import { runSync, type SlicedWork } from '../lib/slicedWork';
+import { type SlicedWork } from '../lib/slicedWork';
 import { isAtomicTemporary } from '../documents/atomicWrite';
 import { ancestorsOf } from './packageManager';
 
@@ -53,10 +53,6 @@ export function* astroListingSliced(directory: string, options: ListAstroFilesOp
 export function* astroFilesSliced(directory: string, options: ListAstroFilesOptions = {}): SlicedWork<string[]> {
   const listing = yield* astroListingSliced(directory, options);
   return [...listing.files];
-}
-
-export function listAstroFiles(directory: string, options: ListAstroFilesOptions = {}): string[] {
-  return runSync(astroFilesSliced(directory, options));
 }
 
 /** The folders under `directory` (empty ones included), relative to it, in walk order. */

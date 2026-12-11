@@ -11,6 +11,7 @@ import { BOUNDARY_LIMITS } from '../../shared/core/boundary';
 import { toRecord } from '../../shared/core/record';
 import { isPathDescendant, isPathWithin } from '../lib/platform';
 import { findEnclosingWorkspace, findWorkspacePackages, type WorkspacePackage } from './workspaceAstro';
+import { realDirectory } from './aiToolkit';
 
 export const CSS_IMPORT_LIMITS = {
   /** Maximum imported stylesheets discovered per project scan. */
@@ -552,15 +553,6 @@ function readSmallCss(file: string): string | undefined {
       return undefined;
     }
     return fs.readFileSync(file, 'utf8');
-  } catch {
-    return undefined;
-  }
-}
-
-function realDirectory(directory: string): string | undefined {
-  try {
-    const resolved = fs.realpathSync(directory);
-    return fs.statSync(resolved).isDirectory() ? resolved : undefined;
   } catch {
     return undefined;
   }

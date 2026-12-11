@@ -1,6 +1,6 @@
 // Plain words for a font's technical facts, so a card reads "Regular, Bold · Italic" and "Used for headings,
 // body" instead of numbers and variable names. Pure: the card and its tests share one rule.
-import type { FontFamilyView, FontsState, RolePurpose } from '../../../shared/properties/fonts/fontsContract';
+import type { FontFamilyView, FontsState } from '../../../shared/properties/fonts/fontsContract';
 import type { MessageKey, Translator } from '../../lib/i18n/localeContext';
 
 type Family = Extract<FontFamilyView, { readonly kind: 'family' }>;
@@ -56,24 +56,6 @@ export function hasItalic(family: Family): boolean {
 export function weightsLine(translate: Translator, family: Family, list: (values: readonly string[]) => string): string {
   const words = list(weightsOf(family).map((weight) => weightText(translate, weight)));
   return hasItalic(family) ? `${words} · ${translate('fonts.card.italic')}` : words;
-}
-
-const PURPOSE_KEYS: Readonly<Record<Exclude<RolePurpose, 'other'>, MessageKey>> = {
-  heading: 'fonts.purpose.heading',
-  body: 'fonts.purpose.body',
-  code: 'fonts.purpose.code',
-  display: 'fonts.purpose.display',
-};
-
-/** "Used for headings, body text", from the roles that point at the font; else "Used in 6 places". */
-export function usageLine(translate: Translator, state: FontsState, family: Family, list: (values: readonly string[]) => string): string {
-  const purposes = new Set(state.roles.filter((role) => role.target === family.cssVariable).map((role) => role.purpose));
-  const named = (['heading', 'body', 'display', 'code'] as const).filter((purpose) => purposes.has(purpose)).map((purpose) => translate(PURPOSE_KEYS[purpose]));
-  if (named.length > 0) {
-    return translate('fonts.card.usedFor', { purposes: list(named) });
-  }
-  const places = family.uses.filter((use) => use.kind === 'css').length + state.roles.filter((role) => role.target === family.cssVariable).length;
-  return places === 0 ? translate('fonts.card.noUses') : translate('fonts.card.usedIn', { count: places });
 }
 
 /** How many places the site asks for a weight, for "Bold is used in 12 places". */

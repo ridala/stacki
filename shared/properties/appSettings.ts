@@ -15,6 +15,7 @@
 import { assert } from '../core/assert';
 import { record, text } from '../core/boundary';
 import { toArray } from '../core/record';
+import { boundedText } from './apps';
 
 /** The project file for settings that are not secret; tracked, so collaborators share them. */
 export const APP_SETTINGS_FILE = '.stacki/apps/settings.json';
@@ -286,17 +287,6 @@ export function serializeAppSettingsFile(file: AppSettingsFile): string {
   }
   assert(Object.keys(apps).length <= APP_SETTINGS_LIMITS.appsMax, 'The settings file is bounded');
   return source;
-}
-
-function boundedText(input: unknown, charsMax: number, what: string): string {
-  const value = text(input).trim();
-  if (value.length === 0) {
-    throw new Error(`${what} is empty`);
-  }
-  if (value.length > charsMax) {
-    throw new Error(`${what} exceeds ${charsMax} characters`);
-  }
-  return value;
 }
 
 function optionalText(input: unknown, charsMax: number, what: string): string | undefined {

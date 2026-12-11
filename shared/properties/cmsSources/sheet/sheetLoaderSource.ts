@@ -19,11 +19,6 @@
 //
 // The template avoids backticks and `${` so it can sit in String.raw unchanged.
 
-/** Bumped whenever the text below changes in a way an existing project file should receive. */
-export const SHEET_LOADER_VERSION = 1;
-
-export const SHEET_LOADER_PATH = 'src/loaders/sheet-link.ts';
-
 export const SHEET_LOADER_SOURCE = String.raw`// stacki:source sheet-link v1. Written by Stacki; safe to edit.
 // Fetches a shared Google Sheet, or any public CSV link, when Astro syncs content, and reads it the
 // way Stacki does. This file is yours: edit it freely. Stacki only updates it while it is unchanged.

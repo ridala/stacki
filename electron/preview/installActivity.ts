@@ -22,11 +22,6 @@ export function setInstallActivityListener(next: Listener): void {
   listener = next;
 }
 
-/** The installs running now. */
-export function installsRunning(): number {
-  return running;
-}
-
 /** Runs `work`, a package install, with the app told it began and, whatever happens, that it ended. */
 export async function trackInstall<T>(work: () => Promise<T>): Promise<T> {
   assert(running < INSTALL_ACTIVITY_LIMITS.runningMax, 'trackInstall: installs at once are bounded');

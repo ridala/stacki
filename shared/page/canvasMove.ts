@@ -20,6 +20,7 @@
 import { assert } from '../core/assert';
 import { LIMITS } from '../core/limits';
 import { labelsNode } from './leadingNote';
+import { splitCanvasPath } from './canvasInsert';
 
 /** Where a moved node's elements go: beside a sibling that renders elements. */
 export type CanvasMoveAnchorPlacement = 'before' | 'after';
@@ -382,19 +383,6 @@ export function renumberedDeletePath(token: string, deleted: string): string {
     'renumberedDeletePath: indexes stay natural numbers',
   );
   return target.scope + renumbered.join('.');
-}
-
-function splitCanvasPath(path: string | undefined): { readonly scope: string; readonly trail: readonly number[] } | undefined {
-  if (path === undefined) {
-    return undefined;
-  }
-  const bar = path.lastIndexOf('|');
-  const scope = bar < 0 ? '' : path.slice(0, bar + 1);
-  const local = path.slice(bar + 1);
-  if (!NODE_PATH.test(local)) {
-    return undefined;
-  }
-  return { scope, trail: local.split('.').map(Number) };
 }
 
 function findEntry(

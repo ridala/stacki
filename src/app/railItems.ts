@@ -87,10 +87,6 @@ export function movedKey(container: RailContainer): 'rail.movedTop' | 'rail.move
   }
 }
 
-export function isRailPanelId(id: string): id is RailPanelId {
-  return RAIL_PANEL_TABS.some((tab) => tab.id === id);
-}
-
 export function isRailSettingsViewId(id: string): id is RailSettingsViewId {
   return RAIL_SETTINGS_VIEWS.some((view) => view === id);
 }

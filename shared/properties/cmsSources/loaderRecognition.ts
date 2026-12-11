@@ -7,7 +7,7 @@
 import { assert } from '../../core/assert';
 import { toRecord } from '../../core/record';
 import { parseSourceConfig, type SourceConfig } from './sourceConfig';
-import { SOURCE_DESCRIPTORS, SOURCE_LOADER_FILES, type CmsSourceKind, type GeneratedSourceKind } from './sourceKinds';
+import { SOURCE_DESCRIPTORS, SOURCE_LOADER_FILES, type GeneratedSourceKind } from './sourceKinds';
 
 export const LOADER_RECOGNITION_LIMITS = {
   /** The marker sits in the file's opening comment; nothing past this is read. */
@@ -18,11 +18,6 @@ export const LOADER_RECOGNITION_LIMITS = {
 
 /** The marker word every generated loader file's opening comment carries. */
 export const SOURCE_MARKER = 'stacki:source';
-
-/** The opening line Stacki writes into a generated loader file for `kind`. */
-export function sourceMarkerLine(kind: GeneratedSourceKind): string {
-  return `// ${SOURCE_MARKER} ${kind} v1. Written by Stacki; safe to edit.`;
-}
 
 /** Whether a loader file's text opens with the marker for `kind`. Only the first lines count, never a later comment. */
 export function hasSourceMarker(text: string, kind: GeneratedSourceKind): boolean {
@@ -67,15 +62,6 @@ export function recognizeLoader(loader: unknown, markerIn: (path: string, kind: 
       return exhaustive;
     }
   }
-}
-
-/** The registry kind a recognised loader belongs to; undefined for a collection that is not listed. */
-export function sourceKindOf(recognized: RecognizedSource): CmsSourceKind | undefined {
-  if (recognized.kind === 'unlisted') {
-    return undefined;
-  }
-  assert(SOURCE_DESCRIPTORS[recognized.kind].kind === recognized.kind, 'A recognised kind is in the registry');
-  return recognized.kind;
 }
 
 interface LoaderInfo {

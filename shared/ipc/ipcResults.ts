@@ -81,9 +81,8 @@ import type { CommitDiffResult } from './gitCommitDiff';
 import type { CommitAvatarResult } from './commitAvatars';
 import type { GitHubUserSearchResult } from './githubUserSearch';
 import type { StudioStatus, StudioInstallResult, StudioAuthResult } from './studioSetup';
-import type { StudioInstallProgress } from './studioProgress';
 import type { StudioRestoreResult, StudioUpgradeCheck, StudioUpgradeResult } from './studioUpgrade';
-import type { UpdateEvent, UpdateState } from './updateState';
+import type { UpdateState } from './updateState';
 import type { AppSecretScan } from '../properties/appSecrets';
 import type { SecretsListing, SecretsResult, SecretValue } from '../properties/secrets';
 import type { McpCodexState, McpListing, McpResult, McpText, ProjectAiToolkit } from '../properties/mcp';
@@ -91,12 +90,6 @@ import type { McpServerConfig } from '../properties/mcpConfig';
 import type { AppSettingValues } from '../properties/appSettings';
 import type { AppEditOutcome, AppMember, AppPerson } from '../properties/appsRpc';
 import type { AppRepositoryStatus, AppShareOutcome, AppVisibilityOutcome, MarketplacePrecheck, MarketplaceSubmissionOutcome } from '../properties/appPublish';
-
-export interface StudioEventResults {
-  readonly 'studio:progress': StudioInstallProgress;
-  /** Main to renderer: the update popup's state, parsed by parseUpdateState before use. */
-  readonly 'update:state': UpdateEvent;
-}
 import type { ComponentProperties } from '../properties/propertyEditing';
 import type { PropertyRemovalPreview } from '../properties/propertyRemoval';
 import type { PreviewVerdict } from '../page/previewToken';

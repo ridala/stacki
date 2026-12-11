@@ -137,18 +137,6 @@ export function openFindings(
   return open;
 }
 
-/** The ignored findings the report still holds, each with its reason. */
-export function ignoredFindings(
-  current: Pick<AuditState, 'report' | 'ignores'> & { readonly performance?: Pick<PerformanceState, 'findings'> },
-): readonly { readonly finding: AuditFinding; readonly reason: string | undefined }[] {
-  const findings = allFindings(current);
-  const reasons = ignoreReasons(findings, current.ignores.value);
-  return findings.flatMap((finding) => {
-    const ignored = reasons.get(finding.id);
-    return ignored === undefined ? [] : [{ finding, reason: ignored.reason }];
-  });
-}
-
 /**
  * The audit's findings and the measured performance findings, as one list. A measurement is kept across runs, so its findings go
  * through the project's settings here, when they are read: a speed check turned off in Settings after the page was measured is

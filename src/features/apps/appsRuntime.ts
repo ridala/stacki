@@ -865,13 +865,6 @@ export function appIdOfFrame(source: MessageEventSource): string | undefined {
   return sessions.get(source)?.app.manifest.id;
 }
 
-/** For tests: subscribes an attached frame to an event, as its SDK's `events.subscribe` would. */
-export function subscribeAppFrameForTests(source: MessageEventSource, event: AppEventName): void {
-  const session = sessions.get(source);
-  assert(session !== undefined, 'Only an attached frame subscribes');
-  session.subscriptions.add(event);
-}
-
 /** For tests: forget every frame and app. */
 export function resetAppsRuntime(): void {
   editAuthor = undefined;

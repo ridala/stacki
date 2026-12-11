@@ -64,7 +64,6 @@ export interface AddDraft {
 }
 
 export const ONLINE_WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900] as const;
-export const SUBSETS = ['latin', 'latin-ext', 'cyrillic', 'greek', 'vietnamese'] as const;
 
 export function initialDraft(
   state: FontsState,

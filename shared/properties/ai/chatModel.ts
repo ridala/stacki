@@ -10,7 +10,6 @@
 import { assert } from '../../core/assert';
 import { parseMessageRef, type MessageRef } from '../../core/i18n/messageReference';
 import type { Brand } from '../../core/brand';
-import { toArray, toRecord } from '../../core/record';
 import { parseAgentId, type AgentId } from './agentIds';
 import { AI_LIMITS } from './aiLimits';
 import { PIN_LIMITS, PIN_SEND_MODES, parseSentPins, type PinSendMode, type SentPin } from './commentPinBrief';
@@ -25,6 +24,7 @@ import {
   type CodeOrReferenceChip,
   type SkillSource,
 } from './mentions';
+import { object, list, text, oneOf } from './mentions';
 
 export type ChatId = Brand<string, 'ChatId'>;
 export type TurnId = Brand<string, 'TurnId'>;
@@ -288,8 +288,6 @@ export type ChatEvent =
   | { readonly kind: 'unsupported'; readonly label: string; readonly labelRef?: MessageRef | undefined };
 
 export type UntrackedReason = 'off' | 'unavailable';
-
-export type ChatEventKind = ChatEvent['kind'];
 
 const TOOL_KINDS: readonly ToolKindName[] = ['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'other'];
 const TOOL_STATUSES: readonly ToolStatusName[] = ['pending', 'in_progress', 'completed', 'failed'];
@@ -649,39 +647,6 @@ export function chatEventChars(event: ChatEvent): number {
   return size;
 }
 
-// ---------------------------------------------------------------------------
-// Bounded field readers (null is never a value here: these are our own files).
-// ---------------------------------------------------------------------------
-
-function object(input: unknown, name: string): Record<string, unknown> {
-  const value = toRecord(input);
-  if (value === undefined) {
-    throw new Error(`${name}: expected object`);
-  }
-  return value;
-}
-
-function list(input: unknown, max: number, name: string): readonly unknown[] {
-  const values = toArray(input);
-  if (values === undefined) {
-    throw new Error(`${name}: expected array`);
-  }
-  if (values.length > max) {
-    throw new Error(`${name}: exceeds limit`);
-  }
-  return values;
-}
-
-function text(input: unknown, max: number, name: string): string {
-  if (typeof input !== 'string') {
-    throw new Error(`${name}: expected string`);
-  }
-  if (input.length > max) {
-    throw new Error(`${name}: exceeds limit`);
-  }
-  return input;
-}
-
 /** An optional `messageRef` beside an English string: kept when well formed, dropped (English shows) when absent or damaged. */
 function optionalRef<Name extends string>(name: Name, input: unknown): { readonly [Key in Name]?: MessageRef } {
   if (input === undefined) {
@@ -748,14 +713,6 @@ function integer(input: unknown, name: string): number {
     throw new Error(`${name}: expected integer`);
   }
   return input;
-}
-
-function oneOf<T extends string>(input: unknown, allowed: readonly T[], name: string): T {
-  const found = allowed.find((candidate) => candidate === input);
-  if (found === undefined) {
-    throw new Error(`${name}: unknown value`);
-  }
-  return found;
 }
 
 function turnOf(value: Record<string, unknown>): TurnId {

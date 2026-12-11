@@ -17,6 +17,7 @@ import type { FeedIdSource } from '../../../../shared/properties/dataSources/fee
 import { SOURCE_LOADER_FILES } from '../../../../shared/properties/cmsSources/sourceKinds';
 import { applyEdits, collectionsObject, locate, propertyList, propertyName, type SpanEdit } from '../../astroSchemaSyntax';
 import { removeCollection, syntaxErrorsIn, type ConfigRefusal } from '../csvConfigPatch';
+import { boundAtTop, importedNames, statementOf, importedFrom } from '../csvConfigPatch';
 
 /** What a feed collection's declaration states. */
 export interface FeedDeclaration {
@@ -259,53 +260,6 @@ function isLoaderModule(module: string | undefined): boolean {
 
 function moduleOf(statement: ts.ImportDeclaration): string | undefined {
   return ts.isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : undefined;
-}
-
-function importedFrom(file: ts.SourceFile, name: string): string | undefined {
-  for (const statement of file.statements) {
-    if (ts.isImportDeclaration(statement) && importedNames(statement).includes(name)) {
-      return moduleOf(statement);
-    }
-  }
-  return undefined;
-}
-
-function importedNames(statement: ts.ImportDeclaration): readonly string[] {
-  const clause = statement.importClause;
-  const names: string[] = clause?.name === undefined ? [] : [clause.name.text];
-  const bindings = clause?.namedBindings;
-  if (bindings !== undefined && ts.isNamedImports(bindings)) {
-    names.push(...bindings.elements.map((element) => element.name.text));
-  } else if (bindings !== undefined) {
-    names.push(bindings.name.text);
-  }
-  return names;
-}
-
-function boundAtTop(file: ts.SourceFile, name: string): boolean {
-  for (const statement of file.statements) {
-    if (ts.isImportDeclaration(statement) && importedNames(statement).includes(name)) {
-      return true;
-    }
-    if (ts.isVariableStatement(statement) && statement.declarationList.declarations.some((each) => ts.isIdentifier(each.name) && each.name.text === name)) {
-      return true;
-    }
-    if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name?.text === name) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function statementOf(node: ts.Node): ts.Statement | undefined {
-  let current: ts.Node = node;
-  for (let depth = 0; depth < 16; depth += 1) {
-    if (ts.isVariableStatement(current)) {
-      return current;
-    }
-    current = current.parent;
-  }
-  return undefined;
 }
 
 // How often an identifier appears, imports included; property names and member names are not uses.

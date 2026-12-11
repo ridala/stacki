@@ -395,7 +395,7 @@ export function parseSha256(input: unknown): string {
   return value;
 }
 
-function boundedText(input: unknown, charsMax: number, what: string): string {
+export function boundedText(input: unknown, charsMax: number, what: string): string {
   const value = text(input).trim();
   if (value.length === 0) {
     throw new Error(`${what} is empty`);
@@ -1091,17 +1091,6 @@ export function parseAppSummary(input: unknown): AppSummary {
     throw new Error('An app summary pairs one app’s manifest and lock entry');
   }
   return { manifest, lock };
-}
-
-export function parseAppSummaries(input: unknown): readonly AppSummary[] {
-  const items = toArray(input);
-  if (items === undefined) {
-    throw new Error('Expected a list of apps');
-  }
-  if (items.length > APP_LIMITS.appsMax) {
-    throw new Error('Too many apps');
-  }
-  return items.map(parseAppSummary);
 }
 
 export function parseAppStaged(input: unknown): AppStaged {

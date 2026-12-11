@@ -45,8 +45,6 @@ export interface FieldSchema {
   readonly legacy?: boolean;
 }
 
-export type SettingsFormat = 'json' | 'text';
-
 /** One `.stacki` file: where it is, what holds it valid, and every key in it. */
 export interface FileSchema {
   /** The name a command uses: `guide`, `roles`, `breakpointSync`. */

@@ -187,11 +187,6 @@ export function listDefaultCode(settings: ListSettings): string {
   return out;
 }
 
-/** A field with nothing in it yet, as code: `""`, `0`, `false`, its first option, `[]`, or an object of blank fields. */
-export function blankFieldCode(field: ItemFieldDeclaration): string {
-  return fieldLiteral(field, '', 1);
-}
-
 function fieldLiteral(field: ItemFieldDeclaration, value: string, depth: number): string {
   assert(depth <= ITEM_FIELD_LIMITS.walkDepthMax, 'fieldLiteral: the levels are bounded');
   switch (field.kind) {

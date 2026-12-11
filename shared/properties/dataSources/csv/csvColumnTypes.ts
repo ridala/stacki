@@ -32,18 +32,6 @@ export interface CsvColumnGuess {
   readonly optional: boolean;
 }
 
-/** The field kind and zod expression the generated schema uses for each column type. */
-export const CSV_COLUMN_FIELDS = {
-  number: { field: 'number', schema: 'csvNumber' },
-  boolean: { field: 'switch', schema: 'csvBoolean' },
-  date: { field: 'date', schema: 'z.coerce.date()' },
-  image: { field: 'image', schema: 'z.string().url()' },
-  link: { field: 'link', schema: 'z.string().url()' },
-  'long-text': { field: 'long-text', schema: 'z.string()' },
-  text: { field: 'text', schema: 'z.string()' },
-  empty: { field: 'text', schema: 'z.string()' },
-} as const satisfies Record<CsvColumnType, { readonly field: string; readonly schema: string }>;
-
 const PLAIN_DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const IMAGE_PATH = /\.(?:avif|gif|jpe?g|png|svg|webp)$/i;

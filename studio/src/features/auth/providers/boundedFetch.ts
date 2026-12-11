@@ -41,21 +41,6 @@ export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit
   }
 }
 
-/** An OAuth error code (`invalid_grant`) from a non-2xx token answer, or undefined. Only the bounded code is returned. */
-export async function oauthErrorCode(response: Response): Promise<string | undefined> {
-  const text = await readBounded(response);
-  if (text === undefined) {
-    return undefined;
-  }
-  try {
-    const value: unknown = JSON.parse(text);
-    const code: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, 'error') : undefined;
-    return typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 async function readBounded(response: Response): Promise<string | undefined> {
   const declared = Number(response.headers.get('Content-Length') ?? '0');
   if (declared > FETCH_LIMITS.bodyBytesMax || response.body === null) {

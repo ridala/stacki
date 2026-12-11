@@ -19,8 +19,6 @@ export type TileUnavailable =
   | { readonly kind: 'timeout' }
   | { readonly kind: 'too-large' };
 
-export type TileUnavailableKind = TileUnavailable['kind'];
-
 export type TileState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'queued' }

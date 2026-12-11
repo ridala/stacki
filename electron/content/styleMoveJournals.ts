@@ -10,7 +10,7 @@
 // refused by the file's actor unless the file still holds what was just read, and deletes the journal last. A stop
 // in the middle leaves a journal that still tells the truth, and resolving again finishes the rest.
 
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { assert } from '../../shared/core/assert';
@@ -168,11 +168,6 @@ export class StyleMoveJournals {
     assert(/^[A-Za-z0-9-]+\.json$/.test(file), 'StyleMoveJournals: a journal file name is plain letters, digits and dashes');
     return path.join(this.dataPath(), LOGS_FOLDER, file);
   }
-}
-
-/** A fresh journal id. */
-export function newStyleMoveId(): string {
-  return randomUUID();
 }
 
 function readOrAbsent(file: string): string | undefined {

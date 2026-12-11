@@ -108,6 +108,4 @@ export const PLACEHOLDER_PROPS: Readonly<Record<string, Attr>> = {
   width: { type: 'expr', value: '400' },
   height: { type: 'expr', value: '300' },
 };
-
-export const isAstroAsset = (name: unknown) => ASTRO_ASSETS.some((asset) => asset.name === name);
 export const astroAsset = (name: unknown) => ASTRO_ASSETS.find((asset) => asset.name === name);

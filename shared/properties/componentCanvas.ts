@@ -805,10 +805,6 @@ export function unionAllows(unions: readonly PropUnion[], prop: string, held: (n
   return true;
 }
 
-// ----- What a frame shows -----
-
-export type FrameField = 'width' | 'height' | 'background';
-
 export interface ResolvedFrame {
   readonly props: Readonly<Record<string, CanvasValue>>;
   readonly unset: ReadonlySet<string>;
@@ -903,15 +899,6 @@ function layEntry(values: HeldMaps, entry: FrameEntry): readonly string[] {
     values.unset.add(name);
   }
   return [...names, ...(entry.unset ?? [])];
-}
-
-/** Whether the entry itself says anything about the prop. */
-export function entryHolds(entry: FrameEntry | undefined, name: string): boolean {
-  if (entry === undefined) {
-    return false;
-  }
-  const valued = Object.hasOwn(entry.props ?? {}, name) || Object.hasOwn(entry.assets ?? {}, name) || Object.hasOwn(entry.literals ?? {}, name);
-  return valued || entry.unset?.includes(name) === true;
 }
 
 /** One setting of a frame: a prop's preview value (`prop:name`), the slot content or a frame field. */
@@ -1305,11 +1292,6 @@ function keepsSetting(key: string, value: unknown): boolean {
     return true;
   }
   return Object.values(value as object).some((held) => held !== undefined);
-}
-
-/** The file with the project's canvas background set, or cleared with `undefined` (the app's own grey again). */
-export function withProjectBackground(file: ComponentCanvasFile, background: string | undefined): ComponentCanvasFile {
-  return withRootEdit(file, PROJECT_ROOT, { kind: 'background', value: background });
 }
 
 /** Where a canvas root setting is written: the project's default, or one component's own. */

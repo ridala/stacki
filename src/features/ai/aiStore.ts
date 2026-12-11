@@ -350,18 +350,6 @@ export async function loadAiProject(projectPath: string): Promise<void> {
   }));
 }
 
-export function resetAiStore(): void {
-  answeringPermissions.clear();
-  unsubscribe?.();
-  unsubscribe = undefined;
-  if (persistTimer !== undefined) {
-    clearTimeout(persistTimer);
-    persistTimer = undefined;
-  }
-  projectSession = Symbol();
-  state = INITIAL;
-}
-
 /** Re-reads the chat list from the main process; for changes whose reply is one chat but which move others (pin, archive, create). */
 export async function refreshChatList(): Promise<void> {
   const projectPath = requireProject();

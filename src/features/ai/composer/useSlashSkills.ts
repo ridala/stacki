@@ -17,11 +17,6 @@ export const SLASH_SKILL_SCOPES_MAX = 4;
 // The last list per project, shared by every composer so a new chat opens with it.
 const cache = new Map<string, readonly SlashSkill[]>();
 
-/** Forget every kept list (tests). */
-export function forgetSlashSkills(): void {
-  cache.clear();
-}
-
 /**
  * The skills for `scope` (the project path; '' when none is open). `open` is whether the `/` menu shows:
  * each time it turns true the list is asked for again.

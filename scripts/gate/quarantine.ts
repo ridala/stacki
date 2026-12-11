@@ -42,9 +42,9 @@ export interface QuarantineVerdict {
 }
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
 
-function dayNumber(text: string): number | undefined {
+export function dayNumber(text: string): number | undefined {
   const match = DAY.exec(text);
   if (match === null) {
     return undefined;

@@ -180,12 +180,6 @@ export function dragNote(fraction: unknown, verticalFraction?: unknown): void {
   note(ROOT_HZ * Math.pow(2, (SEMITONES[step] ?? NaN) / 12), toneFor(level));
 }
 
-/** The pitch a fraction sounds at — exported for the tests, and for tuning. */
-export function noteHzFor(fraction: unknown): number {
-  const position = Math.max(0, Math.min(1, Number(fraction) || 0));
-  return ROOT_HZ * Math.pow(2, (SEMITONES[Math.round(position * LAST)] ?? NaN) / 12);
-}
-
 // Which of the levels a vertical fraction falls in. Nothing given — a control
 // with no meaningful height — sits in the middle, which is where every note
 // sounded before there was an up and a down.
@@ -206,14 +200,6 @@ function toneFor(level: number): Tone {
     attack: mix(MUTED.attack, SHARP.attack, sharpness),
     decay: mix(MUTED.decay, SHARP.decay, sharpness),
   };
-}
-
-/**
- * How a note at this height is played — exported for the tests and for tuning.
- * `fy` is 0 at the top (struck) and 1 at the bottom (muted).
- */
-export function noteToneFor(verticalFraction: unknown): Tone {
-  return toneFor(biteLevel(verticalFraction));
 }
 
 // Moving down a list is moving down in pitch — the opposite way round to a
@@ -244,14 +230,6 @@ export function hoverNote(index: unknown, count: unknown): void {
   const from = rows > 1 ? row / (rows - 1) : 0;
   const step = Math.round((1 - from) * LAST);
   note(ROOT_HZ * Math.pow(2, (SEMITONES[step] ?? NaN) / 12), HOVER);
-}
-
-/** The pitch a row sounds at — exported for the tests, and for tuning. */
-export function rowHzFor(index: unknown, count: unknown): number {
-  const rows = Math.max(1, Math.floor(Number(count)) || 1);
-  const row = Math.max(0, Math.min(rows - 1, Math.floor(Number(index)) || 0));
-  const from = rows > 1 ? row / (rows - 1) : 0;
-  return ROOT_HZ * Math.pow(2, (SEMITONES[Math.round((1 - from) * LAST)] ?? NaN) / 12);
 }
 
 // A button is not a value: nothing about it is higher or lower, so it does not

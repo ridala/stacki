@@ -98,22 +98,6 @@ export function summaryOf(items: readonly PageItem[]): PageSummary {
   return summary;
 }
 
-/** How many pages the sitemap lists: each listed page, and the known pages of each file that makes many. */
-export function listedCount(items: readonly PageItem[]): number {
-  let total = 0;
-  for (const item of items) {
-    if (item.kind === 'dynamic') {
-      const pages = item.route?.pages ?? [];
-      // A group hidden as a whole lists none of its pages, known or not.
-      const unknownTotal = item.listed === 'out' ? 0 : (item.route?.total ?? 0);
-      total += pages.length > 0 ? pages.filter((page) => page.listed === 'in').length : unknownTotal;
-    } else if (item.listed === 'in') {
-      total += 1;
-    }
-  }
-  return total;
-}
-
 /** How many pages the sitemap leaves out, the known pages of files that make many included. */
 export function leftOutCount(items: readonly PageItem[]): number {
   let total = 0;
@@ -293,18 +277,6 @@ export function resultItems(result: GeneratedResult): ResultRows {
 /** Every address a result lists, to find the pages of files that make many. */
 export function resultUrls(result: GeneratedResult | undefined): readonly string[] {
   return result === undefined ? [] : resultItems(result).items.map((item) => item.url);
-}
-
-/**
- * Where every page of the list stands, when they all stand in the same place that is not plainly "listed": the
- * list says it once (its heading's note) instead of on every row. Undefined when the rows differ or are listed.
- */
-export function sharedState(items: readonly PageItem[]): 'unknown' | undefined {
-  const pages = items.flatMap((item) => (item.kind === 'dynamic' ? (item.route?.pages ?? []) : [item]));
-  if (pages.length === 0) {
-    return undefined;
-  }
-  return pages.every((page) => page.listed === 'unknown') ? 'unknown' : undefined;
 }
 
 /** The path as the file writes it (a closing slash kept), for a row of a result. */

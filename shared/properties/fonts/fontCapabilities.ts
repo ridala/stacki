@@ -239,7 +239,3 @@ export function parseFontsourceAxes(input: unknown): readonly AxisCapability[] |
   }
   return parsed;
 }
-
-export function isNetworkCatalog(value: string): value is NetworkCatalog {
-  return NETWORK_CATALOGS.some((each) => each === value);
-}

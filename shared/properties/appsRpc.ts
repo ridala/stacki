@@ -996,7 +996,6 @@ export const APP_METHODS = {
 } as const satisfies Readonly<Record<string, { readonly params: ParamsParser<unknown> }>>;
 
 export type AppMethod = keyof typeof APP_METHODS;
-export type AppMethodParams = { readonly [M in AppMethod]: ReturnType<(typeof APP_METHODS)[M]['params']> };
 export const APP_METHOD_NAMES: readonly AppMethod[] = methodNames();
 
 /** Every event an app can hear. */
@@ -1331,7 +1330,6 @@ export type AppInsert =
 
 /** Where `node.insert` puts the new node beside or within its anchor (`position`). */
 export const APP_INSERT_POSITIONS = ['before', 'after', 'inside'] as const;
-export type AppInsertPosition = (typeof APP_INSERT_POSITIONS)[number];
 
 /**
  * Where the new node goes: where the insert palette would put it for the selection (no

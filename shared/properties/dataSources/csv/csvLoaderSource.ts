@@ -21,11 +21,6 @@
 //
 // The template avoids backticks and `${` so it can sit in String.raw unchanged.
 
-/** Bumped whenever the text below changes in a way an existing project file should receive. */
-export const CSV_LOADER_VERSION = 1;
-
-export const CSV_LOADER_PATH = 'src/loaders/table-file.ts';
-
 export const CSV_LOADER_SOURCE = String.raw`// stacki:source csv-file v1. Written by Stacki; safe to edit.
 // Reads CSV and TSV files for Astro's file() loader. This file is yours: edit it freely.
 // Stacki only updates it while it is unchanged. It needs nothing but Astro.

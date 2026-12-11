@@ -80,10 +80,6 @@ export function AssetFooter({
   );
 }
 
-export function sortEntries(choice: AssetViewChoice, translate: Translator, onChange: (next: AssetViewChoice) => void): readonly MenuEntry[] {
-  return sortEntriesOf(ASSET_SORTS, choice, translate, onChange);
-}
-
 /** The sort menu's rows for the sorts a scope offers (the folder view leaves Folder out). */
 export function sortEntriesOf(
   sorts: readonly AssetSort[],

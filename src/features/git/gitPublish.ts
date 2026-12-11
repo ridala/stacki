@@ -64,7 +64,3 @@ export function repoSlug(url: string | undefined): string | undefined {
   assert(slug.length > 0, 'GitHub remote: matched slug must be nonempty');
   return slug;
 }
-export function webUrl(url: string | undefined): string | undefined {
-  const slug = repoSlug(url);
-  return slug && slug !== url ? `https://github.com/${slug}` : url;
-}

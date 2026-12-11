@@ -15,7 +15,6 @@ import { assert } from '../../core/assert';
 import { err, ok, type Result } from '../../core/result';
 import { FEED_ID_SOURCES, type FeedIdSource } from '../dataSources/feed/feedRead';
 import { parseSheetLink } from './sheet/sheetLink';
-import type { GeneratedSourceKind } from './sourceKinds';
 
 export const SOURCE_CONFIG_LIMITS = {
   urlCharsMax: 2048,
@@ -115,11 +114,6 @@ export function parseSourceConfig(input: unknown): Result<SourceConfig, SourceCo
     default:
       return err('unknown-kind');
   }
-}
-
-/** The kind a parsed config is for; the recognition rule checks it against the loader's name. */
-export function configKind(config: SourceConfig): GeneratedSourceKind {
-  return config.kind;
 }
 
 function csvConfig(value: Readonly<Record<string, unknown>>): Result<SourceConfig, SourceConfigProblem> {

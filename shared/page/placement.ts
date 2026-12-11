@@ -175,11 +175,6 @@ export function checkPlacement(query: PlacementQuery): PlacementVerdict {
   return warning === undefined ? ACCEPTED : { ok: true, warning };
 }
 
-/** Whether a verdict lets the node land. */
-export function placementAllowed(verdict: PlacementVerdict): boolean {
-  return verdict.ok;
-}
-
 // What the rules share, computed once per query.
 interface Facts {
   /** The tag of the nearest level that renders one (an element, or a component whose tag is known); undefined at the root and in foreign content. */

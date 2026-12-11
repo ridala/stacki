@@ -961,11 +961,6 @@ export function redactSignInOutput(text: string): string {
     .replace(/\b(access_token|refresh_token|id_token|code|authorization_code)(["']?\s*[:=]\s*["']?)[A-Za-z0-9._~+/=-]{8,}/gi, '$1$2[token]');
 }
 
-/** The sentence for a sign-in whose process exited with a failure: the CLI's last line when it said one, else the code. */
-export function signInStopped(exitCode: number, redactedOutput: string): string {
-  return signInStoppedText(exitCode, redactedOutput).message;
-}
-
 /** The sign-in stop as English text plus the reference the renderer translates. */
 export function signInStoppedText(exitCode: number, redactedOutput: string): Described & { readonly messageRef: TypedMessageRef } {
   const lastLine = redactedOutput
@@ -1103,11 +1098,6 @@ export function planName(plan: string): string {
     .join(' ');
   assert(!name.includes('@'), 'planName: a plan, not an address');
   return name;
-}
-
-/** Why a sign-in terminal did not start, in words a person can act on. */
-export function signInStartFailure(detail: string): string {
-  return signInStartFailureText(detail).message;
 }
 
 export function signInStartFailureText(detail: string): Described & { readonly messageRef: TypedMessageRef } {

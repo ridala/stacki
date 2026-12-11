@@ -251,7 +251,7 @@ function StyleSegments({ shown, busy, pick }: { shown: string; busy: boolean; pi
 
 // Focus the custom field once its `unset` write settles (the input is disabled
 // mid-save). Returns the request to make when entering custom mode.
-function useFocusOnceReady({ customMode, busy, inputRef }: { customMode: boolean; busy: boolean; inputRef: React.RefObject<HTMLInputElement> }) {
+export function useFocusOnceReady({ customMode, busy, inputRef }: { customMode: boolean; busy: boolean; inputRef: React.RefObject<HTMLInputElement> }) {
   const wantFocus = useRef(false);
   useEffect(() => {
     if (customMode && wantFocus.current && !busy) {

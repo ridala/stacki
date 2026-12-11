@@ -82,13 +82,6 @@ export function collapseAllItems(chat: string): void {
   setBulk(chat, { open: false });
 }
 
-/** Forgets everything; for tests and for a project switch. */
-export function resetTranscriptUi(): void {
-  entries.clear();
-  bulk.clear();
-  notify();
-}
-
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

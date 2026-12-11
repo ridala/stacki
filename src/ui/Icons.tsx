@@ -6,7 +6,6 @@ import {
   arrowRight as centralArrowRight,
   arrowRotateClockwise as centralArrowRotateClockwise,
   asterisk as centralAsterisk,
-  audio as centralAudio,
   braces as centralBraces,
   branch as centralBranch,
   bucket as centralBucket,
@@ -28,7 +27,6 @@ import {
   comment as centralComment,
   cube as centralCube,
   marketplace as centralMarketplace,
-  componentAdd as centralComponentAdd,
   componentEdit as centralComponentEdit,
   copy as centralCopy,
   corner as centralCorner,
@@ -40,7 +38,6 @@ import {
   studioDisplay as centralStudioDisplay,
   drag as centralDrag,
   droplet as centralDroplet,
-  ease as centralEase,
   edit as centralEdit,
   expand as centralExpand,
   expandVertical as centralExpandVertical,
@@ -206,8 +203,6 @@ export const BunnyIcon = (props: IconProps) => (
 
 export const BucketIcon = /* @__PURE__ */ centralIcon(centralBucket);
 
-export const AudioFileIcon = /* @__PURE__ */ centralIcon(centralAudio);
-
 // Brand marks inherit the label colour to stay legible on both white and dark buttons.
 export const LumosIcon = ({ size = 16, className, style }: IconProps) => (
   <svg
@@ -263,9 +258,6 @@ export const SitemapIcon = /* @__PURE__ */ centralIcon(centralFlowDiagram);
 
 // A document with a sparkle: a skill is a written playbook an agent picks up when a task calls for it.
 export const SkillIcon = /* @__PURE__ */ centralIcon(centralDocumentSparkle);
-
-// An easing curve: what the editor behind it edits.
-export const EaseIcon = /* @__PURE__ */ centralIcon(centralEase);
 
 export const ComponentIcon = /* @__PURE__ */ centralIcon(centralCube);
 
@@ -332,9 +324,6 @@ export const FieldNumberIcon = /* @__PURE__ */ centralIcon(centralNumber);
 
 // List prop — Central's bullet-list (Figma 5656:58264): a prop that holds a list of items, not code.
 export const FieldListIcon = /* @__PURE__ */ centralIcon(centralBulletList);
-
-// Make a component out of what's selected — the component cube with a plus.
-export const ComponentPlusIcon = /* @__PURE__ */ centralIcon(centralComponentAdd);
 
 export const ExpandVerticalIcon = /* @__PURE__ */ centralIcon(centralExpandVertical);
 

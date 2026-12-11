@@ -535,9 +535,3 @@ export function withCheckSetting(value: AuditFile, id: string, setting: AuditChe
   assert(Object.keys(checks).length <= AUDIT_IGNORE_LIMITS.checksMax, 'withCheckSetting: bounded');
   return { ...value, checks };
 }
-
-/** Whether `property` is one the token rules cover: an exact name, or a `prefix*` pattern. */
-export function tokenProperty(settings: Pick<AuditTokenSettings, 'properties'>, property: string): boolean {
-  const name = property.toLowerCase();
-  return settings.properties.some((pattern) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern.toLowerCase()));
-}

@@ -129,11 +129,6 @@ export function selectedBranch(style: Extract<InlineStyle, { kind: 'branched' }>
   return style.branches.find((branch) => branch.key === key) ?? first;
 }
 
-/** Whether the chip is shown: the attribute holds something. */
-export function hasInlineChip(style: InlineStyle): boolean {
-  return style.kind !== 'none';
-}
-
 /**
  * The style the chip stands for. A node's own attribute first; a component
  * instance with none of its own has the one its component writes on the element

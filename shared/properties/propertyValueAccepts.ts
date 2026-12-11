@@ -27,7 +27,6 @@ export type VariableLookup = (name: string) => string | undefined;
 export type ValuePredicate = (computed: string) => boolean;
 
 const FONT_WEIGHT_KEYWORDS: ReadonlySet<string> = new Set(['normal', 'bold', 'bolder', 'lighter']);
-const FONT_WEIGHT_MIN = 1;
 const FONT_WEIGHT_MAX = 1000;
 // The Weight picker's own floor: CSS accepts 1 to 1000, but a project's plain numbers
 // below 100 (spacing steps, text sizes, `--viewport-min`) are never weights anyone
@@ -38,15 +37,6 @@ const FONT_WEIGHT_OFFERED_MIN = 100;
 const FONT_WEIGHT_OFFERED_STEP = 50;
 // A CSS number: optional sign, digits with an optional fraction, optional exponent. Units are not numbers.
 const CSS_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
-
-/**
- * Is `computed` a valid `font-weight`: normal, bold, bolder or lighter, or a
- * number from 1 to 1000 inclusive (CSS Fonts 4 allows fractions). The global
- * keywords are not weights a variable can hold, so they are refused.
- */
-export function isValidFontWeight(computed: string): boolean {
-  return acceptsFontWeight(computed, FONT_WEIGHT_MIN);
-}
 
 /**
  * Is `computed` a font weight the Weight picker offers: the same keywords, and
@@ -307,15 +297,6 @@ export function valuePredicateFor(property: string | undefined): ValuePredicate 
  */
 export function resolveVariableValue(value: string, lookup: VariableLookup): string | undefined {
   return substitute(value, lookup, []);
-}
-
-/** Does the variable declared as `declaredValue` compute to a value `predicate` accepts? */
-export function variableAccepted(declaredValue: string, lookup: VariableLookup, predicate: ValuePredicate): boolean {
-  const computed = resolveVariableValue(declaredValue, lookup);
-  if (computed === undefined) {
-    return false;
-  }
-  return predicate(computed);
 }
 
 function substitute(value: string, lookup: VariableLookup, chain: readonly string[]): string | undefined {

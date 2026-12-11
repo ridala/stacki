@@ -1,6 +1,6 @@
 import { parseOptionalMessageRef } from '../../../shared/core/i18n/messageReference';
 import { cmsTransport } from '../../ipc/editorEnvironment';
-import type { IpcResults, WireCollection, WireEntry, WireImageEdit, WireMove, WirePointer, WireValidationIssue } from '../../../shared/ipc/ipcResults';
+import type { IpcResults, WireCollection, WireEntry, WireImageEdit, WireMove, WirePointer } from '../../../shared/ipc/ipcResults';
 import type { Parser } from '../../../shared/core/boundary';
 import type { Data } from '../../../shared/core/boundary';
 import type { Result } from '../../../shared/core/result';
@@ -212,5 +212,3 @@ export function renameContentEntry(projectPath: string, name: string, from: stri
 function optionalFields<Value extends Readonly<Record<string, unknown>>>(value: Value) {
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined));
 }
-
-export type ContentValidationIssue = WireValidationIssue;

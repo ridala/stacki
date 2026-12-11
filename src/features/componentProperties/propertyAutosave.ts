@@ -35,9 +35,6 @@ const AUTOSAVE_PASSES_MAX = 16;
 const NAME = /^[A-Za-z_$][\w$]*$/;
 const STATED_FIELDS = ['name', 'type', 'required', 'readonly', 'defaultValue', 'description'] as const;
 
-// i18n-ignore: English reference text, shown through the componentProps.autosave.conflict message.
-export const CONFLICT_NOTICE = 'This file changed on disk, so the form reloaded. Your edit was kept.';
-
 export interface PropertyDraft {
   readonly property: ComponentProperty;
   readonly optionRenames: readonly PropertyOptionRename[];

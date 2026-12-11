@@ -129,10 +129,6 @@ export function stepTransitionsMany(rows: RowTransitions, ids: readonly string[]
   return out ?? rows;
 }
 
-export function rowPhase(rows: RowTransitions, id: string): RowPhase {
-  return rows.get(id)?.phase ?? 'steady';
-}
-
 /** The "Can't tell" reason of each held row, so the reason list keeps it in its group while it leaves. */
 export function heldReasons(rows: RowTransitions): ReadonlyMap<string, string> {
   const out = new Map<string, string>();

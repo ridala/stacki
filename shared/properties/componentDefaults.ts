@@ -256,15 +256,6 @@ export const parseDefaultComponent = object({
   setHtml: optional(boolean),
   htmlProps: optional(list(text)),
 });
-export const parseDefaultsSnapshot = object({
-  source: optional(text),
-  config: parseComponentDefaults,
-  catalog: list(parseDefaultComponent),
-});
-export const parseDefaultsSave = object({
-  source: optional(text),
-  config: parseComponentDefaults,
-});
 
 export function defaultValue(input: unknown): DefaultValue {
   if (typeof input === 'boolean') {

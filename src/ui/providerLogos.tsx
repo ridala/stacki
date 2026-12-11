@@ -92,8 +92,6 @@ export const PROVIDER_LOGOS = {
   },
 } as const satisfies Readonly<Record<string, ProviderMark>>;
 
-export type ProviderLogoId = keyof typeof PROVIDER_LOGOS;
-
 /** The mark for a catalog id, or undefined when the provider has none (the monogram is drawn instead). */
 export function providerMark(id: string | undefined): ProviderMark | undefined {
   return Object.entries(PROVIDER_LOGOS).find(([key]) => key === id)?.[1];

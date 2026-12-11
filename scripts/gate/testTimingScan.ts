@@ -38,6 +38,7 @@ import childProcess = require('node:child_process');
 import fs = require('node:fs');
 import path = require('node:path');
 import { repositoryRoot } from '../lib/repoRoot';
+import { DAY_MS, dayNumber } from './quarantine';
 
 export const TEST_TIMING_LIMITS = {
   entriesMax: 1000,
@@ -112,21 +113,6 @@ export function scanTestTiming(text: string): readonly TestTimingFinding[] {
     throw new Error('Assertion failed: scanTestTiming finds at most a few sites per line');
   }
   return findings;
-}
-
-const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function dayNumber(text: string): number | undefined {
-  const match = DAY.exec(text);
-  if (match === null) {
-    return undefined;
-  }
-  const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  if (!Number.isFinite(ms)) {
-    return undefined;
-  }
-  return Math.floor(ms / DAY_MS);
 }
 
 function readText(record: Readonly<Record<string, unknown>>, key: string): string | undefined {

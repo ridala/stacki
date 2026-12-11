@@ -9,10 +9,6 @@ import { assert } from '../../../shared/core/assert';
 
 /** The narrowest body that shows the list beside the chat: a 280px sidebar plus a chat column that still reads well (480px). */
 export const CHAT_SPLIT_WIDTH_PX_MIN = 760;
-/** The sidebar's width in the split layout; aiShell.css holds the same number for `.ai-sidebar`. */
-export const CHAT_SIDEBAR_WIDTH_PX = 280;
-/** The widest a message column grows before it centres: longer lines are hard to read. aiShell.css holds the same number. */
-export const CHAT_COLUMN_WIDTH_PX_MAX = 760;
 
 export type ChatLayout = 'stacked' | 'split';
 

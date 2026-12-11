@@ -162,8 +162,3 @@ export function statusProblem(status: number, detail = ''): Described {
   }
   return described('cmsBackend.media.status.refused', { status, detail: said });
 }
-
-/** The English sentence of `statusProblem` without the host's words. */
-export function statusSentence(status: number): string {
-  return statusProblem(status).message;
-}

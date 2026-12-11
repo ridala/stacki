@@ -12,6 +12,7 @@ import { createProjectText } from '../documents/documentWrites';
 import { isPathDescendant } from '../lib/platform';
 import { projectFoldersFor } from '../lib/projectFolders';
 import { findEnclosingWorkspace, findWorkspacePackages, readProjectDependencyNames, type WorkspacePackage } from './workspaceAstro';
+import { realDirectory } from './aiToolkit';
 
 export const FRAMEWORK_COMPONENT_LIMITS = {
   /** Maximum framework components listed in one project scan. */
@@ -513,15 +514,6 @@ function readSmallFile(file: string, bytesMax: number = FRAMEWORK_COMPONENT_LIMI
       return undefined;
     }
     return fs.readFileSync(file, 'utf8');
-  } catch {
-    return undefined;
-  }
-}
-
-function realDirectory(directory: string): string | undefined {
-  try {
-    const resolved = fs.realpathSync(directory);
-    return fs.statSync(resolved).isDirectory() ? resolved : undefined;
   } catch {
     return undefined;
   }

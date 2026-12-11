@@ -4,15 +4,10 @@
 import { robotsPath } from '../../../shared/properties/seo/seoValues';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { SeoCommitField } from '../../ui/seo/SeoAddField';
-import { SitePathPicker, sitePathShown, type SitePathShown } from '../../ui/SitePathPicker';
+import { SitePathPicker } from '../../ui/SitePathPicker';
 import type { PathChoice } from './robotsModel';
 
 export { CUSTOM_PATH } from '../../ui/SitePathPicker';
-
-/** How a rule's path shows: as one of the menu's choices (the whole site among them), or as Custom with its text. */
-export function rulePathShown(path: string, choices: readonly PathChoice[]): SitePathShown {
-  return sitePathShown(path, choices, { site: true });
-}
 
 export function RulePathPicker(props: {
   readonly path: string;

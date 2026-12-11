@@ -105,12 +105,6 @@ export function capabilitiesFor(format: RichBodyFormat, facts: RichProjectFacts)
   return { format, features, integrationMissing: facts.read && !needed };
 }
 
-/** The capabilities of a field over an entry file, or plain Markdown where the file is unknown. */
-export function richCapabilitiesOf(file: string | undefined, facts: RichProjectFacts): RichCapabilities {
-  const format = file === undefined ? undefined : richFormatOf(file);
-  return format === undefined ? capabilitiesFor('md', facts) : capabilitiesFor(format, facts);
-}
-
 // Lines of pasted text that are a construct of their own. Checked on the text a paste brings, never on the body: a body
 // that already holds one keeps it (the reader keeps it byte for byte), but nothing new of that kind comes in.
 const ESM_LINE = /^(?:import\s+(?:[\w*{][^'"\n]*from\s*)?['"]|export\s+(?:const|let|var|function|async|class|default|\{|\*))/m;

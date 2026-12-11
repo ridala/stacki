@@ -34,8 +34,6 @@ export interface ListPicks {
 /** Why a loop's items cannot be picked by hand. */
 export type PickRefusal = 'unknown' | 'custom' | 'traced';
 
-export type PickOffer = { readonly kind: 'available'; readonly picks: ListPicks } | { readonly kind: 'unavailable'; readonly reason: PickRefusal };
-
 /** One item as the picker reads it: its text fields, or its own text when it is plain. */
 interface ItemText {
   readonly fields: ReadonlyMap<string, string>;

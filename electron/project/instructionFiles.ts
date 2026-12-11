@@ -16,7 +16,6 @@ import { err, ok, type Result } from '../../shared/core/result';
 import {
   INSTRUCTION_LIMITS,
   INSTRUCTIONS_FILE,
-  RULE_FOLDERS,
   SKIPPED_DIRECTORIES,
   classifyInstruction,
   hiddenMatcher,
@@ -232,11 +231,6 @@ export function instructionPath(root: string, relative: string): Result<string, 
     return failure('invalid', `${relative} is a link; open the file it points to instead.`);
   }
   return ok(target);
-}
-
-/** The rule folders the project already has, so a new rule goes beside the others. */
-export function ruleFoldersPresent(root: string): readonly string[] {
-  return RULE_FOLDERS.filter((folder) => fs.existsSync(path.join(root, ...folder.split('/'))));
 }
 
 // ---------------------------------------------------------------------------

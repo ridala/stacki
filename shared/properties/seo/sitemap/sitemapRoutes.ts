@@ -11,11 +11,6 @@ function escaped(text: string): string {
   return text.replace(/[.*+?^${}()|\\]/g, '\\$&');
 }
 
-/** Whether a route makes many pages. */
-export function isDynamicRoute(route: string): boolean {
-  return /\[[^\]/]+\]/.test(route);
-}
-
 /**
  * The test for the paths a route makes. A `[name]` part is one segment, `[...name]` any number (none
  * included); a closing slash is optional, since builds and trailing-slash settings differ on it.

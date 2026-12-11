@@ -266,22 +266,6 @@ export function deriveAstroOptions(schema: unknown, docs: string): readonly Sche
   return found;
 }
 
-/** The schema node at `path`, following named properties and the object members of a union. */
-export function schemaNodeAt(schema: unknown, path: string): Node | undefined {
-  let node = asNode(schema);
-  for (const key of path.split('.')) {
-    if (node === undefined) {
-      return undefined;
-    }
-    const direct = properties(node)?.[key];
-    const viaUnion = members(node)
-      .map((member) => properties(member)?.[key])
-      .find((child) => child !== undefined);
-    node = direct ?? viaUnion;
-  }
-  return node;
-}
-
 // A list whose items may be any text: `string[]`, or a list of text or objects (`i18n.locales`).
 function itemsTakeText(node: Node): boolean {
   const items = asNode(node['items']);

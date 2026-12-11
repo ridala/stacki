@@ -4,7 +4,7 @@
 // marks itself changed when any setting is written, and has one reset that takes every written setting of the
 // group out in one Review changes and one undo step. Pure, so the card and its tests share one rule.
 import { assert } from '../../../../shared/core/assert';
-import { parseTagSettings, type AdvancedEdit, type AdvancedKey, type FontAdvancedView } from '../../../../shared/properties/fonts/fontAdvanced';
+import { type AdvancedEdit, type AdvancedKey, type FontAdvancedView } from '../../../../shared/properties/fonts/fontAdvanced';
 import type { Translator } from '../../../lib/i18n/localeContext';
 import type { CardContext, Family } from '../card/cardContext';
 import type { FontAction } from '../fontActions';
@@ -112,69 +112,4 @@ export function groupResetAction(translate: Translator, context: Pick<CardContex
         ? { kind: 'advanced', revision: current.revision, cssVariable: family.cssVariable, edit: first }
         : { kind: 'advanced', revision: current.revision, cssVariable: family.cssVariable, edit: first, also },
   };
-}
-
-const SEPARATOR = ' · ';
-const NUMBER = (value: number): string => String(value);
-
-/** One setting in a few words: its value as written, Astro's default when it is not, or "Set in code". */
-function settingWords(translate: Translator, key: AdvancedKey, advanced: FontAdvancedView): string {
-  const setting = advanced[key];
-  if (setting.kind === 'code') {
-    return translate('fonts.advanced.setInCode');
-  }
-  switch (key) {
-    case 'fallbacks':
-      return listWords(translate, advanced.fallbacks.kind === 'value' ? advanced.fallbacks.value : undefined, 'sans-serif');
-    case 'display':
-      return advanced.display.kind === 'value' ? advanced.display.value : translate('fonts.advanced.defaultValue', { value: 'swap' });
-    case 'optimizedFallbacks':
-      return translate(
-        advanced.optimizedFallbacks.kind === 'value' && !advanced.optimizedFallbacks.value
-          ? 'fonts.advanced.summary.notOptimized'
-          : 'fonts.advanced.summary.optimized',
-      );
-    case 'subsets':
-      return listWords(translate, advanced.subsets.kind === 'value' ? advanced.subsets.value : undefined, 'latin');
-    case 'formats':
-      return listWords(translate, advanced.formats.kind === 'value' ? advanced.formats.value : undefined, 'woff2');
-    case 'unicodeRange':
-      return advanced.unicodeRange.kind === 'value' ? translate('fonts.advanced.summary.ranges', { count: advanced.unicodeRange.value.length }) : '';
-    case 'variableAxis':
-      return advanced.variableAxis.kind === 'value'
-        ? advanced.variableAxis.value
-            .map((range) => (range.min === range.max ? `${range.tag} ${NUMBER(range.min)}` : `${range.tag} ${NUMBER(range.min)}–${NUMBER(range.max)}`))
-            .join(', ')
-        : translate('fonts.advanced.summary.none');
-    case 'featureSettings':
-    case 'variationSettings': {
-      const written = advanced[key];
-      const rows = written.kind === 'value' ? (parseTagSettings(written.value) ?? []) : [];
-      if (rows.length === 0) {
-        return '';
-      }
-      return translate(key === 'featureSettings' ? 'fonts.advanced.summary.features' : 'fonts.advanced.summary.variations', { count: rows.length });
-    }
-    case 'stretch':
-      return advanced.stretch.kind === 'value' ? advanced.stretch.value : translate('fonts.advanced.defaultValue', { value: 'normal' });
-    default: {
-      const exhaustive: never = key;
-      return exhaustive;
-    }
-  }
-}
-
-function listWords(translate: Translator, values: readonly string[] | undefined, astroDefault: string): string {
-  if (values === undefined) {
-    return translate('fonts.advanced.defaultValue', { value: astroDefault });
-  }
-  return values.length === 0 ? translate('fonts.advanced.summary.none') : values.join(', ');
-}
-
-/** The one quiet line a closed group shows: its settings' words, the empty ones left out. */
-export function groupSummary(translate: Translator, group: ShownGroup, advanced: FontAdvancedView): string {
-  const words = group.shown.map((key) => settingWords(translate, key, advanced)).filter((each) => each.length > 0);
-  const line = words.length === 0 ? translate('fonts.advanced.summary.none') : words.join(SEPARATOR);
-  assert(line.length > 0, 'A summary always says something');
-  return line;
 }

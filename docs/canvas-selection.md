@@ -2,7 +2,7 @@
 
 **A new feature must not change anything in this list.** This table records the expected canvas selection and
 outline behaviours (the slow real-window Electron probe `canvasSelection.test.js` was removed from the automated
-test suite; `test/helpers/canvasSelectionRows.js` still lists the reference scenarios).
+test suite).
 
 ## Behaviours that must hold
 

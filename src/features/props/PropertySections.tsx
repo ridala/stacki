@@ -188,11 +188,7 @@ const ITEM_KIND_GROUPS: Readonly<Record<ItemFieldKind, MessageKey>> = {
 export function itemKindOptions(kinds: readonly ItemFieldKind[], translate: Translator = ENGLISH_TRANSLATE): readonly DropdownOption<ItemFieldKind>[] {
   return kinds.map((kind) => ({ value: kind, label: itemFieldTitle(kind, translate), group: translate(ITEM_KIND_GROUPS[kind]), icon: ITEM_KIND_ICONS[kind] }));
 }
-
-/** What the type dropdown lists: every kind, and on the last level of fields only the kinds that hold one value, since a list or group there has no room for fields. */
-export const ITEM_KIND_OPTIONS = itemKindOptions(ITEM_FIELD_KINDS);
 const PLAIN_KINDS = ITEM_FIELD_KINDS.filter((kind) => kind !== 'list' && kind !== 'group');
-export const ITEM_KIND_OPTIONS_PLAIN = itemKindOptions(PLAIN_KINDS);
 
 // The field's trigger is narrow, and its longest title needs room beside the icon and the chevron.
 const ITEM_FIELD_MENU_WIDTH_PX_MIN = 148;
