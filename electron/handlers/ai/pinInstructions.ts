@@ -31,6 +31,7 @@ const EDIT_RULES = [
   'make small, targeted edits with your edit tool and never rewrite a whole file or write over an existing one',
   'never change a file with a shell command (no sed, no redirects, no scripts that write files), and never run a command that rewrites files across the project (a formatter, git checkout, git restore, git stash)',
   'other pins and other chats may be editing the same files at this moment: read a file again right before changing it, and when an edit is refused because the file changed or its old text is gone, read it again and redo only your own change, never restoring older text',
+  'verify the change in the source and, when available, the rendered page, and report anything you could not verify',
 ];
 
 function subagentsText(pins: readonly PinBriefEntry[], pictures: PinPictureFiles): string {

@@ -398,10 +398,7 @@ through, but length is a judgement, not a rule: no check counts lines.
     function; the rest don't care about control flow at all.
   - Good function shape is often the inverse of an hourglass: few parameters,
     a simple return type, meaty logic between the braces.
-- **Simple, explicit control flow.** Split compound boolean conditions into
-  nested `if/else` branches; split long `else if` chains into trees so each
-  case is visibly handled. Compound conditions make it impossible for the
-  reader to verify that all cases are covered.
+- Keep control flow easy to follow and verify.
 - **State invariants positively.** Negations are hard to reason about:
 
 ```ts

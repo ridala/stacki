@@ -24,7 +24,7 @@ export const STACKI_PROJECT_RULES: readonly string[] = [
   'Keep existing classes and styles; never rewrite selectors or scoping in a <style> block.',
   'Lumos projects use rem, never px, for sizes.',
   'Do not invent content. Where alt text, a label or copy needs words you cannot infer from the page, ask before writing them.',
-  'After editing, run `astro check` (or the project’s build) and make sure the page still renders.',
+  'After editing, run `astro check` (or the project’s build) and check rendering. Recheck each finding and report any that remain or could not be verified.',
 ];
 
 export interface AuditPromptTask {
