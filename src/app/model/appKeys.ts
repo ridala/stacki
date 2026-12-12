@@ -13,6 +13,7 @@ import { type AppliedEdit, type PageOrigin } from '../../editor/pageEdits';
 import type { RejectionReason } from '../../../shared/engine/intent';
 import { templateCodeNames } from '../../editor/templateCodeRow';
 import { assert } from '../../../shared/core/assert';
+import { historyStepOfPress } from '../../../shared/properties/keyPress';
 import { type InsertPlace, insertGesture } from '../../editor/editGestures';
 import type { PageEditError, PageEdited } from '../../../shared/ipc/pageSave';
 import { loopVarsAt, strippedBindings } from '../../editor/loopBindings';
@@ -35,6 +36,8 @@ import { getHost } from '../../features/style/model/host';
 import { structuralSelection } from './selectionStructure';
 import { type PasteNeeds } from './pageGestures';
 import { type AppShortcutRoute, appShortcutRoute } from '../../features/apps/appsRuntime';
+import type { WrapperTag } from '../../editor/wrapRules';
+import { wrapTagOfPress } from '../../editor/wrapShortcuts';
 export { layoutWrapperGesture, markdownLayoutGesture, withImportsGesture } from './pageModelGestures';
 
 // The app's own keys, read through refs at keypress time: see the keydown effect in App.
@@ -56,6 +59,8 @@ export interface AppKeys {
   readonly removeNode: (nodeId: string) => void;
   readonly copyNode: (nodeId: string) => void;
   readonly duplicateNode: (nodeId: string) => void;
+  /** The element menu's Wrap in (useWrapNode), which checks the page, the role and the placement itself. */
+  readonly wrapNode: (nodeId: string, tag: WrapperTag) => void;
   readonly pasteNode: () => Promise<void>;
   readonly reportFailure: (error: unknown) => void;
 }
@@ -73,13 +78,15 @@ export function handleAppKeyDown(event: KeyboardEvent, keys: AppKeys): void {
   handleSelectionKey(event, keys);
 }
 
-// ⌘Z undoes, ⇧⌘Z / ⌘Y redoes. True when the key was one of those.
+// ⌘Z undoes, ⇧⌘Z / ⌘Y redoes. True when the key was one of those. The press is
+// named by the rule app frames use too (shared/properties/keyPress.ts), so
+// German Ctrl+Z, the key that types z, undoes here and in an app alike.
 export function handleHistoryKey(event: KeyboardEvent, keys: AppKeys): boolean {
-  const mod = event.metaKey || event.ctrlKey;
+  const step = historyStepOfPress(event);
   // Handled before the CMS check below and without requiring an open page:
   // the stack also holds CSS, CMS and asset changes, which are undoable from
   // anywhere.
-  if (mod && (event.key.toLowerCase() === 'z' || event.key.toLowerCase() === 'y')) {
+  if (step !== undefined) {
     // A field that answered the key itself (the token field, a code editor)
     // has undone its own typing; undoing a page step as well would take two.
     if (event.defaultPrevented) {
@@ -93,7 +100,7 @@ export function handleHistoryKey(event: KeyboardEvent, keys: AppKeys): boolean {
       return true;
     }
     const history = keys.historyRef.current;
-    const wantsRedo = event.key.toLowerCase() === 'y' || event.shiftKey;
+    const wantsRedo = step === 'redo';
     if (!(wantsRedo ? history.future : history.past).length) {
       return true;
     } // let the field's own undo have it
@@ -175,7 +182,7 @@ export function handleCommandKey(event: KeyboardEvent, keys: AppKeys): boolean {
   return false;
 }
 
-// The keys that act on the selection, outside fields: Enter, S / D, Delete, ⌘C, ⌘D, ⌘V.
+// The keys that act on the selection, outside fields: Enter, S / D, Delete, ⌘C, ⌘D, ⌘V, ⌘⌥G / ⌘⌥A.
 export function handleSelectionKey(event: KeyboardEvent, keys: AppKeys): void {
   const mod = event.metaKey || event.ctrlKey;
   const target = event.target;
@@ -220,8 +227,15 @@ export function handleSelectionKey(event: KeyboardEvent, keys: AppKeys): void {
     }
     return;
   }
+  // ⌘⌥G / ⌘⌥A wrap the selection in a div / an <a>, as the element menu's Wrap in does
+  // (src/editor/wrapShortcuts.ts). Read by the press's name, not `key`: macOS Option types "©" and "å".
+  const wrapTag = wrapTagOfPress(event);
+  if (wrapTag !== undefined) {
+    handleWrapKey(event, keys, wrapTag);
+    return;
+  }
   if (!mod && (event.key === 'Delete' || event.key === 'Backspace')) {
-    // A control that answered the key itself (a chip's remove, a colour stop) has used it: deleting
+    // A control that answered the key itself (a chip's remove, a color stop) has used it: deleting
     // the page's selection as well would be a second, unseen action. And a key pressed in a settings
     // view or a dialog is about that view, never the canvas selection behind it.
     if (event.defaultPrevented) {
@@ -270,6 +284,24 @@ export function handleSelectionKey(event: KeyboardEvent, keys: AppKeys): void {
     event.preventDefault();
     void keys.pasteNode().catch(keys.reportFailure);
   }
+}
+
+// A wrap chord, outside fields on an editable page (handleSelectionKey checked both). It acts on the node
+// the element menu would (structuralSelection: no ::before or ::after, frontmatter or loop code), and wrapNode
+// then refuses what the menu shows disabled (the role, a placement the wrapper may not take).
+function handleWrapKey(event: KeyboardEvent, keys: AppKeys, tag: WrapperTag): void {
+  assert(event.altKey, 'handleWrapKey: a wrap chord holds Alt');
+  // A control that answered the key itself has used it, as for Delete.
+  if (event.defaultPrevented) {
+    return;
+  }
+  const wrappable = structuralSelection(keys.selectedIdRef.current, keys.pseudoPickRef.current);
+  if (wrappable === undefined) {
+    return;
+  }
+  assert(wrappable.length > 0, 'handleWrapKey: a structural selection names a node');
+  event.preventDefault();
+  keys.wrapNode(wrappable, tag);
 }
 
 // Why an undo or redo step did not land, and how loudly to say it. A step

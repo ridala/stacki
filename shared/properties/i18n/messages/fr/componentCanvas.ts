@@ -21,10 +21,6 @@ export const messages = {
     other: 'Les {count} cadres ici affichent des valeurs différentes. Une valeur définie ici laisse la valeur propre de chaque cadre telle quelle.',
   },
   'componentCanvas.level.mixedLayout': 'Ces groupes sont disposés différemment. Choisissez une disposition pour les disposer tous de la même façon.',
-  'componentCanvas.level.mixedShared': {
-    one: 'Le {count} cadre ici affiche une valeur différente. Une valeur définie ici lui est appliquée.',
-    other: 'Les {count} cadres ici affichent des valeurs différentes. Une valeur définie ici s’applique à tous.',
-  },
   'componentCanvas.level.overrides': {
     one: '{count} cadre ici conserve sa propre valeur. Réinitialisez pour lui donner celle-ci.',
     other: '{count} cadres ici conservent leur propre valeur. Réinitialisez pour leur donner celle-ci.',
@@ -46,7 +42,6 @@ export const messages = {
   'componentCanvas.panel.hug': 'Au contenu',
   'componentCanvas.panel.layout': 'Disposition',
   'componentCanvas.panel.layout.column': 'Colonne',
-  'componentCanvas.panel.layout.reset': 'La disposition est choisie ici. Cliquez pour revenir à celle par défaut.',
   'componentCanvas.panel.layout.row': 'Ligne',
   'componentCanvas.panel.layout.wrap': 'Retour à la ligne',
   'componentCanvas.panel.mixed': 'Mixte',

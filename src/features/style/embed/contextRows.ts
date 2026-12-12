@@ -6,7 +6,7 @@
 // (`≥ 40rem`). The match is the breakpoint sync's own (classifyBound in
 // shared/properties/mediaBreakpointSync.ts), so what the sync would rewrite when a breakpoint
 // changes is exactly what is named here, and the rules are written once. Anything that says
-// nothing measurable about width (motion, colour scheme, hover, print, a container) is `other`:
+// nothing measurable about width (motion, color scheme, hover, print, a container) is `other`:
 // the dropdown folds those into one collapsed row.
 //
 // Order follows the preview bar: the queries bounded from below (`>=`, the bar's wider-than-Desktop
@@ -18,9 +18,6 @@ import { classifyBound, findWidthBounds, type WidthBound } from '../../../../sha
 import { activeDeviceFor, deviceIconOf, type DeviceIconKind } from '../../../../shared/properties/breakpointIcon';
 import { boundaryPx, formatBreakpoint, type ResolvedBreakpoint } from '../../../../shared/properties/projectBreakpoints';
 import { queryWidthMatch, queryWidthSides } from '../model/queryWidth';
-
-/** The most queries described at once: a dropdown lists a handful; the bound keeps the walk honest. */
-export const CONTEXT_ROWS_MAX = 512;
 
 const ROOT_FONT_SIZE_PX = 16;
 
@@ -80,7 +77,6 @@ export interface CanvasDevice {
  */
 export function canvasTriggerIcon(atContext: string, canvas: CanvasDevice, resolved: readonly ResolvedBreakpoint[]): DeviceIconKind | undefined {
   assert(canvas.device.length > 0, 'canvasTriggerIcon: the canvas device is named');
-  assert(resolved.length <= CONTEXT_ROWS_MAX, 'canvasTriggerIcon: the breakpoint list is bounded');
   if (canvas.widthPx === undefined) {
     return undefined;
   }
@@ -130,7 +126,6 @@ export interface OrderedCondition {
  * width queries are not part of this order and are dropped from the result.
  */
 export function orderByBar<T extends OrderedCondition>(items: readonly T[]): T[] {
-  assert(items.length <= CONTEXT_ROWS_MAX, 'orderByBar: a context list is bounded');
   const widths = items.filter((item) => item.condition.kind === 'width');
   const rank = (item: T): number => (item.condition.kind === 'width' && item.condition.direction === 'up' ? 0 : 1);
   const boundary = (item: T): number => (item.condition.kind === 'width' ? item.condition.boundaryPx : 0);

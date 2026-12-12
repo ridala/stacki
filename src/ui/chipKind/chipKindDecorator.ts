@@ -3,13 +3,15 @@
 // DOM, so rather than teach every one of them, one watcher over a region of the
 // app finds every `.expr-chip` that appears or is repointed, and sets two
 // attributes: the kind (which the icon stylesheet draws, chipIcons.tsx) and the
-// kind's spoken name. The chip's class, its `data-expr`/`data-full`, its text and
-// its children are never touched, so copying, selecting and editing a chip work
-// exactly as before.
+// kind's spoken name, read first from what a host states (chipHostFacts.ts).
+// The chip's class, its `data-expr`/`data-full`, its text and its children
+// are never touched, so copying, selecting and editing a chip work exactly as
+// before.
 
 import { assert } from '../../../shared/core/assert';
 import { CHIP_KIND_ATTRIBUTE, CHIP_KIND_LABEL_ATTRIBUTE } from './chipIcons';
 import { CHIP_KINDS, type ChipFacts, type ChipKind, type ChipValue } from './chipKind';
+import { CHIP_FACTS_ATTRIBUTE, hostFactOf } from './chipHostFacts';
 
 /** How a region resolves its chips: the kind for a chip's text, and a kind's spoken name. */
 export interface ChipResolver {
@@ -23,9 +25,6 @@ export type ChipValueListener = (chip: Element, value: ChipValue) => void;
 export const CHIP_SELECTOR = '.expr-chip';
 /** Set on a field around chips: the kind of value the field takes, for chips whose own value is not known. */
 export const CHIP_EXPECT_ATTRIBUTE = 'data-chip-expect';
-
-// Chips decorated in one pass. A panel shows tens; more than this is a runaway, and the rest wait for the next change.
-export const CHIP_DECORATE_MAX = 2000;
 
 /**
  * What a chip stands for: the whole path of a chip reached through `?`
@@ -51,9 +50,17 @@ function expectedOf(chip: Element): ChipKind | undefined {
   return CHIP_KINDS.find((kind) => kind === value);
 }
 
-/** What `resolver` knows about `chip`'s value, with the kind its field expects as the fallback. */
+/**
+ * What is known about `chip`'s value: what its host says on the field around it (chipHostFacts.ts) first, since the
+ * host holds the value itself; else what `resolver` reads, with the kind its field expects as the fallback.
+ */
 export function chipFactsOf(chip: Element, resolver: ChipResolver): ChipFacts {
-  return resolver.facts(chipTextOf(chip), expectedOf(chip));
+  const text = chipTextOf(chip);
+  const hosted = hostFactOf(chip, text);
+  if (hosted !== undefined) {
+    return { value: hosted.value, source: 'host', tip: hosted.tip };
+  }
+  return resolver.facts(text, expectedOf(chip));
 }
 
 /** Writes `chip`'s kind and spoken name, touching each attribute only when it changes. */
@@ -80,14 +87,9 @@ export function decorateWithin(root: Element, resolver: ChipResolver, onValue?: 
     count++;
   }
   for (const chip of root.querySelectorAll(CHIP_SELECTOR)) {
-    if (count < CHIP_DECORATE_MAX) {
-      decorateChip(chip, resolver, onValue);
-      count++;
-    } else {
-      break;
-    }
+    decorateChip(chip, resolver, onValue);
+    count++;
   }
-  assert(count <= CHIP_DECORATE_MAX + 1, 'decorateWithin: bounded');
   return count;
 }
 
@@ -108,6 +110,9 @@ export function watchChips(root: Element, resolver: ChipResolver, onValue?: Chip
         if (target instanceof view.Element) {
           if (target.matches(CHIP_SELECTOR)) {
             decorateChip(target, resolver, onValue);
+          } else if (target.hasAttribute(CHIP_FACTS_ATTRIBUTE)) {
+            // A host's facts changed (a value was set or cleared) while its chips stayed: each chip is read again.
+            decorateWithin(target, resolver, onValue);
           }
         }
       } else {
@@ -119,6 +124,6 @@ export function watchChips(root: Element, resolver: ChipResolver, onValue?: Chip
       }
     }
   });
-  observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-expr', 'data-full'] });
+  observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-expr', 'data-full', CHIP_FACTS_ATTRIBUTE] });
   return () => observer.disconnect();
 }

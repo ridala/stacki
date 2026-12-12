@@ -14,6 +14,7 @@
 // their caches by document id across collections, and an Astro id can hold
 // slashes and spaces a remote id may not.
 
+import { PLATFORM_LIMITS } from '../../shared/core/limits';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,10 +32,12 @@ import {
   type RemoteDocument,
   type RemoteDocumentField,
   type RemoteDocumentList,
+  type RemoteMove,
   type RemoteDocumentSummary,
   type RemoteWrite,
 } from '../../shared/properties/cmsRemote';
-import { REMOTE_SCHEMA_LIMITS, parseRemoteValue, type RemoteOption, type RemoteSchemaField, type RemoteValue } from '../../shared/properties/cmsRemoteSchema';
+import { remoteNode, type RemoteOption, type RemoteSchemaField, type RemoteValue } from '../../shared/properties/cmsRemoteSchema';
+import { rebuildRemoteValue, type RemoteNode } from '../../shared/properties/cmsRemoteTree';
 import { astroSchemaFields, labelize, referencedCollections } from './astroRemoteSchema';
 import { createAstroCollection } from './astroCollectionConfig';
 import { changeCollectionSettings, readCollectionSettings, renameEntryInSources } from './astroCollectionSettings';
@@ -72,6 +75,8 @@ import { planRestSource } from './sources/rest/restSourcePlan';
 import { feedSourceService, type FeedNetwork, type FeedSourceService } from './sources/feed/feedSourceService';
 import type { FeedEditRequest, FeedPreview, FeedReadRequest, FeedRefreshAnswer } from '../../shared/properties/cmsSources/feedSourceContract';
 import { csvSourceOptions } from './sources/csvTable';
+import type { CollectionSource } from '../../shared/properties/cmsSources/collectionSource';
+import { ORDER_FIELD, nextOrderValue, orderFieldOf, orderValueOf, planOrderMove, sortByOrder } from './contentOrder';
 
 export interface AstroRemoteService {
   readonly collections: () => Promise<RemoteCollection[]>;
@@ -85,6 +90,8 @@ export interface AstroRemoteService {
   readonly rename: (id: string, slug: string) => Promise<RemoteDocument>;
   readonly create: (collection: string) => Promise<RemoteDocumentSummary>;
   readonly remove: (ids: readonly string[]) => Promise<number>;
+  /** Drags an entry of a collection ordered by a number field (contentOrder.ts) and answers the list in its new order. */
+  readonly move: (move: RemoteMove) => Promise<RemoteDocumentList>;
   readonly createCollection: (name: string) => Promise<RemoteCollection>;
   /** A collection's settings (astroCollectionSettings.ts), and a change to them. */
   readonly settings: (name: string) => Promise<CollectionSettings>;
@@ -140,9 +147,8 @@ type Collection = ContentCollection;
 
 /** The field a Markdown entry's body is edited as, below its frontmatter. */
 export const BODY_FIELD = 'body';
-const ENTRY_NAMES_MAX = 100;
 // A key the panel can write (parseRemoteFieldName): no system `_` keys.
-const FIELD_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const FIELD_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const EXTENSIONS = ['md', 'mdx', 'markdown', 'mdoc', 'json', 'yaml', 'yml', 'toml'] as const;
 
 export function astroRemoteService(projectPath: string, host: AstroRemoteHost): AstroRemoteService {
@@ -244,7 +250,7 @@ export function astroRemoteService(projectPath: string, host: AstroRemoteHost): 
     create: async (name) => {
       const collection = writable(await collectionNamed(name));
       if (!csvSource(collection)) {
-        return createEntry(projectPath, collection);
+        return lastInOrder(projectPath, collection, await createEntry(projectPath, collection));
       }
       const step = sources.edit(collection, { kind: 'add-row', values: [] });
       const made = listEntries(projectPath, collection).entries.find((entry) => entry.id === step.row);
@@ -265,6 +271,15 @@ export function astroRemoteService(projectPath: string, host: AstroRemoteHost): 
       }
       const rest = found.filter((each) => !csvSource(each.collection));
       return csv.length + (rest.length === 0 ? 0 : await removeEntries(projectPath, host, rest));
+    },
+    move: async (move) => {
+      const collection = writable(await collectionNamed(move.collection));
+      const field = orderFieldIn(collection);
+      if (field === undefined) {
+        throw new Error(`${collection.name} has no number field named “${ORDER_FIELD}” to keep its order in.`);
+      }
+      moveEntry(projectPath, { collection, field, move });
+      return listWithColumns(projectPath, { collection, columns: [] }, editable);
     },
     settings: async (name) => readCollectionSettings(projectPath, name),
     changeSettings: (name, change) => changeCollectionSettings(projectPath, host, { name, change }),
@@ -346,7 +361,6 @@ function cellInput(value: RemoteValue | undefined): CellInput {
 export function documentId(collection: string, entryId: string): string {
   const hash = createHash('sha256').update(entryId).digest('hex').slice(0, 16);
   const id = `${collection}.${hash}`;
-  assert(id.length <= 128, 'A document id fits the remote id bound');
   assert(id.endsWith(hash), 'A document id ends with its hash');
   return id;
 }
@@ -362,7 +376,7 @@ function collectionOfId(id: string): string {
 // A collection the panel lists: a name the remote views can carry, and a loader the source registry recognises.
 // Collections built by code (custom loaders) are listed too, read-only (facts G6); one with no loader is not.
 function listed(projectPath: string, collection: Collection): boolean {
-  if (!/^[A-Za-z_][\w.-]{0,127}$/.test(collection.name)) {
+  if (!/^[A-Za-z_][\w.-]*$/.test(collection.name)) {
     return false;
   }
   return isListedSource(projectPath, collection);
@@ -390,9 +404,8 @@ function documentList(projectPath: string, collection: Collection, cellsOf: (ent
   if (listed.entries.length === 0 && listed.reason !== undefined && source?.access.kind !== 'read') {
     throw new Error(listed.reason);
   }
-  // A collection past the bound shows its first entries; the panel lists no more than that.
-  const ordered = collection.loader?.kind === 'glob' ? newestFirst(projectPath, listed.entries) : listed.entries;
-  const entries = ordered.slice(0, CMS_REMOTE_LIMITS.documentsMax);
+  const field = orderFieldIn(collection);
+  const entries = listedOrder(projectPath, { collection, field, entries: listed.entries });
   // The list's picture is the entry's first image field, as Sanity's list shows its first image.
   const image = firstImageField(collection);
   const documents = entries.map((entry) => {
@@ -400,15 +413,79 @@ function documentList(projectPath: string, collection: Collection, cellsOf: (ent
     const summary = summaryOf(projectPath, collection.name, entry, image);
     return cells === undefined ? summary : { ...summary, cells };
   });
-  assert(documents.length <= CMS_REMOTE_LIMITS.documentsMax, 'A list stays within its bound');
-  // Astro 6 and 7 sort getCollection() by id, so a dragged order would not show on the page (rowOrderIsPageOrder in
-  // cmsSources/astroSupport.ts): only an editable CSV source on Astro 5 keeps its rows in page order.
-  const orderable =
-    source?.kind === 'csv-file' &&
-    source.access.kind === 'edit' &&
-    csvSourceOptions(collection.loader) !== undefined &&
-    rowOrderIsPageOrder(installedAstroVersion(projectPath));
-  return source === undefined ? { documents, orderable: false } : { documents, orderable, source };
+  assert(documents.length === listed.entries.length, 'Every entry is listed');
+  return source === undefined ? { documents, orderable: false } : { documents, orderable: orderableSource(projectPath, { collection, field, source }), source };
+}
+
+// Whether the list may be dragged. Astro 6 and 7 sort getCollection() by id, so a row order alone would not show on
+// the page (rowOrderIsPageOrder in cmsSources/astroSupport.ts): an editable CSV source on Astro 5 keeps its rows in page
+// order, and any other editable collection is ordered by its number field (contentOrder.ts), which the site sorts by.
+function orderableSource(
+  projectPath: string,
+  context: { readonly collection: Collection; readonly field: string | undefined; readonly source: CollectionSource },
+): boolean {
+  const { collection, field, source } = context;
+  if (source.access.kind !== 'edit') {
+    return false;
+  }
+  if (csvSourceOptions(collection.loader) !== undefined) {
+    return source.kind === 'csv-file' && rowOrderIsPageOrder(installedAstroVersion(projectPath));
+  }
+  return field !== undefined;
+}
+
+// The field an editable collection is ordered by (contentOrder.ts). A CSV source has none: its rows keep their own
+// order, which its gestures move (csvSourceService.ts).
+function orderFieldIn(collection: Collection): string | undefined {
+  if (csvSourceOptions(collection.loader) !== undefined) {
+    return undefined;
+  }
+  return orderFieldOf(astroSchemaFields(collection.schema, new Map()));
+}
+
+// The entries as the list shows them: by their order field where the collection has one, else newest first for a
+// folder of files and in their file's order for a data file.
+function listedOrder(
+  projectPath: string,
+  context: { readonly collection: Collection; readonly field: string | undefined; readonly entries: readonly Entry[] },
+): readonly Entry[] {
+  const { collection, field, entries } = context;
+  if (field !== undefined) {
+    return sortByOrder(entries, (entry) => orderValueOf(entry.data, field));
+  }
+  return collection.loader?.kind === 'glob' ? newestFirst(projectPath, entries) : entries;
+}
+
+// A new entry in a collection ordered by a number field lists last: it takes one past the highest value, so it never
+// ties with another entry and the next drag can move it without numbering the whole collection again.
+function lastInOrder(projectPath: string, collection: Collection, made: RemoteDocumentSummary): RemoteDocumentSummary {
+  const field = orderFieldIn(collection);
+  if (field === undefined) {
+    return made;
+  }
+  const entries = listEntries(projectPath, collection).entries;
+  const entry = entries.find((candidate) => documentId(collection.name, candidate.id) === made.id);
+  assert(entry !== undefined, 'A created entry is listed');
+  const others = entries.filter((candidate) => candidate !== entry).map((candidate) => orderValueOf(candidate.data, field));
+  writeEntry(projectPath, entry, [{ path: [field], value: nextOrderValue(others) }]);
+  const written = listEntries(projectPath, collection).entries.find((candidate) => candidate.id === entry.id);
+  assert(written !== undefined, 'A written entry is still listed');
+  assert(orderValueOf(written.data, field) !== undefined, 'A new entry holds its order value');
+  return summaryOf(projectPath, collection.name, written);
+}
+
+// Writes the order values a drag plans, entry by entry. The plan is made from the files as they are now, so a list
+// the panel read before another change still lands where it was dropped among the entries that remain.
+function moveEntry(projectPath: string, context: { readonly collection: Collection; readonly field: string; readonly move: RemoteMove }): void {
+  const { collection, field, move } = context;
+  const entries = sortByOrder(listEntries(projectPath, collection).entries, (entry) => orderValueOf(entry.data, field));
+  const byId = new Map(entries.map((entry) => [documentId(collection.name, entry.id), entry]));
+  const items = entries.map((entry) => ({ id: documentId(collection.name, entry.id), value: orderValueOf(entry.data, field) }));
+  for (const change of planOrderMove(items, move)) {
+    const entry = byId.get(change.id);
+    assert(entry !== undefined, 'A planned change names a listed entry');
+    writeEntry(projectPath, entry, [{ path: [field], value: change.value }]);
+  }
 }
 
 async function listWithColumns(
@@ -447,7 +524,8 @@ async function columnCells(
         : typeof raw === 'string'
           ? (named.get(raw) ?? raw)
           : raw;
-      const cell = remoteCell(plain(shown, 0));
+      const read = representable(shown);
+      const cell = read.ok ? remoteCell(read.value) : undefined;
       if (cell !== undefined) {
         cells[name] = cell;
       }
@@ -500,7 +578,6 @@ function documentOf(
   const body = bodyField(entry, declared);
   const editedAt = modified(projectPath, entry.file);
   const slug = entrySlugOf(collection, { entry, entries: own.entries });
-  assert(fields.length <= CMS_REMOTE_LIMITS.fieldsMax, 'A document has bounded fields');
   return {
     id: documentId(collection.name, entry.id),
     type: collection.name,
@@ -586,7 +663,6 @@ async function templateOf(projectPath: string, collection: Collection, collectio
   const fields = declared.map((field) => ({ ...field, value: undefined }));
   const markdown = own.entries.some((entry) => entry.hasBody === true) || markdownGlob(collection);
   const body = markdown ? bodyField({ hasBody: true }, declared) : undefined;
-  assert(fields.length <= CMS_REMOTE_LIMITS.fieldsMax, 'A template has bounded fields');
   return {
     id: REMOTE_TEMPLATE_ID,
     type: collection.name,
@@ -609,10 +685,8 @@ function entrySlugOf(collection: Collection, context: { readonly entry: Entry | 
     .filter((other) => other.id !== entry?.id)
     .map((other) => splitEntryId(other.id))
     .filter((other) => other.folder === own.folder)
-    .map((other) => other.value)
-    .slice(0, ENTRY_SLUG_LIMITS.takenMax);
+    .map((other) => other.value);
   const lock = entry === undefined ? collectionRenameLock(collection) : entryRenameLock(renameable(collection), entry);
-  assert(taken.length <= ENTRY_SLUG_LIMITS.takenMax, 'Taken slugs are bounded');
   assert(own.folder === '' || own.folder.endsWith('/'), 'A folder ends with its slash');
   return {
     ...own,
@@ -668,32 +742,21 @@ function markdownGlob(collection: Collection): boolean {
 }
 
 // A stored value as JSON the panel can hold: dates as ISO text, the rest checked
-// against the remote value bounds. A value past them is left out, not cut.
+// as every remote value is. A value that fails is left out, not cut.
 function representable(input: unknown): { readonly ok: true; readonly value: RemoteValue | undefined } | { readonly ok: false } {
   try {
-    return { ok: true, value: parseRemoteValue(plain(input, 0)) };
+    return { ok: true, value: rebuildRemoteValue(input, plainNode) };
   } catch {
     return { ok: false };
   }
 }
 
-function plain(input: unknown, depth: number): unknown {
-  if (depth > REMOTE_SCHEMA_LIMITS.valueDepthMax) {
-    throw new Error('The value is nested too deeply.');
-  }
+function plainNode(input: unknown): RemoteNode {
   if (input instanceof Date) {
     const iso = input.toISOString();
-    return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso;
+    return { kind: 'leaf', value: iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso };
   }
-  const items = toArray(input);
-  if (items !== undefined) {
-    return items.map((item) => plain(item, depth + 1));
-  }
-  const value = toRecord(input);
-  if (value === undefined) {
-    return input;
-  }
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, plain(item, depth + 1)]));
+  return remoteNode(input);
 }
 
 async function referenceTargets(
@@ -705,8 +768,7 @@ async function referenceTargets(
   for (const name of referencedCollections(collection.schema)) {
     const target = collections.find((candidate) => candidate.name === name);
     const entries = target === undefined ? [] : listEntries(projectPath, target).entries;
-    // Past the bound a reference is typed rather than chosen from a list too long to use.
-    if (target !== undefined && entries.length <= REMOTE_SCHEMA_LIMITS.optionsMax) {
+    if (target !== undefined) {
       const image = firstImageField(target);
       targets.set(
         name,
@@ -721,7 +783,6 @@ async function referenceTargets(
       );
     }
   }
-  assert(targets.size <= REMOTE_SCHEMA_LIMITS.valueNodesMax, 'Targets are bounded');
   return targets;
 }
 
@@ -735,29 +796,17 @@ function writeField(projectPath: string, context: { readonly collection: Collect
     writeEntry(projectPath, entry, [], { body: write.value ?? '' });
     return;
   }
-  writeEntry(projectPath, entry, [{ path: [write.field], value: withoutEditorKeys(write.value, 0) }]);
+  writeEntry(projectPath, entry, [{ path: [write.field], value: withoutEditorKeys(write.value) }]);
 }
 
 // The list editor tells items apart with `_key` and `_type`, as Sanity does. A content
 // collection has neither (a field's key never starts with an underscore), and a strict
 // schema would refuse them, so they are dropped from what reaches the file.
-function withoutEditorKeys(input: RemoteValue | undefined, depth: number): RemoteValue | undefined {
-  assert(depth <= REMOTE_SCHEMA_LIMITS.valueDepthMax, 'A written value is bounded in depth');
-  if (input === undefined || typeof input !== 'object') {
-    return input;
-  }
-  if (Array.isArray(input)) {
-    const items: readonly RemoteValue[] = input;
-    return items.map((item) => withoutEditorKeys(item, depth + 1)).filter((item): item is RemoteValue => item !== undefined);
-  }
-  const kept: Record<string, RemoteValue> = {};
-  for (const [key, item] of Object.entries(input)) {
-    const value = key === '_key' || key === '_type' ? undefined : withoutEditorKeys(item, depth + 1);
-    if (value !== undefined) {
-      kept[key] = value;
-    }
-  }
-  return kept;
+function withoutEditorKeys(input: RemoteValue | undefined): RemoteValue | undefined {
+  return rebuildRemoteValue(input, (node) => {
+    const read = remoteNode(node);
+    return read.kind === 'record' ? { kind: 'record', entries: read.entries.filter(([key]) => key !== '_key' && key !== '_type') } : read;
+  });
 }
 
 async function createEntry(projectPath: string, collection: Collection): Promise<RemoteDocumentSummary> {
@@ -821,7 +870,8 @@ function createRecord(projectPath: string, collection: Collection, file: string)
 }
 
 function freeName(base: string, extension: string): string {
-  for (let index = 1; index <= ENTRY_NAMES_MAX; index += 1) {
+  // Each taken name is a file in the folder, so a free one comes within as many tries as there are files.
+  for (let index = 1; index <= PLATFORM_LIMITS.arrayLengthMax; index += 1) {
     const name = index === 1 ? `untitled.${extension}` : `untitled-${index}.${extension}`;
     if (!fs.existsSync(path.join(base, name))) {
       return name;

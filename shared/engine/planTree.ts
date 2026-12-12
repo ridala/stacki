@@ -182,6 +182,9 @@ export function planWrapNodes(context: PlanContext, anchor: AnchorRef, operation
     return err('unsupported-operation');
   }
   const bytes = context.current.bytes;
+  if (scriptComment(bytes, start) || scriptComment(bytes, end)) {
+    return err('unsupported-operation'); // Inside a tag it would be text.
+  }
   const placed = checkWrap(bytes, currentProjection(context), start, end, operation.open);
   if (!placed.ok) {
     return placed;
@@ -257,6 +260,9 @@ export function planMoveNode(context: PlanContext, anchor: AnchorRef, operation:
     return err('region-externally-modified');
   }
   const current = currentProjection(context);
+  if (carriesScriptComment(context.current.bytes, current, moved)) {
+    return err('unsupported-operation');
+  }
   const placed = checkRelocation(context.current.bytes, current, moved, destination.value.current, operation.placement);
   if (!placed.ok) {
     return placed;
@@ -505,6 +511,23 @@ function returnedByFunction(projection: ValidProjection, node: ProjectedNode): b
   return parent.kind === 'function';
 }
 
+// A branch of a condition a loop callback or a template function returns, rather than one written in markup: the
+// condition's parent is that callback (ProjectedNode.callback), so each branch is a single returned value.
+function returnedBranch(projection: ValidProjection, branch: ProjectedNode): boolean {
+  if (branch.kind !== 'branch') {
+    return false;
+  }
+  if (branch.path.length < 3) {
+    return false; // The condition is a root of the page, never inside a callback.
+  }
+  const condition = nodeAtPath(projection, parentPath(branch.path));
+  assert(condition !== undefined, 'A branch has its condition');
+  assert(condition.kind === 'cond', 'A branch belongs to a condition');
+  const owner = nodeAtPath(projection, parentPath(condition.path));
+  assert(owner !== undefined, 'A nested condition has a parent');
+  return owner.callback === true;
+}
+
 // A condition's branch and a loop's body are JavaScript around markup: taking
 // out the only node leaves `cond && ( )`, which the parser reads but no
 // JavaScript engine will run. The legacy printer writes `null` there; until a
@@ -520,7 +543,9 @@ function leavesCodeEmpty(bytes: ByteString, projection: ValidProjection, node: P
     return true;
   }
   const label = labelOf(bytes, projection, node); // Goes with the node, so it fills nothing.
-  const others = siblingsOf(projection, node).filter((sibling) => sibling !== node && sibling !== label && !blankText(bytes, sibling));
+  const others = siblingsOf(projection, node).filter(
+    (sibling) => sibling !== node && sibling !== label && !blankText(bytes, sibling) && !scriptComment(bytes, sibling),
+  );
   return others.length === 0;
 }
 
@@ -543,6 +568,19 @@ export function removalRange(bytes: ByteString, projection: ValidProjection, nod
     return toByteSpan(span.start, span.end + newline + 1);
   }
   return span;
+}
+
+// A JavaScript comment beside a branch's markup, in its parentheses. Its bytes are a comment only there:
+// moved among markup they would be text on the page, so such a move is refused and the printer, which rewrites
+// the comment, takes the edit.
+export function scriptComment(bytes: ByteString, node: ProjectedNode): boolean {
+  return node.kind === 'comment' && bytes[node.span.start] === 0x2f;
+}
+
+// Whether a node is such a comment, or travels with one as its label.
+function carriesScriptComment(bytes: ByteString, projection: ValidProjection, node: ProjectedNode): boolean {
+  const label = labelOf(bytes, projection, node);
+  return scriptComment(bytes, node) || (label !== undefined && scriptComment(bytes, label));
 }
 
 /** The comment that labels `node`, when one does: its sibling directly before
@@ -788,8 +826,17 @@ function insertionInside(
   const first = children[0];
   const last = children[children.length - 1];
   if (first !== undefined) {
+    if (returnedBranch(projection, parent)) {
+      // A branch a callback returns (`return Block ? <Block/> : null`, `if (x) return <A/>; return <B/>`) is one
+      // JavaScript value: a second node beside its root is outside the return, `return <p/><Tag/>`. The legacy
+      // printer wraps the two in a fragment; until a planner rule does, the page is saved whole.
+      return err('unsupported-operation');
+    }
     if (last !== undefined) {
       const beside = placement === 'first-child' ? first : last;
+      if (scriptComment(bytes, beside)) {
+        return err('unsupported-operation'); // Past the comment it would stand between two tags, as text.
+      }
       const anchorPath = parent.path;
       const preserved = branchChildAsMarkup(bytes, parent, beside);
       if (preserved !== undefined) {

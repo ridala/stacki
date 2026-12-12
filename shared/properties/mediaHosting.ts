@@ -1,5 +1,5 @@
 // Media hosting connections: object stores and CDNs a project keeps its media
-// on (Cloudflare R2, Bunny Storage, or any S3-compatible host), browsed and
+// on (Cloudflare R2, Bunny Storage, Bunny Stream, or any S3-compatible host), browsed and
 // edited from the Assets panel. As with CMS connections (cmsConnections.ts),
 // a connection's keys cross to the main process once, when it is saved, and
 // never come back: everything here the renderer sees is the public half of a
@@ -15,22 +15,20 @@ import { parseMessageRef, type MessageRef } from '../core/i18n/messageReference'
 import { MediaInputError } from './mediaInputError';
 import { described, type Described, type MessageKey } from './i18n/messageRef';
 
+// No bound on how many connections a project keeps, how many files or folders a folder lists, how deeply folders nest,
+// how many files one upload carries or how long a name or label is: they are the person's own (AGENTS.md rule 11).
+// What is bounded here is what the hosts and the browser impose.
 export const MEDIA_HOSTING_LIMITS = {
-  connectionsPerProjectMax: 16,
-  // A folder's own entries a listing returns; a bigger folder is shown truncated.
-  entriesPerFolderMax: 5000,
-  // Folder levels below a connection's root that the panel navigates.
-  folderDepthMax: 32,
-  // S3 and R2 keys are at most 1,024 bytes of UTF-8; Bunny paths are shorter.
+  /** An object key's UTF-8 bytes: S3's maximum, which R2 follows. */
   keyBytesMax: 1024,
+  /** A host's access key id, as pasted. */
   keyIdCharsMax: 128,
-  labelCharsMax: 80,
+  /** A host's own failure sentence, which is its text, not the person's. */
   messageCharsMax: 1000,
-  nameCharsMax: 255,
+  /** A host's secret key or password, as pasted. */
   secretCharsMax: 512,
-  // Files one upload request carries.
-  uploadFilesMax: 100,
-  urlCharsMax: 2048,
+  /** Chromium opens no URL longer than 2 MiB (url::kMaxURLChars). */
+  urlCharsMax: 2 * 1024 * 1024,
 } as const satisfies Record<string, number>;
 
 /**
@@ -40,7 +38,7 @@ export const MEDIA_HOSTING_LIMITS = {
  */
 export const MEDIA_ORDER_FILE = '.stacki-order.json';
 
-export const MEDIA_PROVIDER_KINDS = ['r2', 'bunny', 's3'] as const;
+export const MEDIA_PROVIDER_KINDS = ['r2', 'bunny', 'bunnyStream', 's3'] as const;
 export type MediaProviderKind = (typeof MEDIA_PROVIDER_KINDS)[number];
 
 // Bunny Storage regions, by the code Bunny's dashboard shows. Falkenstein (de)
@@ -70,6 +68,17 @@ export type MediaConnection =
       readonly storageZone: string;
       readonly region: BunnyRegion;
       /** The pull zone that serves the storage zone, e.g. https://site.b-cdn.net. */
+      readonly publicBaseUrl: string;
+    }
+  | {
+      // A Bunny Stream video library: Bunny encodes each video it is sent and serves it from the
+      // library's CDN host. Its files are videos, named by their id (bunnyStreamStore.ts).
+      readonly kind: 'bunnyStream';
+      readonly id: string;
+      readonly label: string;
+      /** The library's number, as Bunny's dashboard shows it under API. */
+      readonly libraryId: string;
+      /** The library's CDN host, e.g. https://vz-12345678-abc.b-cdn.net. */
       readonly publicBaseUrl: string;
     }
   | {
@@ -193,8 +202,8 @@ function parseEndpoint(input: unknown): string {
 
 function parseLabel(input: unknown): string {
   const label = text(input).trim();
-  if (label.length === 0 || label.length > MEDIA_HOSTING_LIMITS.labelCharsMax) {
-    throw new MediaInputError('assets.input.label', { max: MEDIA_HOSTING_LIMITS.labelCharsMax });
+  if (label.length === 0) {
+    throw new MediaInputError('assets.input.choose', { what: 'connection name' });
   }
   return label;
 }
@@ -224,6 +233,15 @@ function parseStorageZone(input: unknown): string {
     throw new MediaInputError('assets.input.storageZone');
   }
   return zone;
+}
+
+// Bunny numbers its video libraries; the number is the library's address in every API call.
+function parseLibraryId(input: unknown): string {
+  const id = text(input).trim();
+  if (!/^[1-9][0-9]{0,11}$/.test(id)) {
+    throw new MediaInputError('assets.input.libraryId');
+  }
+  return id;
 }
 
 function parseRegion(input: unknown): string {
@@ -292,7 +310,7 @@ export function parseMediaConnectionDraft(input: unknown): MediaConnectionDraft 
   const fields = parseConnectionFields(value);
   const secret = parseMediaSecret(value['secret']);
   // Each provider signs with its own kind of key; a mismatch is a broken form.
-  if (fields.kind === 'bunny') {
+  if (fields.kind === 'bunny' || fields.kind === 'bunnyStream') {
     if (secret.kind !== 'accessKey') {
       throw new MediaInputError('assets.input.secret.bunny');
     }
@@ -321,6 +339,13 @@ function parseConnectionFields(value: Record<string, unknown>): DistributiveOmit
         region: parseBunnyRegion(value['region']),
         publicBaseUrl: parseMediaURL(value['publicBaseUrl'], 'pull zone URL'),
       };
+    case 'bunnyStream':
+      return {
+        kind: 'bunnyStream',
+        label,
+        libraryId: parseLibraryId(value['libraryId']),
+        publicBaseUrl: parseMediaURL(value['publicBaseUrl'], 'CDN host'),
+      };
     case 's3':
       return {
         kind: 's3',
@@ -345,9 +370,6 @@ export function parseMediaConnectionList(input: unknown): MediaConnectionList {
   const connections = value['connections'];
   if (!Array.isArray(connections)) {
     throw new Error('Expected a list of media connections.');
-  }
-  if (connections.length > MEDIA_HOSTING_LIMITS.connectionsPerProjectMax) {
-    throw new Error('Too many media connections.');
   }
   const parsed = connections.map(parseMediaConnection);
   assert(parsed.length === connections.length, 'Every listed connection parses');
@@ -398,9 +420,11 @@ export function parseMediaMessage(input: unknown): string {
 /** One file or folder name: a single trimmed path segment the panel can show and the host can store. */
 export function parseMediaName(input: unknown): string {
   const name = text(input);
-  if (name.length === 0 || name.length > MEDIA_HOSTING_LIMITS.nameCharsMax) {
-    throw new Error(`A name is 1–${MEDIA_HOSTING_LIMITS.nameCharsMax} characters.`);
+  if (name.length === 0) {
+    throw new Error('A name cannot be empty.');
   }
+  // A name is part of its object's key, so the host's key bound is its bound too.
+  assertKeyBytes(name);
   if (name.trim() !== name) {
     throw new Error('A name cannot start or end with a space.');
   }
@@ -425,12 +449,9 @@ export function parseMediaFolder(input: unknown): string {
   if (folder === '') {
     return folder;
   }
-  const segments = folder.split('/');
-  if (segments.length > MEDIA_HOSTING_LIMITS.folderDepthMax) {
-    throw new Error('That folder is nested too deeply.');
-  }
-  segments.forEach(parseMediaName);
+  // The key bound first, so a name is never walked past what a host could store.
   assertKeyBytes(`${folder}/`);
+  folder.split('/').forEach(parseMediaName);
   return folder;
 }
 
@@ -464,9 +485,6 @@ export function parseMediaOrder(input: unknown): readonly string[] {
   if (!Array.isArray(input)) {
     throw new Error('Expected an order of names.');
   }
-  if (input.length > MEDIA_HOSTING_LIMITS.entriesPerFolderMax) {
-    throw new Error('Too many names to order.');
-  }
   const names = input.map(parseMediaName);
   if (new Set(names).size !== names.length) {
     throw new Error('An order names each file once.');
@@ -497,8 +515,8 @@ export function mediaKindOf(name: string): MediaFileKind {
 export function parseMediaListing(input: unknown): MediaListing {
   const value = record(input);
   const folder = parseMediaFolder(value['folder']);
-  const folders = boundedArray(value['folders'], 'folders').map((entry) => parseListedFolder(entry, folder));
-  const files = boundedArray(value['files'], 'files').map((entry) => parseListedFile(entry, folder));
+  const folders = listedArray(value['folders'], 'folders').map((entry) => parseListedFolder(entry, folder));
+  const files = listedArray(value['files'], 'files').map((entry) => parseListedFile(entry, folder));
   const truncated = value['truncated'];
   if (typeof truncated !== 'boolean') {
     throw new Error('Expected whether the listing is truncated.');
@@ -507,16 +525,12 @@ export function parseMediaListing(input: unknown): MediaListing {
   if (new Set(names).size !== names.length) {
     throw new Error('A listing names each entry once.');
   }
-  assert(folders.length + files.length <= 2 * MEDIA_HOSTING_LIMITS.entriesPerFolderMax, 'A listing stays bounded');
   return { folder, folders, files, truncated };
 }
 
-function boundedArray(input: unknown, what: string): readonly unknown[] {
+function listedArray(input: unknown, what: string): readonly unknown[] {
   if (!Array.isArray(input)) {
     throw new Error(`Expected listed ${what}.`);
-  }
-  if (input.length > MEDIA_HOSTING_LIMITS.entriesPerFolderMax) {
-    throw new Error(`Too many listed ${what}.`);
   }
   return input;
 }
@@ -613,4 +627,101 @@ const REPLACE_KIND_KEYS: Readonly<Record<MediaFileKind, Readonly<Partial<Record<
 function extensionOf(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+}
+
+// A video upload that goes straight from the browser to Bunny Stream, past
+// Stacki's own process: the main process (or the Studio server) makes the
+// video and signs the upload with the library's key, and answers a ticket,
+// which holds a signature that is good for this one video until it expires,
+// never the key itself. The browser then sends the file by TUS
+// (src/lib/tusUpload.ts), in pieces and with no size bound of Stacki's.
+
+/** The file a video's link names unless its field says otherwise: an MP4 every browser plays, which Bunny makes when MP4 fallback is on. */
+export const VIDEO_DEFAULT_FILE = 'play_720p.mp4';
+
+/** Bunny's TUS endpoint; a ticket never points anywhere else. */
+export const BUNNY_TUS_ENDPOINT = 'https://video.bunnycdn.com/tusupload';
+
+export const VIDEO_UPLOAD_LIMITS = {
+  signatureChars: 64,
+  // Long enough for a large film on a slow line; Bunny accepts any expiry.
+  ticketSeconds: 24 * 60 * 60,
+} as const satisfies Record<string, number>;
+
+export interface VideoUploadTicket {
+  readonly endpoint: typeof BUNNY_TUS_ENDPOINT;
+  readonly libraryId: string;
+  readonly videoId: string;
+  /** Unix seconds after which Bunny refuses the signature. */
+  readonly expires: number;
+  /** SHA-256 of library id, key, expiry and video id, as Bunny's TUS upload asks. */
+  readonly signature: string;
+  /** The library's CDN host, where the encoded video is served. */
+  readonly publicBaseUrl: string;
+}
+
+/** Whether this is a video's id, which is a path segment of every address made from it. */
+export function isVideoId(input: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input);
+}
+
+/** The address of one of a video's files on the library's CDN host. */
+export function bunnyStreamFileURL(publicBaseUrl: string, videoId: string, file: string): string {
+  assert(isVideoId(videoId), 'A video file address is made from a video id');
+  assert(/^[a-z0-9_.]+$/.test(file), 'A video file is one plain path segment');
+  return `${publicBaseUrl}/${videoId}/${file}`;
+}
+
+/** The title a video is created with: the file's name without its extension. */
+export function videoTitleOf(name: string): string {
+  const dot = name.lastIndexOf('.');
+  const title = (dot > 0 ? name.slice(0, dot) : name).trim();
+  return title === '' ? 'Video' : title;
+}
+
+/** The headers Bunny's TUS endpoint authorizes an upload with. */
+export function ticketHeaders(ticket: VideoUploadTicket): Readonly<Record<string, string>> {
+  return {
+    AuthorizationSignature: ticket.signature,
+    AuthorizationExpire: String(ticket.expires),
+    VideoId: ticket.videoId,
+    LibraryId: ticket.libraryId,
+  };
+}
+
+export function parseVideoUploadTicket(input: unknown): VideoUploadTicket {
+  const value = record(input);
+  if (value['endpoint'] !== BUNNY_TUS_ENDPOINT) {
+    throw new Error('Invalid video upload endpoint.');
+  }
+  const videoId = text(value['videoId']);
+  const signature = text(value['signature']);
+  const expires = value['expires'];
+  if (!isVideoId(videoId)) {
+    throw new Error('Invalid video id.');
+  }
+  if (!/^[0-9a-f]{64}$/.test(signature)) {
+    throw new Error('Invalid upload signature.');
+  }
+  if (typeof expires !== 'number' || !Number.isSafeInteger(expires) || expires <= 0) {
+    throw new Error('Invalid upload expiry.');
+  }
+  assert(signature.length === VIDEO_UPLOAD_LIMITS.signatureChars, 'A signature is one SHA-256');
+  return {
+    endpoint: BUNNY_TUS_ENDPOINT,
+    libraryId: parseLibraryId(value['libraryId']),
+    videoId,
+    expires,
+    signature,
+    publicBaseUrl: parseMediaURL(value['publicBaseUrl'], 'CDN host'),
+  };
+}
+
+/** The title a new video is made with, as the field sends it. */
+export function parseVideoTitle(input: unknown): string {
+  const title = text(input).trim();
+  if (title.length === 0) {
+    throw new Error('Invalid video title.');
+  }
+  return title;
 }

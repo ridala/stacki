@@ -10,7 +10,7 @@
 //   @step 0.5          the step a number field moves by
 //   @decimals 0        how many decimals it keeps (0 is a whole number)
 //   @int / @integer    a whole number
-//   @format color      what a text prop holds (a colour, a link)
+//   @format color      what a text prop holds (a color, a link)
 //   @group Layout      the section a prop is listed under
 //   @deprecated text   the author's notice that the prop is on its way out
 //
@@ -23,7 +23,7 @@
 // value is not valid is treated as absent. Pure: the same text, the same tags.
 
 import { assert } from '../core/assert';
-import { LIMITS } from '../core/limits';
+import { LIMITS, PLATFORM_LIMITS } from '../core/limits';
 
 /** Every tag a prop's doc can state; undefined is "not stated". */
 export interface PropTags {
@@ -45,7 +45,7 @@ export const PROP_TAG_LIMITS = {
   // A doc comment is prose about one prop; four attributes' worth is past any.
   docCharsMax: LIMITS.attrCharsMax * 4,
   decimalsMax: 10,
-  groupCharsMax: 80,
+  groupCharsMax: PLATFORM_LIMITS.stringUnitsMax,
 } as const;
 
 const NUMBER_TAG_SOURCE = String.raw`(-?\d+(?:\.\d+)?)(?![\d.]*\d)`;

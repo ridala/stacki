@@ -10,7 +10,6 @@ import {
   image as centralImage,
   input as centralInput,
   link as centralLink,
-  move as centralMove,
   number as centralNumber,
   placeholder as centralPlaceholder,
   ruler as centralRuler,
@@ -21,16 +20,13 @@ import {
 // a hash for ids, a half-filled circle for contrast. Existing icons
 // (src/ui/Icons.tsx) are reused where one says the same thing.
 import type { ComponentType } from 'react';
-import type { AuditCheckId, AuditCustomRef } from '../../../shared/page/auditFindings';
-import type { CustomAuditIcon } from '../../../shared/properties/customAudits';
+import type { AuditCheckId } from '../../../shared/page/auditFindings';
+import type { LintAuditIcon } from '../../../shared/properties/lintAudits/lintAuditsTypes';
 import type { IconProps } from '../../ui/IconBase';
 import {
-  ArrowDownIcon,
   BracesIcon,
-  CanvasIcon,
   ClockIcon,
   DropletIcon,
-  ExternalIcon,
   FileIcon,
   HideIcon,
   LayersIcon,
@@ -72,8 +68,6 @@ export const RulerIcon: Icon = centralIcon(centralRuler);
 
 export const GaugeIcon: Icon = centralIcon(centralGauge);
 
-export const ShiftIcon: Icon = centralIcon(centralMove);
-
 export const BlockIcon: Icon = centralIcon(centralBlock);
 
 /** Go to the element: a crosshair. */
@@ -81,70 +75,36 @@ export const CrosshairIcon: Icon = centralIcon(centralTarget);
 
 /** Every rule's icon. Total over AUDIT_CHECK_IDS, so a new rule needs one. */
 export const AUDIT_ICONS: Readonly<Record<AuditCheckId, Icon>> = {
-  'img-alt': ImageIcon,
   'img-decorative': ImageIcon,
-  'img-dimensions': ImageIcon,
-  'img-large': ImageIcon,
-  'link-name': LinkIcon,
-  'link-text': LinkIcon,
   'link-noopener': LinkIcon,
   'link-broken': UnlinkIcon,
-  'button-name': AccessibilityIcon,
-  'svg-button-label': AccessibilityIcon,
-  'aria-role': AccessibilityIcon,
-  'aria-hidden-focusable': AccessibilityIcon,
-  'tabindex-positive': AccessibilityIcon,
-  'control-label': FormIcon,
-  'heading-order': HeadingIcon,
   'h1-count': HeadingIcon,
-  'html-lang': GlobeIcon,
   'duplicate-id': HashIcon,
-  contrast: ContrastIcon,
   'video-autoplay': PreviewIcon,
-  'iframe-title': CanvasIcon,
-  'title-missing': TextIcon,
   'title-duplicate': TextIcon,
-  'description-missing': TextIcon,
   'description-duplicate': TextIcon,
   'description-short': TextIcon,
   'description-long': TextIcon,
   canonical: TagIcon,
   'social-tags': TagIcon,
-  noindex: HideIcon,
   // The same icons as the Robots.txt and Sitemap rows in Settings, where these findings are fixed.
   sitemap: SitemapIcon,
   robots: RobotsIcon,
   'structured-data': BracesIcon,
-  'placeholder-text': PlaceholderIcon,
-  'placeholder-image': PlaceholderIcon,
   'launch-favicon': StarIcon,
   'launch-404': FileIcon,
   'launch-social-image': ImageIcon,
   'launch-analytics': ChartIcon,
-  'token-color': DropletIcon,
-  'token-value': VariableIcon,
-  'token-unit': RulerIcon,
   'style-global': LayersIcon,
   'style-layer': LayersIcon,
-  'perf-lcp': GaugeIcon,
-  'perf-cls': ShiftIcon,
-  'perf-tbt': ClockIcon,
-  'perf-weight': ArrowDownIcon,
-  'perf-blocking': BlockIcon,
-  'perf-image-size': ImageIcon,
-  'perf-image-format': ImageIcon,
   'perf-lazy': ImageIcon,
-  'perf-fetchpriority': ImageIcon,
-  'perf-font-display': TextIcon,
-  'perf-third-party': ExternalIcon,
-  custom: StarIcon,
 };
 
 /**
- * The icons a custom audit can choose, by the name `.stacki/audits.json` stores (shared/properties/customAudits.ts). Total over
- * CUSTOM_AUDIT_ICONS, and every one is an icon this panel already draws: a custom audit never brings an icon of its own.
+ * The icons a lint audit shows, by the name lintAuditIcon chooses (shared/properties/lintAudits/lintAuditIcon.ts). Total over
+ * LINT_AUDIT_ICONS, and every one is an icon this panel already draws: a lint audit never brings an icon of its own.
  */
-export const CUSTOM_AUDIT_ICON_COMPONENTS: Readonly<Record<CustomAuditIcon, Icon>> = {
+export const LINT_AUDIT_ICON_COMPONENTS: Readonly<Record<LintAuditIcon, Icon>> = {
   droplet: DropletIcon,
   text: TextIcon,
   ruler: RulerIcon,
@@ -170,13 +130,3 @@ export const CUSTOM_AUDIT_ICON_COMPONENTS: Readonly<Record<CustomAuditIcon, Icon
   clock: ClockIcon,
   target: CrosshairIcon,
 };
-
-/** A rule row's icon: its check's, or the one its custom audit chose (an unknown name, from a newer file, falls back to the star). */
-export function ruleIcon(rule: { readonly check: AuditCheckId; readonly custom: AuditCustomRef | undefined }): Icon {
-  if (rule.custom === undefined) {
-    return AUDIT_ICONS[rule.check];
-  }
-  const name = rule.custom.icon;
-  const known = Object.entries(CUSTOM_AUDIT_ICON_COMPONENTS).find(([key]) => key === name);
-  return known === undefined ? StarIcon : known[1];
-}

@@ -54,7 +54,6 @@ export function rememberScanSnapshot(key: string, snapshot: ScanSnapshot): void 
     }
     entries.delete(oldest);
   }
-  assert(entries.size <= SCAN_SNAPSHOT_ENTRIES_MAX, 'rememberScanSnapshot: the cache is bounded');
 }
 
 // A 32-bit FNV-1a over every document's key and text. Collisions only cost a stale

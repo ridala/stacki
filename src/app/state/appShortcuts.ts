@@ -55,6 +55,7 @@ import { useLifecycle } from './appNavigation';
 import { useNavigation } from './appHistory';
 import { useWrapNode } from './appWrapNode';
 import { windowHeld } from '../../ui/busyLock';
+import { historyStepOfPress } from '../../../shared/properties/keyPress';
 import {
   useHistory,
   useAddComponent,
@@ -239,14 +240,15 @@ export function useKeyboard(
   const { historyRef, reportFailure } = lifecycle;
   const { openCodeWindowRef, pageStateRef, pseudoPickRef, selectedIdRef, setClassFocus } = coreState;
   const { setCreateRequest, setLeftTab, setRightTab } = coreState;
-  const { copyNode, duplicateNode, nodeClipboardRef, pasteNode, removeNode } = nodeEdits;
+  const { copyNode, duplicateNode, nodeClipboardRef, pasteNode, removeNode, wrapNode } = nodeEdits;
   const { setInsertOpen } = nodeEdits;
   const { cmsOpenRef } = insertItemScope;
   const { redo, undo } = history;
 
   // Keyboard: ⌘Z undoes, ⇧⌘Z / ⌘Y redoes (app-wide, even inside fields —
   // field edits live in the same history); Delete/Backspace removes, ⌘C
-  // copies, ⌘D duplicates, ⌘V pastes — unless the user is typing in a field.
+  // copies, ⌘D duplicates, ⌘V pastes, ⌘⌥G / ⌘⌥A wrap in a div / an <a> —
+  // unless the user is typing in a field.
   useEffect(() => {
     const keys: AppKeys = {
       historyRef,
@@ -266,6 +268,7 @@ export function useKeyboard(
       removeNode,
       copyNode,
       duplicateNode,
+      wrapNode,
       pasteNode,
       reportFailure,
     };
@@ -280,6 +283,7 @@ export function useKeyboard(
     removeNode,
     copyNode,
     duplicateNode,
+    wrapNode,
     pasteNode,
     undo,
     redo,
@@ -340,13 +344,14 @@ export function useMenuShortcuts(
     // the box loses every step whenever the page's content is put back into it, and never held a typed line break.
     // The key, where it reaches the page, is taken here; where the menu takes it first, below.
     const onFieldUndo = (event: KeyboardEvent) => {
-      const mod = event.metaKey || event.ctrlKey;
-      if (!mod || event.altKey || event.key.toLowerCase() !== 'z' || !appUndoField(event.target) || windowHeld()) {
+      // Named by the editor's one rule (shared/properties/keyPress.ts), as handleHistoryKey names it.
+      const step = historyStepOfPress(event);
+      if (step === undefined || !appUndoField(event.target) || windowHeld()) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      void (event.shiftKey ? redo() : undo());
+      void (step === 'redo' ? redo() : undo());
     };
     document.addEventListener('keydown', onFieldUndo, true);
     const offs = [
@@ -719,7 +724,9 @@ export function useRoutes(coreState: ReturnType<typeof useCoreState>) {
         const linked = linkedRef.current;
         const landed = linked?.pagePath === entry.path ? dynamicEntryIndexOf(entries, linked.route) : undefined;
         setDynamicIndex((i) => landed ?? (i < entries.length ? i : 0));
-        if (landed !== undefined) {
+        // A home entry the list turns out not to have is let go, so the canvas shows an entry that exists.
+        const missing = linked?.pagePath === entry.path && linked.onlyIfListed === true && entries.length > 0;
+        if (landed !== undefined || missing) {
           setLinkedEntry(undefined);
         }
         if (result?.error) {

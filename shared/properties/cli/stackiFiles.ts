@@ -53,6 +53,15 @@ export const STACKI_FILES: readonly FileSchema[] = [
 
 /** The `.stacki` entries the CLI never reads, prints or writes, each with the reason. */
 export const STACKI_UNSETTABLE: readonly UnsettableEntry[] = [
+  {
+    path: '.stacki/audit-names.json',
+    reason: 'The names the person gave lint audits: written by Rename in Settings → Audits, which keeps the Undo step.',
+  },
+  {
+    path: '.stacki/build-gate.json',
+    reason:
+      "Stacki's record of the package.json scripts it added to run lint audits when the site builds: written only by the Audits setting, so Off can restore them.",
+  },
   { path: '.stacki/preview/', reason: 'Generated preview checkouts: rebuilt by the app, ignored by git.' },
   { path: '.stacki/canvas/', reason: 'Generated defaults-preview canvases: created and removed by the app, ignored by git.' },
   { path: '.stacki/io/', reason: 'Write staging and lock files of the document actors, and the CLI undo journal: not settings.' },

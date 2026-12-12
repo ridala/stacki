@@ -1,3 +1,4 @@
+import { pageFileSlug } from '../../../shared/properties/pageSlug';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { assertCanAddComponent } from '../../features/palette/componentVisibility';
 import { currentRole } from '../../lib/currentRole';
@@ -52,6 +53,7 @@ import {
 } from './appShortcuts';
 import { useScopeSamples } from './scopeSamples';
 import { useDesktopProjectSources, useImportedValues } from './appImportedValues';
+import { useDesktopDynamicTags } from './appDynamicTags';
 import { newPropGesture, releasedRestGesture } from '../model/newPropGesture';
 import type { PropDeclaration } from '../../editor/propDeclaration';
 import { err, ok, type Result } from '../../../shared/core/result';
@@ -78,9 +80,10 @@ export function useShortcuts(
   useSampleValues(coreState, routes);
   useScopeSamples(coreState, routes);
   const importedValues = useImportedValues(coreState, routes);
+  const dynamicTagsScope = useDesktopDynamicTags(coreState);
   const projectSources = useDesktopProjectSources(coreState, routes);
   useQueryCleanup(routes, history);
-  return { ...insertItemScope, ...interactivePreview, ...routes, importedValues, projectSources };
+  return { ...insertItemScope, ...interactivePreview, ...routes, ...dynamicTagsScope, importedValues, projectSources };
 }
 
 // Changing the page’s layout.
@@ -195,7 +198,7 @@ export function usePageCreation(
           // Opening a page reports its own failures.
           void selectPage(page);
         }
-        showToast(translate('shell.pages.created', { name: `${name}.astro` }), 'success');
+        showToast(translate('shell.pages.created', { name: `${pageFileSlug(name)}.astro` }), 'success');
       } catch (error: unknown) {
         showToast(cleanError(error), 'error');
       }

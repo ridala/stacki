@@ -20,10 +20,6 @@ export const messages = {
     other: 'The {count} frames here show different values. A value set here leaves each frame’s own value as it is.',
   },
   'componentCanvas.level.mixedLayout': 'These groups are laid out differently. Choose one to lay them all out the same way.',
-  'componentCanvas.level.mixedShared': {
-    one: 'The {count} frame here shows a different value. A value set here gives it that value.',
-    other: 'The {count} frames here show different values. A value set here gives them all that value.',
-  },
   'componentCanvas.level.overrides': {
     one: '{count} frame here keeps its own value. Reset to give it this one.',
     other: '{count} frames here keep their own value. Reset to give them this one.',
@@ -45,7 +41,6 @@ export const messages = {
   'componentCanvas.panel.hug': 'Hug',
   'componentCanvas.panel.layout': 'Layout',
   'componentCanvas.panel.layout.column': 'Column',
-  'componentCanvas.panel.layout.reset': 'Layout is chosen here. Press to put it back to the default.',
   'componentCanvas.panel.layout.row': 'Row',
   'componentCanvas.panel.layout.wrap': 'Wrap',
   'componentCanvas.panel.mixed': 'Mixed',

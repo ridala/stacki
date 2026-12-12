@@ -59,7 +59,7 @@ const frameEntry: ValueSchema = objectOf({
   ),
   width: field(length('width'), 'The frame width; absent: a wider entry decides, else hug.'),
   height: field(length('height'), 'The frame height; absent: a wider entry decides, else hug.'),
-  background: field(text(CANVAS_LIMITS.backgroundCharsMax, { charsMin: 1 }), 'A CSS colour or var(--...) behind the component; absent: transparent.'),
+  background: field(text(CANVAS_LIMITS.backgroundCharsMax, { charsMin: 1 }), 'A CSS color or var(--...) behind the component; absent: transparent.'),
 });
 
 export const COMPONENT_CANVAS_FILE_SCHEMA: FileSchema = {
@@ -73,7 +73,7 @@ export const COMPONENT_CANVAS_FILE_SCHEMA: FileSchema = {
     version: field(literal(1), 'The file format version.', { required: true }),
     background: field(
       text(CANVAS_LIMITS.backgroundCharsMax, { charsMin: 1 }),
-      "The project canvas background: the surface every component canvas draws on, and what a frame shows where neither it nor its component sets one. A CSS colour, transparent, or var(--name); absent: the app's own canvas grey.",
+      "The project canvas background: the surface every component canvas draws on, and what a frame shows where neither it nor its component sets one. A CSS color, transparent, or var(--name); absent: the app's own canvas grey.",
     ),
     classes: field(
       rootClasses,
@@ -122,6 +122,29 @@ export const COMPONENT_CANVAS_FILE_SCHEMA: FileSchema = {
         COMPONENT_PATH,
       ),
       "By component file, how the direct children of each level are laid out: row (side by side), column (stacked) or wrap (rows that wrap at the Desktop width). Absent: a group is a row; the canvas is a column when it has groups, else a row. No level inherits another. An entry replaces the component's arrange. Versions before this key keep it as they find it.",
+      { commands: COMMANDS },
+    ),
+    boxSizes: field(
+      mapOf(
+        mapOf(
+          mapOf(
+            objectOf({
+              width: field(length('width'), 'The group width: hug (around what it holds) or fixed pixels; absent: a wider entry, else hug.'),
+              height: field(length('height'), 'The group height, as the width.'),
+            }),
+            CANVAS_LIMITS.entriesMax,
+            'a scope: a group key (that group alone) or a wider key ("" for every group at the depth)',
+            FRAME_KEY,
+          ),
+          CANVAS_LIMITS.splitPropsMax + 1,
+          'a box depth: 1 for a top-level box',
+          '^[1-9][0-9]{0,2}$',
+        ),
+        CANVAS_LIMITS.componentsMax,
+        'a project-relative component path (src/...)',
+        COMPONENT_PATH,
+      ),
+      'By component file, each group box’s own size (a box that holds other boxes), by depth then scope; the narrowest entry wins. A frame’s own size is its frames entry. Versions before this key keep it as they find it.',
       { commands: COMMANDS },
     ),
   },

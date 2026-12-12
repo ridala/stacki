@@ -441,6 +441,7 @@ export type WireParserNode =
       readonly kind: 'comment';
       readonly value: string;
       readonly jsx?: boolean;
+      readonly script?: 'block' | 'line';
     } & {
       readonly name?: never;
       readonly children?: never;
@@ -532,6 +533,8 @@ export type WireParserNode =
       readonly op: '?' | '&&';
       readonly test: string;
       readonly children: ReadonlyArray<WireParserNode>;
+      /** An early return in a loop's callback (shared/page CondNode.guard). */
+      readonly guard?: { readonly open: string; readonly middle: string; readonly gap: string };
     } & {
       readonly name?: never;
       readonly value?: never;

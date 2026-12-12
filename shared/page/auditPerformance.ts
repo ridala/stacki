@@ -1,8 +1,8 @@
 // Page performance, measured locally: main loads the route from the project's
 // dev server in a hidden window and reads what the browser itself reports
 // (PerformanceObserver, resource timing, the images and fonts on the page).
-// This module is the boundary for that report — every field is parsed and
-// bounded here — and turns it into findings and a simple score. The numbers
+// This module is the boundary for that report — every field is parsed
+// here — and turns it into findings and a simple score. The numbers
 // come from a dev server, which serves unbundled modules: request counts and
 // sizes run high, so the panel labels them approximations.
 import { assert } from '../core/assert';
@@ -11,11 +11,6 @@ import { auditFinding, detailText, labelText, type AuditFinding } from './auditF
 import { parseMarker, type RenderedSource } from './auditRendered';
 
 export const MEASUREMENT_LIMITS = {
-  imagesMax: 200,
-  resourcesMax: 500,
-  shiftsMax: 50,
-  fontsMax: 100,
-  textCharsMax: 2_048,
   /** How long main waits for one page before giving up. */
   pageMsMax: 30_000,
 } as const satisfies Record<string, number>;
@@ -65,15 +60,16 @@ function bounded(value: unknown, where: string): string {
   if (typeof value !== 'string') {
     throw new Error(`Measurement.${where}: expected a string`);
   }
-  return value.slice(0, MEASUREMENT_LIMITS.textCharsMax);
+  return value;
 }
 
-function items(value: unknown, where: string, max: number): readonly unknown[] {
+// The page's own lists, whole: a page with a thousand images reports all of them.
+function items(value: unknown, where: string): readonly unknown[] {
   const list = toArray(value);
   if (list === undefined) {
     throw new Error(`Measurement.${where}: expected an array`);
   }
-  return list.slice(0, max);
+  return list;
 }
 
 function element(value: unknown, where: string): MeasuredElement {
@@ -97,7 +93,7 @@ export function parseMeasurement(input: unknown): Measurement {
   }
   const lcp = value['lcpMs'];
   const lcpElement = value['lcpElement'];
-  const images = items(value['images'], 'images', MEASUREMENT_LIMITS.imagesMax).map((raw, index): MeasuredImage => {
+  const images = items(value['images'], 'images').map((raw, index): MeasuredImage => {
     const image = toRecord(raw);
     if (image === undefined) {
       throw new Error(`Measurement.images[${index}]: expected an object`);
@@ -114,22 +110,21 @@ export function parseMeasurement(input: unknown): Measurement {
       fetchPriority: bounded(image['fetchPriority'] ?? '', `images[${index}].fetchPriority`).toLowerCase(),
     };
   });
-  const strings = (key: string, max: number): readonly string[] => items(value[key], key, max).map((item, index) => bounded(item, `${key}[${index}]`));
+  const strings = (key: string): readonly string[] => items(value[key], key).map((item, index) => bounded(item, `${key}[${index}]`));
   const measurement: Measurement = {
     lcpMs: lcp === undefined ? undefined : finite(lcp, 'lcpMs'),
     lcpElement: lcpElement === undefined ? undefined : element(lcpElement, 'lcpElement'),
     cls: finite(value['cls'], 'cls'),
-    shifts: items(value['shifts'], 'shifts', MEASUREMENT_LIMITS.shiftsMax).map((raw, index) => element(raw, `shifts[${index}]`)),
+    shifts: items(value['shifts'], 'shifts').map((raw, index) => element(raw, `shifts[${index}]`)),
     tbtMs: finite(value['tbtMs'], 'tbtMs'),
     transferBytes: finite(value['transferBytes'], 'transferBytes'),
     requests: finite(value['requests'], 'requests'),
-    blocking: strings('blocking', MEASUREMENT_LIMITS.resourcesMax),
-    thirdParty: strings('thirdParty', MEASUREMENT_LIMITS.resourcesMax),
+    blocking: strings('blocking'),
+    thirdParty: strings('thirdParty'),
     images,
-    fontsWithoutDisplay: strings('fontsWithoutDisplay', MEASUREMENT_LIMITS.fontsMax),
+    fontsWithoutDisplay: strings('fontsWithoutDisplay'),
     devicePixelRatio: Math.max(1, finite(value['devicePixelRatio'] ?? 1, 'devicePixelRatio')),
   };
-  assert(measurement.images.length <= MEASUREMENT_LIMITS.imagesMax, 'parseMeasurement: images are bounded');
   return measurement;
 }
 
@@ -146,8 +141,6 @@ export function performanceScore(measurement: Pick<Measurement, 'lcpMs' | 'cls' 
   assert(Number.isSafeInteger(clamped), 'performanceScore: a whole number');
   return clamped;
 }
-
-const MODERN_FORMAT = /\.(avif|webp|svg)(\?|#|$)|format=(avif|webp)|[?&]f=(avif|webp)|\/_image\?/i;
 
 /** The findings one page's measurement shows, each placed at its element's source when the dev server marked it. */
 export function performanceFindings(measurement: Measurement, page: { readonly file: string; readonly route: string }): readonly AuditFinding[] {
@@ -182,36 +175,10 @@ export function performanceFindings(measurement: Measurement, page: { readonly f
       }),
     );
   };
-  if (measurement.lcpMs !== undefined && measurement.lcpMs > 2_500) {
-    add('perf-lcp', detailText('audits.detail.perfLcp', { seconds: (measurement.lcpMs / 1000).toFixed(1), route: page.route }), measurement.lcpElement);
-  }
-  if (measurement.cls > 0.1) {
-    add('perf-cls', `CLS ${measurement.cls.toFixed(2)}`, measurement.shifts[0]);
-  }
-  if (measurement.tbtMs > 200) {
-    add('perf-tbt', detailText('audits.detail.perfTbt', { milliseconds: Math.round(measurement.tbtMs), route: page.route }), undefined);
-  }
-  if (measurement.transferBytes > 2_000_000 || measurement.requests > 150) {
-    add(
-      'perf-weight',
-      detailText('audits.detail.perfWeight', {
-        megabytes: (measurement.transferBytes / 1_000_000).toFixed(1),
-        requests: measurement.requests,
-        route: page.route,
-      }),
-      undefined,
-    );
-  }
-  for (const url of measurement.blocking.slice(0, 10)) {
-    add('perf-blocking', shortUrl(url), undefined);
-  }
-  for (const url of measurement.thirdParty.slice(0, 10)) {
-    add('perf-third-party', shortUrl(url), undefined);
-  }
-  for (const family of measurement.fontsWithoutDisplay.slice(0, 10)) {
-    add('perf-font-display', `@font-face "${family}"`, undefined);
-  }
-  imageFindings(measurement, add, page.route);
+  // Largest paint, layout shift, blocking time, weight, render-blocking files, third parties, font-display, image size,
+  // format and the main image's priority are Lighthouse CI's audits now (docs/lint-audits.md, "Built-in checks that
+  // moved"). An offscreen image that loads eagerly has no Lighthouse 13 audit, so it stays here.
+  lazyImageFindings(measurement, add);
   return findings;
 }
 
@@ -230,26 +197,10 @@ function onRoute(detail: string | ReturnType<typeof detailText>, route: string):
   return detail;
 }
 
-function imageFindings(measurement: Measurement, add: Add, route: string): void {
-  const lcpMarker = measurement.lcpElement?.marker;
+function lazyImageFindings(measurement: Measurement, add: Add): void {
   for (const image of measurement.images) {
-    const name = shortUrl(image.url);
-    const wanted = image.displayWidth * measurement.devicePixelRatio;
-    if (image.displayWidth > 0 && image.naturalWidth > wanted * 1.5 && image.naturalWidth - wanted > 200) {
-      add(
-        'perf-image-size',
-        detailText('audits.detail.perfImageSize', { name, natural: image.naturalWidth, shown: Math.round(image.displayWidth), route }),
-        image.element,
-      );
-    }
-    if (!MODERN_FORMAT.test(image.url) && !image.url.startsWith('data:')) {
-      add('perf-image-format', name, image.element);
-    }
     if (image.belowFold && image.loading !== 'lazy') {
-      add('perf-lazy', name, image.element, { label: labelText('audits.fix.addLazy'), name: 'loading', value: 'lazy' });
-    }
-    if (lcpMarker !== undefined && image.element.marker === lcpMarker && image.fetchPriority !== 'high') {
-      add('perf-fetchpriority', name, image.element, { label: labelText('audits.fix.addFetchpriority'), name: 'fetchpriority', value: 'high' });
+      add('perf-lazy', shortUrl(image.url), image.element, { label: labelText('audits.fix.addLazy'), name: 'loading', value: 'lazy' });
     }
   }
 }

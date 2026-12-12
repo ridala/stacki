@@ -1,11 +1,12 @@
 import Popup from './Popup';
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, MutableRefObject, ReactNode, RefObject } from 'react';
+import type { CSSProperties, KeyboardEvent, MutableRefObject, ReactNode, RefCallback, RefObject } from 'react';
 import { endDragNotes, hoverNote } from './sound';
 import { useSoundHere } from './soundScope';
 import { ChevronDownIcon, CheckIcon } from './Icons';
 import { SkeletonRows } from './Skeleton';
 import { assert } from '../../shared/core/assert';
+import { useGrowingSlice, type GrowingSlice } from './growingSlice';
 import { LIMITS } from '../../shared/core/limits';
 import { useTranslate } from '../lib/i18n/useTranslate';
 import { foldForSearch, searchMatches } from './dropdownSearch';
@@ -79,7 +80,7 @@ export function popupBox(rectangle: Pick<DOMRect, 'top' | 'bottom'>, wanted: num
     maxHeight: wanted > room ? room : undefined,
   };
 }
-/** A row's colour family; absent is the default text colour. */
+/** A row's color family; absent is the default text color. */
 export type DropdownOptionTone = 'collection';
 export interface DropdownOption<T = string> {
   readonly value: T;
@@ -97,6 +98,11 @@ export interface DropdownOption<T = string> {
   /** The row's tooltip: more than its label says (what a computed value is computed from). */
   readonly title?: string;
   readonly icon?: ReactNode;
+  /**
+   * What the menu row draws in place of its `icon` and `label`: a colored tag (an audit's Error, Warning or Off). The
+   * `label` stays the words a search matches and the closed trigger shows beside the `icon`.
+   */
+  readonly rowView?: ReactNode;
   /**
    * `collection`: a page a CMS collection generates, purple as it is in the Pages panel (label, icon,
    * and the group heading over it). The highlighted row keeps the highlight's white for contrast.
@@ -141,6 +147,8 @@ export interface DropdownProps<T = string> {
    */
   readonly livePreview?: boolean;
   readonly onPrepare?: () => void;
+  /** The list was opened (not merely approached): a live preview renders its options ahead from here. */
+  readonly onOpen?: () => void;
   readonly onPreview?: (value: T) => void;
   readonly onCancelPreview?: () => void;
   readonly onCommitPreview?: () => void;
@@ -153,11 +161,6 @@ export interface DropdownProps<T = string> {
   readonly onHighlight?: (value: T | undefined) => void;
   readonly searchable?: boolean;
   readonly searchPlaceholder?: string;
-  /**
-   * The most rows the list draws. Past it the list ends with "N more, keep typing", so a search over
-   * thousands of options stays fast; typing narrows the matches before they are counted.
-   */
-  readonly rowsMax?: number;
   /** More options are still arriving: the list ends with skeleton rows, and an empty list is not yet "nothing matches". */
   readonly loading?: boolean;
   /** A last row that makes a new option from a typed name, in place inside the menu (a new folder). */
@@ -179,6 +182,30 @@ export interface DropdownCreateRow<T> {
   readonly onCreate: (text: string) => T;
 }
 
+/** The rows a menu draws first and adds each time its end comes into reach. */
+const DROPDOWN_BATCH_ROWS = 200;
+
+/**
+ * The ref of the element after a menu's last drawn row: it is the slice's sentinel, and it names the element that
+ * scrolls, which in a searchable menu is the list around it and in a plain one the popup around that.
+ */
+export function useMenuEnd(
+  { rootRef, sentinelRef }: Pick<GrowingSlice, 'rootRef' | 'sentinelRef'>,
+  { searchable }: { readonly searchable: boolean },
+): RefCallback<HTMLElement> {
+  return useCallback<RefCallback<HTMLElement>>(
+    (element) => {
+      const list = element?.parentElement ?? undefined;
+      const scroller = searchable ? list : (list?.closest<HTMLElement>('.dd-popup') ?? undefined);
+      if (scroller !== undefined) {
+        rootRef(scroller);
+      }
+      sentinelRef(element);
+    },
+    [rootRef, sentinelRef, searchable],
+  );
+}
+
 /** The longest name the create row takes: a field, not a document. */
 export const DROPDOWN_CREATE_CHARS_MAX = 200;
 interface Selection<T> {
@@ -186,8 +213,6 @@ interface Selection<T> {
   readonly highlight: number;
   readonly query: string;
   readonly visible: readonly DropdownOption<T>[];
-  /** Matches left undrawn by `rowsMax`. */
-  readonly hiddenCount: number;
   readonly selected: DropdownOption<T> | undefined;
   readonly setOpen: (open: boolean) => void;
   readonly setHighlight: (highlight: number) => void;
@@ -284,16 +309,10 @@ function useDropdownSelection<T>(props: DropdownProps<T>): Selection<T> {
   const previewed = useRef<{ readonly value: T } | undefined>(undefined);
   const queryText = foldForSearch(query.trim());
   const matches = props.searchable && queryText ? searchMatches(props.options, queryText) : props.options;
-  // A caller's cap draws at least one row; without one every match is drawn, and a list with no
-  // options (or a search that matches none) draws none rather than failing.
-  if (props.rowsMax !== undefined) {
-    assert(props.rowsMax >= 1, 'Dropdown rowsMax draws at least one row');
-  }
-  const rowsMax = props.rowsMax ?? matches.length;
-  const visible = matches.length > rowsMax ? matches.slice(0, rowsMax) : matches;
+  // Every match: the keyboard moves over all of them, while the list draws them a batch at a time.
+  const visible = matches;
   return {
     open,
-    hiddenCount: matches.length - visible.length,
     setOpen,
     highlight,
     setHighlight,
@@ -314,7 +333,7 @@ function useDropdownSelection<T>(props: DropdownProps<T>): Selection<T> {
 // Waiting longer makes the canvas feel stale as the pointer crosses options.
 function useDropdownActions<T>(props: DropdownProps<T>, state: Selection<T>): Actions<T> {
   const { setOpen, setHighlight, committed, previewed, visible } = state;
-  const { value, options, onChange, onPreview, onPrepare, onCancelPreview } = props;
+  const { value, options, onChange, onPreview, onPrepare, onOpen, onCancelPreview } = props;
   const announceHighlight = useHighlightAnnouncer(props.onHighlight, { open: state.open });
   // No handler, no preview: a stray hover must never change a form's value.
   const livePreview = props.livePreview ?? onPreview !== undefined;
@@ -367,8 +386,9 @@ function useDropdownActions<T>(props: DropdownProps<T>, state: Selection<T>): Ac
     openPopup: () => {
       cancelHover();
       onPrepare?.();
+      onOpen?.();
       initializeDropdown(state, value);
-      setHighlight(options.slice(0, props.rowsMax ?? options.length).findIndex((option) => option.value === value));
+      setHighlight(options.findIndex((option) => option.value === value));
       setOpen(true);
     },
     preview: (index) => {
@@ -649,6 +669,12 @@ function menuStyle(position: PopupPosition): CSSProperties {
 function DropdownPopup<T>({ control, props, position, onKey }: PopupProps<T>) {
   const translate = useTranslate();
   const iconSample = control.visible.find((option) => option.icon)?.icon;
+  const slice = useGrowingSlice(control.query, control.visible.length, DROPDOWN_BATCH_ROWS);
+  // The highlighted row is always drawn, however far down the list the keys (or the chosen value) put it.
+  const drawn = Math.max(slice.shown, control.highlight + 1);
+  const { reveal } = slice;
+  useEffect(() => reveal(control.highlight + 1), [reveal, control.highlight]);
+  const endRef = useMenuEnd(slice, { searchable: props.searchable === true });
   return (
     <Popup
       mode="popover"
@@ -674,7 +700,7 @@ function DropdownPopup<T>({ control, props, position, onKey }: PopupProps<T>) {
         />
       )}
       <div className="dd-list" role="listbox" ref={control.listRef} onMouseLeave={control.leave}>
-        {control.visible.map((option, index) => (
+        {control.visible.slice(0, drawn).map((option, index) => (
           <Fragment key={`${String(option.value)}-${index}`}>
             {option.group && option.group !== control.visible[index - 1]?.group && (
               <div className={`dd-group-label ${option.tone === 'collection' ? 'collection' : ''}`}>
@@ -685,7 +711,7 @@ function DropdownPopup<T>({ control, props, position, onKey }: PopupProps<T>) {
             <DropdownRow option={option} index={index} control={control} iconSample={iconSample} />
           </Fragment>
         ))}
-        {control.hiddenCount > 0 && <div className="dd-more">{translate('ui.dropdown.more', { count: control.hiddenCount })}</div>}
+        {drawn < control.visible.length && <div ref={endRef} aria-hidden="true" />}
         {props.loading === true && (
           <div className="dd-loading">
             <SkeletonRows count={2} />
@@ -811,16 +837,22 @@ function DropdownRow<T>({
       onClick={() => control.pick(option)}
     >
       {/* The check sits at the end, so icons and images line up down the left edge. */}
-      {option.icon ? (
-        <span className="dd-icon">{option.icon}</span>
+      {option.rowView !== undefined ? (
+        <span className="dd-option-label dd-row-view">{option.rowView}</span>
       ) : (
-        iconSample && (
-          <span className="dd-icon dd-icon-spacer" aria-hidden="true">
-            {iconSample}
-          </span>
-        )
+        <>
+          {option.icon ? (
+            <span className="dd-icon">{option.icon}</span>
+          ) : (
+            iconSample && (
+              <span className="dd-icon dd-icon-spacer" aria-hidden="true">
+                {iconSample}
+              </span>
+            )
+          )}
+          <span className="dd-option-label">{option.label}</span>
+        </>
       )}
-      <span className="dd-option-label">{option.label}</span>
       {option.description && <span className="dd-description">{option.description}</span>}
       {option.hint && <span className="dd-hint">{option.hint}</span>}
       <span className="dd-check">{option.value === control.committed.current ? <CheckIcon size={11} /> : undefined}</span>

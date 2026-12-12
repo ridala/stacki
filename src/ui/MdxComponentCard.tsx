@@ -1,7 +1,7 @@
 // An MDX component block shown as what it is: the component's name and a field per prop, in the props panel's look
 // (a blue label for a prop the block sets, which resets it; a typed editor for its value). It is drawn over the block's
 // source while the caret is elsewhere (RichBodyTools.tsx), and every change rewrites only that prop's bytes in the
-// source (mdxComponentSource.ts). A prop whose value only code can give shows its code, coloured, and is edited in the
+// source (mdxComponentSource.ts). A prop whose value only code can give shows its code, colored, and is edited in the
 // block's own source, which the code button puts the caret in.
 import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 import type { PropField } from '../../shared/properties/propSchema';
@@ -14,11 +14,6 @@ import { attributeShown, propEditor, propWrite } from './mdxPropEditors';
 import { ResetLabel } from './ResetLabel';
 import { HtmlBlockIcon } from './richTextIcons';
 import { Switch } from './Switch';
-
-export const MDX_CARD_LIMITS = {
-  /** The most props a card lists; a component with more is edited past them in its source. */
-  propsMax: 60,
-} as const;
 
 export function MdxComponentCard(props: {
   readonly source: string;
@@ -49,7 +44,7 @@ export function MdxComponentCard(props: {
   const name = tag?.name ?? props.component?.name ?? '';
   const attributes = tag?.attributes ?? [];
   const named = new Map(attributes.flatMap((attribute) => (attribute.kind === 'spread' ? [] : [[attribute.name, attribute] as const])));
-  const schema = (props.component?.schema ?? []).slice(0, MDX_CARD_LIMITS.propsMax);
+  const schema = props.component?.schema ?? [];
   const known = new Set(schema.map((field) => field.name));
   // Attributes the component does not declare (or a component the scan does not know) are shown as their code.
   const others = attributes.filter((attribute) => attribute.kind === 'spread' || !known.has(attribute.name));

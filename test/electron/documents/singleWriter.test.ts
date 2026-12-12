@@ -180,8 +180,9 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, Allowed>>>> = {
   },
   'electron/git/gitSnapshot.ts': {
     writeFile: {
-      count: 1,
-      reason: 'a NUL-separated pathspec list in a fresh OS temporary folder for git --pathspec-from-file, removed after the command; outside the project',
+      count: 2,
+      reason:
+        'a NUL-separated pathspec list, and a commit message of any length (git commit --file, so it never rides the argument list), each in a fresh OS temporary folder, removed after the command; outside the project',
     },
   },
   'electron/project/pageRenameWrite.ts': {
@@ -237,6 +238,13 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, Allowed>>>> = {
     writeFileSync: {
       count: 1,
       reason: 'generated Studio dev config in node_modules',
+    },
+  },
+  'electron/project/publishCommit.ts': {
+    writeFile: {
+      count: 1,
+      reason:
+        'the publish commit message in a fresh OS temporary folder for git commit --file, so a message of any length never rides the argument list; outside the project',
     },
   },
   'electron/project/publishReceipt.ts': {
@@ -360,6 +368,13 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, Allowed>>>> = {
   },
   // The AI chat panel's own files, all in userData or the system temp folder, never in the project.
   // The project files an agent's edit is undone in go through the document actors (aiHandlers.ts).
+  'electron/handlers/ai/agentInstructions.ts': {
+    writeFileSync: {
+      count: 1,
+      reason:
+        "Gemini CLI's system defaults file in userData/agents (which instruction files it reads), never a project document; rewritten whenever it differs",
+    },
+  },
   'electron/handlers/ai/agentInstaller.ts': {
     writeFileSync: { count: 3, reason: "a pinned adapter's package.json, lockfile and install marker, staged in userData/agents" },
     renameSync: { count: 1, reason: 'puts the staged adapter folder in place whole' },
@@ -531,13 +546,15 @@ test('the write primitives, the actor disk and the host each have one owner', ()
   assert.deepEqual(users(/\bwriteFileAtomic\b/), []);
 });
 
-// The three generated-loader templates are the text of files Stacki writes into a person's own site (src/loaders/).
+// The generated-loader templates are the text of files Stacki writes into a person's own site (src/loaders/).
 // They run in that site's build, not in the app, and read the saved copy with one read function. Each entry names
 // the only function it may import from node:fs, so a write API can never slip in behind the exemption.
 const LOADER_TEMPLATES: Readonly<Record<string, string>> = {
   'shared/properties/cmsSources/rest/restLoaderSource.ts': 'readFile',
   'shared/properties/cmsSources/sheet/sheetLoaderSource.ts': 'readFileSync',
   'shared/properties/generated/feedLoaderSource.ts': 'readFile',
+  // The ESLint loader Stacki writes beside a site's own config (eslint.stacki.mjs) reads eslint.stacki.json.
+  'shared/properties/lintAudits/lintRulePlan.ts': 'readFileSync',
 };
 
 test('the renderer and the shared contracts hold no file-writing API', () => {

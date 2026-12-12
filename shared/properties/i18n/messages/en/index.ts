@@ -26,7 +26,6 @@ import { messages as configSite } from './configSite';
 import { messages as configVite } from './configVite';
 import { messages as componentProps } from './componentProps';
 import { messages as contentUi } from './contentUi';
-import { messages as customAudits } from './customAudits';
 import { messages as deepLink } from './deepLink';
 import { messages as dialog } from './dialog';
 import { messages as dictation } from './dictation';
@@ -41,6 +40,7 @@ import { messages as frontmatter } from './frontmatter';
 import { messages as git } from './git';
 import { messages as history } from './history';
 import { messages as instructionsPanel } from './instructionsPanel';
+import { messages as lintBuild } from './lintBuild';
 import { messages as menu } from './menu';
 import { messages as packages } from './packages';
 import { messages as pages } from './pages';
@@ -97,7 +97,6 @@ export const messages = {
   ...configVite,
   ...componentProps,
   ...contentUi,
-  ...customAudits,
   ...deepLink,
   ...dialog,
   ...dictation,
@@ -112,6 +111,7 @@ export const messages = {
   ...git,
   ...history,
   ...instructionsPanel,
+  ...lintBuild,
   ...menu,
   ...packages,
   ...pages,

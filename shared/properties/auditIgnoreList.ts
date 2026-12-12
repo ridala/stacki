@@ -11,8 +11,6 @@ export interface IgnorableFinding {
   readonly id: string;
   readonly file: string;
   readonly detail: string;
-  /** Set on a repeat of an identical match (shared/page/auditFindings.ts numberedRepeats). */
-  readonly repeatOf?: string;
   /** Ids it was listed under before it moved (shared/page/auditFindings.ts AuditFinding.formerIds). */
   readonly formerIds?: readonly string[];
 }
@@ -28,10 +26,9 @@ export function ignoreReasons(findings: readonly IgnorableFinding[], file: Pick<
   const pages = new Map(file.ignoredPages.map((entry) => [entry.file, entry]));
   const reasons = new Map<string, IgnoredFinding>();
   for (const finding of findings) {
-    // An ignore of the first of identical matches covers them all, as it did while they shared one id.
-    // So does an ignore saved while the finding was listed somewhere else (formerIds), whole files included.
+    // An ignore saved while the finding was listed somewhere else (formerIds) still covers it, whole files included.
     const former = finding.formerIds ?? [];
-    const ids = [finding.id, ...(finding.repeatOf === undefined ? [] : [finding.repeatOf]), ...former];
+    const ids = [finding.id, ...former];
     const entry = ids.map((id) => own.get(id)).find((found) => found !== undefined);
     const page = [finding.file, ...former.map(fileOfIgnoreId)].map((name) => pages.get(name)).find((found) => found !== undefined);
     if (entry !== undefined || page !== undefined) {
@@ -72,8 +69,13 @@ export function ignoredGroups(findings: readonly IgnorableFinding[], file: Pick<
     groups.set(name, held);
     return held;
   };
+  // Counted once, not once per ignored page.
+  const perFile = new Map<string, number>();
+  for (const finding of findings) {
+    perFile.set(finding.file, (perFile.get(finding.file) ?? 0) + 1);
+  }
   for (const page of file.ignoredPages) {
-    group(page.file).page = { reason: page.reason, count: findings.filter((finding) => finding.file === page.file).length };
+    group(page.file).page = { reason: page.reason, count: perFile.get(page.file) ?? 0 };
   }
   for (const entry of file.ignored) {
     const finding = live.get(entry.id);

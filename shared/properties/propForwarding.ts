@@ -18,17 +18,18 @@
 // ever has a type to give), and the pass count is the hop bound.
 
 import { assert } from '../core/assert';
-import { LIMITS } from '../core/limits';
+import { LIMITS, PLATFORM_LIMITS } from '../core/limits';
 import { definedFields } from '../core/boundary';
 import type { PropDefault, PropField } from './propSchema';
 
 export const PROP_FORWARD_LIMITS = {
-  // Hops from a prop to the component whose type it takes: FaqSection → Section is one.
-  hopsMax: 8,
+  // Hops from a prop to the component whose type it takes: FaqSection → Section is one. A chain visits each
+  // component once at most, so the pass loop below also stops at the number of components.
+  hopsMax: PLATFORM_LIMITS.arrayLengthMax,
   // Attributes one component passes a prop through; each is one attribute of one child element.
-  linksMax: 1024,
+  linksMax: PLATFORM_LIMITS.arrayLengthMax,
   // Whole component types one Props names (`ComponentProps<typeof Section>`, `SectionProps`).
-  inheritsMax: 8,
+  inheritsMax: PLATFORM_LIMITS.arrayLengthMax,
   // The name of the component a field takes its type from, as the field carries it.
   componentNameCharsMax: LIMITS.tagNameCharsMax,
 } as const;
@@ -85,7 +86,8 @@ type TypeKey =
   | 'shape'
   | 'shapeIsList'
   | 'itemKind'
-  | 'itemVariants';
+  | 'itemVariants'
+  | 'format';
 type TypePart = Pick<PropField, TypeKey>;
 /** The keys that say what the prop is to its own component: kept whatever its type becomes. */
 type OwnKey = 'name' | 'optional' | 'default' | 'defaultExpr' | 'computedDefault' | 'defaultAsset' | 'hint' | 'doc' | 'unions' | 'deprecated' | 'usage';
@@ -113,7 +115,7 @@ export function resolveForwardedSchemas(components: readonly ForwardingComponent
   let current: ReadonlyMap<string, Resolved> = new Map(
     [...byFile.values()].map((component) => [component.file, { schema: component.schema, vague: new Set(component.forwards?.vague ?? []) }]),
   );
-  for (let pass = 0; pass < PROP_FORWARD_LIMITS.hopsMax; pass++) {
+  for (let pass = 0; pass < Math.min(byFile.size + 1, PROP_FORWARD_LIMITS.hopsMax); pass++) {
     const next = new Map(current);
     let changed = false;
     for (const component of byFile.values()) {
@@ -328,6 +330,7 @@ function typePart(field: PropField): TypePart {
       shapeIsList: field.shapeIsList,
       itemKind: field.itemKind,
       itemVariants: field.itemVariants,
+      format: field.format,
     }),
   };
   assert(part.type === field.type, 'typePart: the type is kept');

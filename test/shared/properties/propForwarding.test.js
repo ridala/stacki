@@ -15,7 +15,7 @@ const { resolveForwardedSchemas, PROP_FORWARD_LIMITS } = require('#dist/shared/p
 const { parseField } = require('#dist/shared/properties/propSchema.js');
 const { LIMITS } = require('#dist/shared/core/limits.js');
 
-const THEME = { name: 'theme', type: 'enum', optional: true, options: ['light', 'dark', 'brand'], default: 'light', doc: 'The colour scheme.' };
+const THEME = { name: 'theme', type: 'enum', optional: true, options: ['light', 'dark', 'brand'], default: 'light', doc: 'The color scheme.' };
 const PADDING = { name: 'paddingTop', type: 'enum', optional: true, options: ['none', 'small', 'medium', 'large'], default: 'large' };
 const GAP = { name: 'gap', type: 'enum', optional: true, options: ['small', 'large'], default: 'small' };
 const FULL = { name: 'fullHeight', type: 'boolean', optional: true, default: false };
@@ -38,7 +38,7 @@ test('a vague prop passed to a precise one takes its options, default and doc, a
     default: 'light',
     type: 'enum',
     options: ['light', 'dark', 'brand'],
-    doc: 'The colour scheme.',
+    doc: 'The color scheme.',
     forwardedFrom: 'Section',
   });
   assert.deepEqual(field(resolved, faq.file, 'faqs'), faq.schema[0], 'a prop that goes nowhere is untouched');
@@ -87,16 +87,13 @@ test('a chain resolves across hops and names the component the type is stated in
   }
 });
 
-test('a chain longer than the hop bound stops at the bound', () => {
+test('a chain of forty hops is followed to its end', () => {
   const chain = [SECTION];
-  for (let index = 0; index < PROP_FORWARD_LIMITS.hopsMax + 2; index++) {
+  for (let index = 0; index < 40; index++) {
     const previous = chain[chain.length - 1];
     chain.push(component(`src/Hop${index}.astro`, `Hop${index}`, [untyped('theme')], { vague: ['theme'], links: [link('theme', previous.file)] }));
   }
-  const resolved = resolveForwardedSchemas(chain);
-  assert.equal(field(resolved, 'src/Hop0.astro', 'theme').type, 'enum');
-  assert.equal(field(resolved, `src/Hop${PROP_FORWARD_LIMITS.hopsMax - 1}.astro`, 'theme').type, 'enum');
-  assert.equal(field(resolved, `src/Hop${PROP_FORWARD_LIMITS.hopsMax}.astro`, 'theme').type, 'other', 'one hop past the bound is not followed');
+  assert.equal(field(resolveForwardedSchemas(chain), 'src/Hop39.astro', 'theme').type, 'enum');
 });
 
 test('a cycle of vague props settles with nothing to give', () => {

@@ -3,7 +3,7 @@
 // Committing or clearing a property is a save followed by a model rebuild (every rule re-resolved
 // against the element), and every field reads that model. So the field kept the value from before
 // the edit until both finished: measured in the real app on a 3,000-rule stylesheet, a custom
-// colour committed with Enter painted the old chip for 2 to 6 frames, and a clear painted the empty
+// color committed with Enter painted the old chip for 2 to 6 frames, and a clear painted the empty
 // placeholder for about 100 ms before the value under it came back (test/integration/
 // styleFieldLatency.js). On a slower machine and a bigger project that is the "big delay" people see.
 //
@@ -28,10 +28,6 @@ import { withCleared, withCommitted } from '../model/optimisticProp';
 import type { ResolvedProp } from '../model/resolved';
 import type { WriteSettle } from './EditorBasics';
 
-// Properties one clear may hold. Group clears are the widest (a gap, a border side).
-const HELD_PER_CLEAR_MAX = 64;
-// Properties held at once: one entry per property, and the panel shows a few hundred at most.
-const HOLDS_MAX = 1024;
 // A save that has not settled by now is not coming; the model shows again (the canvas's preview bound).
 const HOLD_MS_MAX = 20_000;
 
@@ -114,7 +110,6 @@ export function useOptimisticEdits(
       for (const name of names) {
         next.set(name, make(revision, until));
       }
-      assert(next.size <= HOLDS_MAX, 'useOptimisticEdits: holds stay bounded');
       return next;
     });
     if (settled !== 'until-model') {
@@ -125,7 +120,6 @@ export function useOptimisticEdits(
       revision,
       window.setTimeout(() => release(names, revision), HOLD_MS_MAX),
     );
-    assert(timersRef.current.size <= HOLDS_MAX, 'useOptimisticEdits: hold timers stay bounded');
   };
 
   // A hold waiting on the model goes once the model has moved (it has heard about the edit).
@@ -152,7 +146,6 @@ export function useOptimisticEdits(
 
   const clearProp = (prop: string | string[]): void => {
     const names = Array.isArray(prop) ? prop : [prop];
-    assert(names.length <= HELD_PER_CLEAR_MAX, 'useOptimisticEdits: one clear holds a bounded group');
     const settled = writes.clearProp(prop);
     hold(names, settled, (revision, until) => ({ kind: 'cleared', revision, release: until }));
   };

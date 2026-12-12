@@ -1,10 +1,10 @@
 import { assert } from '../../../shared/core/assert';
-import { LIMITS } from '../../../shared/core/limits';
+import { LIMITS, PLATFORM_LIMITS } from '../../../shared/core/limits';
 import type { Translator } from '../../../shared/properties/i18n/messageRef';
 import { ENGLISH_TRANSLATE } from '../../../shared/properties/i18n/englishTranslator';
 import type { DropdownOption } from '../../ui/Dropdown';
-import { pageDisplayLabel } from '../../lib/pageName';
-import { linkPageOptions, routeMatchesTemplate, type LinkPage } from './linkType';
+import { pageDisplayLabel, pageFolderDisplayName } from '../../lib/pageName';
+import { isTemplateAddress, linkPageOptions, type LinkPage } from './linkType';
 
 // What the link field's Page tab lists for a template page (`/posts/[slug]`).
 //
@@ -30,24 +30,21 @@ export type LinkChoice = DropdownOption<string> & { readonly source: LinkChoiceS
  * thousands is not a menu, and the host's list is capped for the same reason. Local to this feature:
  * shared/core/limits.ts changes only with a human's approval.
  */
-export const LINK_ENTRIES_PER_TEMPLATE_MAX = 2_000;
+export const LINK_ENTRIES_PER_TEMPLATE_MAX = PLATFORM_LIMITS.arrayLengthMax;
 /** The most entry rows across every template, so the menu's option count stays inside `scanEntriesMax` with the pages. */
-export const LINK_ENTRIES_TOTAL_MAX = 8_000;
+export const LINK_ENTRIES_TOTAL_MAX = PLATFORM_LIMITS.arrayLengthMax;
 /** The most template pages whose entries are asked for at once. */
-export const LINK_TEMPLATES_MAX = 200;
-/** The most rows the menu draws at once; the rest are reached by typing (Dropdown's `rowsMax`). */
-export const LINK_ROWS_DRAWN_MAX = 100;
+export const LINK_TEMPLATES_MAX = PLATFORM_LIMITS.arrayLengthMax;
 /** Longer than any route a site serves. */
-const ROUTE_CHARS_MAX = 2_048;
+const ROUTE_CHARS_MAX = PLATFORM_LIMITS.stringUnitsMax;
 /** Longer than any title a row can show. */
-const TITLE_CHARS_MAX = 200;
 /** The most keys of an entry's props searched for a title. */
-const PROP_KEYS_MAX = 8;
+const PROP_KEYS_MAX = PLATFORM_LIMITS.arrayLengthMax;
 
 export interface LinkEntry {
   /** The concrete route the href stores: `/posts/my-first-post`. */
   readonly route: string;
-  /** What the row is called: the entry's title when its props carry one, else its params' values. */
+  /** What the row is called: the entry's title when its props carry one, else its name (`templateEntryName`). */
   readonly title: string;
 }
 
@@ -74,7 +71,7 @@ export interface LinkPathsAnswer {
  * concrete address of this template (still a pattern, not a path, of another route, a duplicate)
  * is dropped rather than offered as a link that would not work.
  */
-export function linkEntriesFromAnswer(pattern: string, answer: LinkPathsAnswer): LinkTemplateResolved {
+export function linkEntriesFromAnswer(pattern: string, answer: LinkPathsAnswer, translate: Translator = ENGLISH_TRANSLATE): LinkTemplateResolved {
   assert(pattern.includes('['), 'linkEntriesFromAnswer: the pattern is a template route');
   assert(answer.entries.length <= LIMITS.scanEntriesMax, 'linkEntriesFromAnswer: entry limit exceeded');
   const seen = new Set<string>();
@@ -89,8 +86,8 @@ export function linkEntriesFromAnswer(pattern: string, answer: LinkPathsAnswer):
       omitted += 1;
       continue;
     }
-    const title = entryTitle(entry.props) ?? entry.label.trim();
-    entries.push({ route: entry.route, title: (title.length > 0 ? title : entry.route).slice(0, TITLE_CHARS_MAX) });
+    const title = entryTitle(entry.props) ?? templateEntryName(pattern, entry, translate).trim();
+    entries.push({ route: entry.route, title: title.length > 0 ? title : entry.route });
   }
   if (entries.length === 0) {
     // An answer with an error, or with nothing usable, resolves nothing: the template stays a template row.
@@ -116,7 +113,28 @@ function isConcreteRoute(route: string, pattern: string): boolean {
   if (/[\s?#]/.test(route)) {
     return false;
   }
-  return routeMatchesTemplate(route, pattern);
+  return isTemplateAddress(route, pattern);
+}
+
+/**
+ * What an entry of the template `pattern` is called. A host labels an entry by its params' values, and by
+ * the pattern itself when they name nothing: a rest route's index (`{ slug: undefined }` of `/[...slug]`
+ * is `/`). A pattern is not a name, so that entry takes its title, else "Home" at the site's root, else
+ * the name of the folder it is the index of.
+ */
+export function templateEntryName(pattern: string, entry: LinkPathsAnswer['entries'][number], translate: Translator): string {
+  if (entry.label !== pattern) {
+    return entry.label;
+  }
+  const title = entryTitle(entry.props);
+  if (title !== undefined) {
+    return title;
+  }
+  const folder = entry.route
+    .split('/')
+    .filter((segment) => segment.length > 0)
+    .at(-1);
+  return folder === undefined ? translate('ui.page.home') : pageFolderDisplayName(folder);
 }
 
 /** An entry's title, read from the usual places its props hold one; undefined when none is a non-empty string. */
@@ -210,7 +228,7 @@ function appendEntries(rows: LinkChoice[], group: string, state: Extract<LinkTem
 
 // While a template's entries load, the href already written to one of them still shows as the chosen row.
 function appendCurrent(rows: LinkChoice[], group: string, pattern: string, current: string): void {
-  if (routeMatchesTemplate(current, pattern)) {
+  if (isTemplateAddress(current, pattern)) {
     rows.push({ value: current, label: current, description: current, group, keywords: current, source: 'cms' });
   }
 }

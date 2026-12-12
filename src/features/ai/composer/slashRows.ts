@@ -11,7 +11,7 @@ import { assert } from '../../../../shared/core/assert';
 import type { AgentId } from '../../../../shared/properties/ai/agentIds';
 import type { ChatCommand } from '../../../../shared/properties/ai/chatModel';
 import type { SkillSource } from '../../../../shared/properties/ai/mentions';
-import { skillAgentOf } from '../../../../shared/properties/ai/skillPlaces';
+import { skillAgentsOf } from '../../../../shared/properties/ai/skillPlaces';
 import { builtinCommandNamed } from './builtinCommands';
 
 /** A skill as the `/` menu lists it. */
@@ -28,9 +28,6 @@ export type SlashRow =
   | { readonly kind: 'command'; readonly command: ChatCommand }
   | { readonly kind: 'skill'; readonly skill: SlashSkill };
 
-/** The most rows the menu draws; it scrolls past what fits. */
-export const SLASH_ROWS_MAX = 100;
-
 /** What follows the `/` of a draft that is a command being typed (`/lum`), or undefined when it is not one. */
 export function slashQueryOf(text: string): string | undefined {
   if (!text.startsWith('/')) {
@@ -44,9 +41,23 @@ export function slashQueryOf(text: string): string | undefined {
   return query;
 }
 
-/** The skills of `agent`'s own places, in name order. */
+/**
+ * The skills of `agent`'s own places, one per name, in name order. Several of an agent's places may hold a
+ * skill of one name (OpenCode reads `.claude/skills` and `.agents/skills`); the first in the list wins, which
+ * the main process gives project skills first, as the agent itself prefers them.
+ */
 export function skillsForAgent(skills: readonly SlashSkill[], agent: AgentId): readonly SlashSkill[] {
-  const own = skills.filter((skill) => skillAgentOf(skill.path) === agent);
+  const names = new Set<string>();
+  const own = skills.filter((skill) => {
+    if (!skillAgentsOf(skill.path).includes(agent)) {
+      return false;
+    }
+    if (names.has(skill.name)) {
+      return false;
+    }
+    names.add(skill.name);
+    return true;
+  });
   const sorted = [...own].sort((left, right) => left.name.localeCompare(right.name));
   assert(sorted.length <= skills.length, 'skillsForAgent: a subset');
   return sorted;
@@ -67,9 +78,7 @@ export function slashRows(input: {
     }
   }
   scored.sort((left, right) => right.score - left.score || kindRank(left.row) - kindRank(right.row) || left.order - right.order);
-  const shown = scored.slice(0, SLASH_ROWS_MAX).map((entry) => entry.row);
-  assert(shown.length <= SLASH_ROWS_MAX, 'slashRows: bounded');
-  return shown;
+  return scored.map((entry) => entry.row);
 }
 
 /** The name a row completes to, without the `/`. */

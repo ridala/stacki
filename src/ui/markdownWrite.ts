@@ -10,6 +10,7 @@
 // equal however the editor treated its neighbours. The longest common subsequence
 // pairs them, so a block moved, inserted or removed leaves the others matched.
 import { assert } from '../../shared/core/assert';
+import { LIMITS } from '../../shared/core/limits';
 import {
   ASTRO_IMAGE_ATTRIBUTE,
   NOTE_ATTRIBUTE,
@@ -44,10 +45,8 @@ import {
 } from './markdownBlocks';
 
 export const MARKDOWN_WRITE_LIMITS = {
-  /** The most block pairs the matcher compares; past it, only the unchanged ends match. */
+  /** The block pairs the exact matcher's table holds; a larger rewrite is matched in one pass instead. */
   matchCellsMax: 4_000_000,
-  /** How deep elements nest before their text is written plainly. */
-  depthMax: 24,
 } as const;
 
 /** The edited HTML as Markdown, keeping every unchanged block of `base` byte for byte. */
@@ -115,7 +114,7 @@ function withImports(markdown: string, base: MarkdownDocument, imports: ImportPl
     }
   }
   for (const [address, name] of imports.added) {
-    lines.push(`import ${name} from '${address.replace(/'/g, "\\'")}';`);
+    lines.push(`import ${name} from ${singleQuoted(address)};`);
   }
   if (lines.length === 0) {
     return markdown;
@@ -127,6 +126,24 @@ function withImports(markdown: string, base: MarkdownDocument, imports: ImportPl
   assert(result.length > markdown.length, 'withImports: imports are added, never taken');
   assert(result.endsWith(body), 'withImports: the body follows its imports unchanged');
   return result;
+}
+
+// A JavaScript string literal in single quotes, the quote MDX imports are written with, that reads back as `text`.
+// Every character that ends or bends the literal is escaped in one pass, the backslash first among them: escaping only
+// the quote would let `a\'` close the string early, and `\b` in a path would read as a backspace.
+const SINGLE_QUOTED_ESCAPES: Readonly<Record<string, string>> = {
+  '\\': '\\\\',
+  "'": "\\'",
+  '\n': '\\n',
+  '\r': '\\r',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029',
+};
+
+function singleQuoted(text: string): string {
+  const body = text.replace(/[\\'\n\r\u2028\u2029]/g, (character) => SINGLE_QUOTED_ESCAPES[character] ?? character);
+  assert(!/(?<!\\)(?:\\\\)*'/.test(body), 'singleQuoted: every quote in the body is escaped');
+  return `'${body}'`;
 }
 
 /** HTML as the DOM serialises it, so rendered and edited blocks compare alike. */
@@ -193,13 +210,43 @@ function matchBlocks(originals: readonly string[], edited: readonly string[]): R
   }
   const middleOriginals = originals.slice(head, originals.length - tail);
   const middleEdited = edited.slice(head, edited.length - tail);
-  if (middleOriginals.length * middleEdited.length <= MARKDOWN_WRITE_LIMITS.matchCellsMax) {
-    for (const [editedAt, originalAt] of longestCommon(middleOriginals, middleEdited)) {
-      matches.set(head + editedAt, head + originalAt);
-    }
+  const exact = middleOriginals.length * middleEdited.length <= MARKDOWN_WRITE_LIMITS.matchCellsMax;
+  const pairs = exact ? longestCommon(middleOriginals, middleEdited) : inOrderCommon(middleOriginals, middleEdited);
+  for (const [editedAt, originalAt] of pairs) {
+    matches.set(head + editedAt, head + originalAt);
   }
   assert(matches.size <= Math.min(originals.length, edited.length), 'Each block matches at most once');
   return matches;
+}
+
+// Pairs (edited index, original index) for a body too large for the table: each edited block takes the next unused
+// original that reads the same, so unchanged blocks keep their bytes however long the body is. Linear in both.
+function inOrderCommon(originals: readonly string[], edited: readonly string[]): readonly (readonly [number, number])[] {
+  const places = new Map<string, number[]>();
+  for (let index = originals.length - 1; index >= 0; index -= 1) {
+    const html = originals[index] ?? '';
+    const held = places.get(html);
+    if (held === undefined) {
+      places.set(html, [index]);
+    } else {
+      held.push(index);
+    }
+  }
+  const pairs: (readonly [number, number])[] = [];
+  let used = -1;
+  for (const [editedAt, html] of edited.entries()) {
+    // Places are held last first, so the end of the list is the earliest still ahead.
+    const held = places.get(html) ?? [];
+    while (held.length > 0 && (held.at(-1) ?? 0) <= used) {
+      held.pop();
+    }
+    const originalAt = held.pop();
+    if (originalAt !== undefined) {
+      pairs.push([editedAt, originalAt]);
+      used = originalAt;
+    }
+  }
+  return pairs;
 }
 
 // Pairs (edited index, original index) of a longest common subsequence.
@@ -318,7 +365,7 @@ function writeUnit(unit: Unit, writer: Writer, depth: number): string {
 
 function blockMarkdown(element: Element, writer: Writer, depth: number): string {
   const children = [...element.childNodes];
-  if (depth > MARKDOWN_WRITE_LIMITS.depthMax) {
+  if (depth > LIMITS.treeDepthMax) {
     return paragraphText(escapeText(collapse(element.textContent ?? '')), writer.style, 0);
   }
   switch (element.localName) {
@@ -464,7 +511,7 @@ export function codeInfo(language: string | undefined, own: string | undefined, 
 
 // The text of a code block, with the line breaks the editor wrote as elements.
 function codeText(node: Node, depth = 0): string {
-  if (depth > MARKDOWN_WRITE_LIMITS.depthMax) {
+  if (depth > LIMITS.treeDepthMax) {
     return node.textContent ?? '';
   }
   let text = '';
@@ -554,7 +601,7 @@ function itemMarkdown(item: Element, marker: string, writer: Writer, depth: numb
 
 // An item without a task box: its blocks under its marker. Nesting is bounded by the writer's depth.
 function plainItemMarkdown(item: Element, marker: string, writer: Writer, depth: number): string {
-  assert(depth <= MARKDOWN_WRITE_LIMITS.depthMax + 1, 'An item is written inside the depth bound');
+  assert(depth <= LIMITS.treeDepthMax + 1, 'An item is written inside the depth bound');
   const indent = ' '.repeat(marker.length);
   const children = item.localName === 'li' ? [...item.childNodes] : [item];
   const loose = [...item.children].some((child) => child.localName === 'p');
@@ -688,18 +735,33 @@ function collapse(text: string): string {
   return text.replace(/[\s\u00a0]+/g, ' ');
 }
 
+// A backslash Markdown would read as an escape: one followed by ASCII punctuation, or the last character of the text.
+const ESCAPABLE = /^[!-/:-@[-`{-~]$/;
+
+/** One pass over the characters Markdown formats with: a backslash is doubled only where it would read as an escape, the rest take a backslash. */
+function escapeFormattingCharacter(character: string, offset: number, whole: string): string {
+  if (character === '\\') {
+    const following = whole.charAt(offset + 1);
+    return following === '' || ESCAPABLE.test(following) ? '\\\\' : character;
+  }
+  return '\\' + character;
+}
+
 // Text as Markdown reads it literally: every character that would format is escaped.
 function escapeText(text: string, options: { readonly mdx: boolean } = { mdx: false }): string {
+  // MDX reads `{` as an expression and any `<` as a tag: typed text keeps both as text. Markdown reads `<` as a tag only
+  // before a name, a closing slash, a comment or an instruction. Each `<` is escaped here, in the one pass that sees
+  // it: a later pass could not tell a backslash this function wrote from one the text held (`\<` is `\\<`, a bare `<`).
+  const tagOpen = options.mdx ? /</g : /<(?=[A-Za-z/!?])/g;
   const escaped = text
-    // A backslash that ends the text meets whatever is written next: bold's `**`, a link's `[` or `]`, a hard break.
-    .replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\')
-    .replace(/[*`[\]]/g, '\\$&')
+    // CommonMark keeps a backslash literal unless punctuation follows it, so only those are doubled. One that ends the
+    // text meets whatever is written next: bold's `**`, a link's `[` or `]`, a hard break.
+    .replace(/[\\*`[\]]/g, escapeFormattingCharacter)
     .replace(/~(?=~)/g, '\\~')
-    .replace(/<(?=[A-Za-z/!?])/g, '\\<')
+    .replace(tagOpen, '\\<')
     .replace(/&(?=#?[A-Za-z0-9]+;)/g, '\\&')
     .replace(/(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, '\\_');
-  // MDX reads `{` as an expression and any `<` as a tag: typed text keeps both as text.
-  return options.mdx ? escaped.replace(/(?<!\\)</g, '\\<').replace(/\{/g, '\\{') : escaped;
+  return options.mdx ? escaped.replace(/\{/g, '\\{') : escaped;
 }
 
 const RAW_TAGS = new Set('u sub sup mark small kbd'.split(' '));
@@ -728,7 +790,7 @@ function inlineNode(node: Node, writer: Writer, place: InlinePlace): string {
   if (!isElement(node)) {
     return '';
   }
-  if (place.depth > MARKDOWN_WRITE_LIMITS.depthMax) {
+  if (place.depth > LIMITS.treeDepthMax) {
     return escapeText(collapse(node.textContent ?? ''));
   }
   const children = [...node.childNodes];

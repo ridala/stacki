@@ -184,7 +184,7 @@ Stacki's own stylesheets.
 | Fills | `bg` (canvas), `bg-panel` (side panels), `bg-raised`, `bg-popover`, `bg-input`, `bg-hover`, `bg-active` |
 | Text | `text`, `text-muted`, `text-faint` |
 | Accent and states | `accent`, `accent-hover`, `accent-soft`, `accent-text`, `danger`, `success`, `warning`, `selection`, `selection-text` |
-| Lines | `line` (the 1px divider between a header and its body, or between sections), `border` (the same colour) |
+| Lines | `line` (the 1px divider between a header and its body, or between sections), `border` (the same color) |
 | Radii | `radius` (8px), `radius-control` (fields, 6px), `radius-option` (menu rows, 5px), `radius-round` (pills) |
 | Spacing | `space-1` (4px), `space-2` (6px), `space-3` (8px), `space-4` (12px) |
 | Type | `font`, `font-mono`, `font-size` (12px), `font-size-small`, `font-size-tiny`, `font-weight-medium`, `font-weight-strong` |
@@ -440,7 +440,15 @@ interface Stacki {
     key(p: { nodeId: string }): Promise<AppNodeKeyOutcome>;
     find(p: { key: string } | { ref: AppNodeRef }): Promise<{ nodeId: string | undefined; ref?: AppNodeRef }>;
   };
-  readonly history: { undo(): Promise<AppEditOutcome>; redo(): Promise<AppEditOutcome> };
+  readonly history: {
+    undo(): Promise<AppEditOutcome>;
+    redo(): Promise<AppEditOutcome>;
+    /** One undo step around `run`: its file changes and project storage writes; see "Undo steps". */
+    step<T>(label: string, run: () => Promise<T> | T, options?: { merge?: string }): Promise<{ applied: true; value: T } | { applied: false; reason: string }>;
+    /** `step` sends these for you. */
+    begin(p: { label: string; merge?: string }): Promise<AppEditOutcome>;
+    end(p: { outcome: 'commit' | 'abort' }): Promise<AppEditOutcome>;
+  };
   readonly overlay: {
     set(p: { items: AppOverlayItem[] }): Promise<{ applied: true }>;
     clear(): Promise<{ applied: true }>;
@@ -669,6 +677,8 @@ interface AppAttributeMatch { path: string; nodeId: string; value: string }
 | `canvas.insertDrag` | `{ phase: 'move' \| 'drop', x, y }` or `{ phase: 'cancel' }`, the pointer in the frame's pixels | `{ over }` for a move, `AppInsertOutcome` for the drop; the SDK's `startInsertDrag` sends these for you |
 | `history.undo` | none | `AppEditOutcome` |
 | `history.redo` | none | `AppEditOutcome` |
+| `history.begin` | `{ label, merge? }` (`merge`: up to 64 letters, digits and `. _ : / -`) | `AppEditOutcome`; opens a step, see [Undo steps](#undo-steps). `stacki.history.step` sends it for you |
+| `history.end` | `{ outcome }` (`commit` or `abort`) | `AppEditOutcome`: `applied: false` with the reason when a change in the step failed and the step was put back |
 | `overlay.set` | `{ items: AppOverlayItem[] }` | `{ applied: true }` |
 | `overlay.clear` | none | `{ applied: true }` |
 | `overlay.post` | `{ itemId, data }` from the app, `{ data }` from an overlay frame (`data` up to 65,536 characters) | `{ delivered }`: how many frames heard it; see [Messages to overlay frames](#messages-to-overlay-frames) |
@@ -826,6 +836,12 @@ Keys pressed while an app has focus are the app's first. In order:
 Every other key stays in the app. Shortcuts are written as text: modifiers `Mod` (⌘ on macOS, Ctrl
 elsewhere), `Alt` and `Shift`, then a letter, a digit or `Escape`, `Enter`, `Backspace`, `Delete`,
 `Tab`, `Space` or an arrow (`ArrowUp`, …), in any case and order: `"mod+shift+k"` is `Mod+Shift+K`.
+
+A letter is the one printed on the key, on any layout, as in the canvas: German Ctrl+Z (the key that
+sends `code: 'KeyY'`) is `Mod+Z`, and an AZERTY `Mod+A` claim is the key labelled A. On a layout
+without Latin letters (Russian, Greek) or when ⌥ changes the character, the letter is the key's US
+position: Ctrl+Я is `Mod+Z`. A digit is always its key on the digit row or keypad, so `Mod+Alt+Shift+1`
+works on AZERTY too. The SDK and Stacki share one rule (`shared/properties/keyPress.ts`).
 
 ### The reserved range
 
@@ -1036,7 +1052,7 @@ A `pin` is a comment marker drawn the way design tools draw one: a round 24-pixe
 points at the anchor point (an element's top-left corner when the anchor has no `at`).
 
 - `label`: up to 3 characters, such as the comment's number, in white on the badge.
-- `tone`: the fill, one of the editor's own colours: `'accent'` (the default), `'success'`,
+- `tone`: the fill, one of the editor's own colors: `'accent'` (the default), `'success'`,
   `'muted'` or `'danger'`.
 - `avatarURL`: an `https://` image, at most 2048 characters, shown in the badge while the pointer is
   on it, such as the author's picture. Any https host works, as for images in an app's own pages;
@@ -1489,9 +1505,10 @@ type AppFileOutcome = { applied: true; paths: string[] } | { applied: false; rea
   editors and the canvas reload what changed, and `project.change` fires with `source: 'files'`, the
   `paths` and `origin: 'self'` for the app that made it.
 - **Undo.** On Stacki Desktop each change is one undo step named by its `label` (or "<App>: write
-  <path>"), and ⌘Z puts the files back as they were. A change whose files together hold more than
-  about 3 MiB is made without a step, and Stacki says so. Stacki Studio keeps no step for a file
-  change: its history is the shared document's.
+  <path>"), and ⌘Z puts the files back as they were. To make several files, and the settings they
+  come from, one step, change them inside [`stacki.history.step`](#undo-steps). A change whose files
+  together hold more than about 3 MiB is made without a step, and Stacki says so. Stacki Studio keeps no step for a file change: its history is the shared
+  document's.
 
 ## External services
 
@@ -2182,11 +2199,66 @@ Every edit (`node.setAttribute`, `removeAttribute`, `addClass`, `removeClass`, `
 `remove`, `duplicate`) takes an optional `label`: one line, up to 60 characters. It names the undo
 step the edit makes, so the app's work reads as its own when the person undoes or redoes it ("Undid
 Pin feedback"), instead of as a generic attribute edit. An edit that folds into the step before it (a
-burst of the same edit) keeps that step's name.
+burst of the same edit) keeps that step's name. A [step](#undo-steps) takes its label as its first
+argument; a merged step takes the newest one's.
 
 ```js
 await stacki.node.setAttribute({ nodeId, name: 'data-feedback', value, label: 'Pin feedback' });
 ```
+
+## Undo steps
+
+`stacki.history.step(label, run, { merge })` makes one undo step of everything `run` changes: every
+`files.*` change and every `storage.set` or `storage.remove` in the `project` scope while `run`'s
+promise is pending. One ⌘Z puts back the files and the stored values together, and redo makes them
+again, so an app that keeps settings in project storage and writes files from them never sees the
+two drift apart.
+
+```js
+const outcome = await stacki.history.step('Update tokens', async () => {
+  await stacki.storage.set({ key: 'settings', value: JSON.stringify(settings) });
+  await stacki.files.write({ path: 'src/styles/tokens.css', content: tokensCss(settings) });
+  await stacki.files.write({ path: 'src/styles/theme.css', content: themeCss(settings) });
+});
+if (!outcome.applied) {
+  await stacki.ui.notify({ message: outcome.reason, kind: 'error' });
+}
+```
+
+- **All or nothing.** When a change in the step fails (a refused path, a spent budget, a full storage
+  scope), the step's later changes are refused, everything it already changed is put back, and
+  `step` answers `{ applied: false, reason }` with the first failure. When `run` throws, the step is
+  put back and the error rethrown. A frame that closes or reloads mid-step has its step put back.
+  Otherwise `step` answers `{ applied: true, value }`, `value` being what `run` returned.
+- **Merging a gesture.** Steps with the same `merge` key fold into one undo step when each follows
+  the one before within 800 ms and nothing else was done in between: the same rule that makes a
+  burst of the same node edit one step. So a slider can write the files on every value while it is
+  dragged, for a live canvas, and the whole drag is one ⌘Z back to where it started. A different
+  key, another edit or a pause starts a new step.
+
+  ```js
+  slider.addEventListener('input', () =>
+    stacki.history.step('Radius', () => writeTokens({ radius: slider.valueAsNumber }), { merge: 'radius' }),
+  );
+  ```
+
+- **Bounds.** One step, merged steps included, changes at most 40 paths (a move counts two, a
+  folder creation one per new folder); the change past that is put back and fails the step. The
+  other bounds are each call's own: [Project files](#project-files) and [Storage](#storage).
+- **What joins a step.** File changes and `project` storage only. `local` storage is this person's,
+  never the project's, so it stays outside undo. Node edits (`node.*`) and `history.undo`/`redo`
+  answer `applied: false` while a step is open: make them before or after it. Steps do not nest:
+  `step` inside `step`, or two steps at once from one frame, rejects the second.
+- **Storage outside a step** is not undoable, as before: an app that keeps its own bookkeeping in
+  project storage (pins, a cache) is not surprised by ⌘Z changing it.
+- **What the app hears.** Undo, redo and a put-back write the stored values as the history, not as
+  the app, so `storage.change` arrives with `origin: 'other'` and `project.change` with the files
+  the step touched: reload what you show from them.
+- **Studio.** A step groups and puts back the same way, but Studio keeps no undo step for app
+  changes (its history is the shared document's), so ⌘Z there does not reach it.
+
+There is no separate preview mode: a step that writes on every drag value and merges is already a
+live preview that costs one undo step.
 
 ## Rail badge
 

@@ -5,7 +5,6 @@
 // call names its connection in a header and never carries a key. Files are
 // chosen with the browser's own chooser and sent one per request.
 import {
-  MEDIA_HOSTING_LIMITS,
   parseMediaConnectionList,
   parseMediaListing,
   parseMediaResult,
@@ -24,6 +23,7 @@ import {
   type MediaAccountConnect,
   type MediaAccountKey,
 } from '../../../vendor/stacki/shared/properties/mediaAccounts';
+import { parseVideoUploadTicket, type VideoUploadTicket } from '../../../vendor/stacki/shared/properties/mediaHosting';
 import { MEDIA_CONNECTION_HEADER } from './mediaConnectionBook';
 import { request } from '../project/projectClient';
 
@@ -54,6 +54,20 @@ export function listHostedMedia(target: HostedFolder): Promise<MediaResult<Media
   return call(target, 'list', {});
 }
 
+/** Makes a video in a Bunny Stream library and signs its upload; the caller sends the file to Bunny (src/lib/tusUpload.ts). */
+export function startVideoUpload(_projectPath: string, connectionId: string, title: string): Promise<MediaResult<VideoUploadTicket>> {
+  return attempt(async () =>
+    parseMediaResult(
+      await request('/studio/api/media-hosting/videoUpload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', [MEDIA_CONNECTION_HEADER]: connectionId },
+        body: JSON.stringify({ title }),
+      }),
+      parseVideoUploadTicket,
+    ),
+  );
+}
+
 /** Asks for files in the browser and uploads them; undefined when cancelled. */
 export async function pickUploadHostedMedia(target: HostedFolder): Promise<MediaResult<MediaListing | undefined>> {
   const files = await chooseFiles({ multiple: true });
@@ -62,9 +76,6 @@ export async function pickUploadHostedMedia(target: HostedFolder): Promise<Media
 
 /** Uploads files one request each; the first refusal stops the rest and is answered. */
 export async function uploadHostedMedia(target: HostedFolder, files: readonly File[]): Promise<MediaResult<MediaListing>> {
-  if (files.length === 0 || files.length > MEDIA_HOSTING_LIMITS.uploadFilesMax) {
-    return { ok: false, ...described('assets.upload.limit', { max: MEDIA_HOSTING_LIMITS.uploadFilesMax }) };
-  }
   let last: MediaResult<MediaListing> = { ok: false, ...described('assets.upload.nothing') };
   for (const file of files) {
     last = await send(target, `upload?${new URLSearchParams({ folder: target.folder, filename: file.name })}`, file);

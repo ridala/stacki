@@ -46,6 +46,9 @@ export type CanvasPageItem =
       readonly header: string;
       /** How its direct children are laid out; absent: side by side. */
       readonly arrange?: CanvasArrangement;
+      /** Its own size in CSS pixels, where it is fixed (canvasBoxSizes.ts); absent: it hugs what it holds. */
+      readonly width?: number;
+      readonly height?: number;
       readonly children: readonly CanvasPageItem[];
     };
 
@@ -385,9 +388,11 @@ function worldMarkup(input: CanvasPageInput, frames: ReadonlyMap<string, Written
     const children = item.children.map((child) => write(child, depth + 1, within)).join('\n');
     const own = item.arrange ?? DEFAULT_ARRANGEMENT;
     assert(CANVAS_ARRANGEMENTS.includes(own), 'A group is laid out one of the canvas’s ways');
-    const laid = own === DEFAULT_ARRANGEMENT ? '' : ` data-arrange="${own}"`;
+    // A box around one frame has nothing to lay out, so whatever arrangement is stored for it is never drawn: its frame
+    // sits in it as the block it is (canvasChrome.ts arrange does the same while a choice is drawn at once).
+    const laid = own === DEFAULT_ARRANGEMENT || item.children.length < 2 ? '' : ` data-arrange="${own}"`;
     const named = `data-group={${escapedLiteral(item.key)}} data-label={${escapedLiteral(item.header)}} data-depth="${String(depth)}"${laid}`;
-    return `<${CANVAS_GROUP_TAG} ${named}>\n${children}\n</${CANVAS_GROUP_TAG}>`;
+    return `<${CANVAS_GROUP_TAG} ${named}${groupSize(item)}>\n${children}\n</${CANVAS_GROUP_TAG}>`;
   };
   const html = items.map((item) => write(item, 0, 'drawn')).join('\n');
   assert(written.size === frames.size, 'Every frame is drawn once');
@@ -395,8 +400,27 @@ function worldMarkup(input: CanvasPageInput, frames: ReadonlyMap<string, Written
   return { html, flow: stacked ? 'column' : 'row' };
 }
 
+// A fixed group's size: inline and !important, as a frame's is, so no rule of the project's reaches it, with a flag for
+// each fixed side (canvasChrome.ts lets a frame in it fill it to that size). Nothing for a group that hugs.
+function groupSize(item: { readonly width?: number; readonly height?: number }): string {
+  const sides = [
+    ['width', item.width],
+    ['height', item.height],
+  ] as const;
+  const fixed = sides.filter((side): side is readonly ['width' | 'height', number] => side[1] !== undefined);
+  for (const [, pixels] of fixed) {
+    assert(Number.isSafeInteger(pixels), 'A fixed group side is whole pixels');
+  }
+  if (fixed.length === 0) {
+    return '';
+  }
+  const flags = fixed.map(([side]) => ` data-fixed-${side}`).join('');
+  return `${flags} style="${fixed.map(([side, pixels]) => `${side}: ${String(pixels)}px !important`).join('; ')}"`;
+}
+
 // Whether a frame draws its caption, or the header of the box around it has said it. Either way the frame is named by it
-// (the Navigator, the editor's tag) and keeps the caption's room, so frame tops line up with a sibling box's.
+// (the Navigator, the editor's tag); only a drawn caption keeps room above the frame, so a hugging frame whose caption
+// is said sits right under its box's header (canvasChrome.ts).
 type FrameCaption = 'drawn' | 'said';
 
 function frameMarkup(frame: CanvasPageFrame, instance: string, drawn: { readonly caption: FrameCaption }): string {

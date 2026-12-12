@@ -23,12 +23,6 @@ export const messages = {
     other: '{count} фрейма здесь показывают разные значения. Значение, заданное здесь, не изменяет собственные значения фреймов.',
   },
   'componentCanvas.level.mixedLayout': 'Эти группы расположены по-разному. Выберите вариант, чтобы расположить все одинаково.',
-  'componentCanvas.level.mixedShared': {
-    one: '{count} фрейм здесь показывает другое значение. Заданное здесь значение применится к нему.',
-    few: '{count} фрейма здесь показывают разные значения. Заданное здесь значение применится ко всем.',
-    many: '{count} фреймов здесь показывают разные значения. Заданное здесь значение применится ко всем.',
-    other: '{count} фрейма здесь показывают разные значения. Заданное здесь значение применится ко всем.',
-  },
   'componentCanvas.level.overrides': {
     one: '{count} фрейм здесь сохраняет своё значение. Сбросьте, чтобы задать ему это значение.',
     few: '{count} фрейма здесь сохраняют своё значение. Сбросьте, чтобы задать им это значение.',
@@ -54,7 +48,6 @@ export const messages = {
   'componentCanvas.panel.hug': 'По содержимому',
   'componentCanvas.panel.layout': 'Макет',
   'componentCanvas.panel.layout.column': 'Столбец',
-  'componentCanvas.panel.layout.reset': 'Макет выбран здесь. Нажмите, чтобы вернуть макет по умолчанию.',
   'componentCanvas.panel.layout.row': 'Строка',
   'componentCanvas.panel.layout.wrap': 'Перенос',
   'componentCanvas.panel.mixed': 'Разные',

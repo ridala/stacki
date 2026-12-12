@@ -8,7 +8,6 @@ import { useState } from 'react';
 import { reportErrorToast } from '../../ui/errorNotices';
 import Dropdown from '../../ui/Dropdown';
 import CodeTextField from './CodeTextField';
-import { LOOP_QUERY_LIMITS } from '../../editor/loopQuery';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import type { CatalogField } from './loopCatalog';
 import { TYPED_KINDS, typedField, typedPathOf, type TypedKind } from './loopTypedField';
@@ -43,7 +42,7 @@ export function TypedFieldForm(props: { readonly item: string | undefined; reado
   return (
     <div className="loop-typed-form">
       <span className="loop-typed-label">{translate('props.loop.typed.path')}</span>
-      {/* The path is code (`card.title`), so it wears the code editor's colours; Enter, not leaving the field, uses it, since the type is still to be chosen. */}
+      {/* The path is code (`card.title`), so it wears the code editor's colors; Enter, not leaving the field, uses it, since the type is still to be chosen. */}
       <div
         className="loop-typed-input"
         onKeyDown={(event) => {
@@ -61,7 +60,7 @@ export function TypedFieldForm(props: { readonly item: string | undefined; reado
           invalid={invalid}
           onChange={(next) => {
             setInvalid(false);
-            setText(next.slice(0, LOOP_QUERY_LIMITS.fieldPathCharsMax));
+            setText(next);
           }}
         />
       </div>

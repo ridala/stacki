@@ -2,6 +2,7 @@
 // enforces them rather than in shared/core/limits.ts, which is a gate file.
 // Every queue, buffer, collection and retry the panel owns is capped here, and
 // each parser in shared/properties/ai/ checks its share at the boundary.
+import { PLATFORM_LIMITS } from '../../core/limits';
 
 export const AI_LIMITS = {
   /** One JSON-RPC line from an adapter. A diff of a large file arrives whole in one line. */
@@ -15,6 +16,22 @@ export const AI_LIMITS = {
   requestMsMax: 60_000,
   /** How long one prompt turn may run before Stacki cancels it. */
   turnMsMax: 60 * 60 * 1000,
+  /**
+   * How long opening a session from outside Stacki may take: `session/load` answers only after it has replayed the
+   * whole conversation, and a long session from the terminal is thousands of messages.
+   */
+  sessionLoadMsMax: 5 * 60 * 1000,
+  /**
+   * Sessions in one page of an agent's `session/list`. Claude's adapter sends 50 a page; four times that only guards
+   * against an adapter that sends everything at once.
+   */
+  sessionListPageMax: 200,
+  /**
+   * Pages of `session/list` a catch-up reads to find one chat's session (agentHost.ts `sessionUpdatedAt`). A runaway
+   * guard against an adapter whose pages never end, not a budget: the list is newest first, so a changed session is
+   * on the first page, and a thousand pages of 50 is far beyond any project's sessions.
+   */
+  sessionListPagesMax: 1_000,
   /** Restarts of a crashed adapter before Stacki gives up until the person asks again. */
   restartsMax: 3,
   /** The first restart's delay; each later one doubles it. */
@@ -74,8 +91,8 @@ export const AI_LIMITS = {
    * is far above what a full board of pins asking at the same moment (40) needs.
    */
   permissionsPendingMax: 128,
-  /** Chats per project. */
-  chatsMax: 500,
+  /** Chats per project: the person's own, however many (AGENTS.md rule 11). */
+  chatsMax: PLATFORM_LIMITS.arrayLengthMax,
   /** Events stored per chat; a chat past it is read only. */
   chatEventsMax: 50_000,
   /** One chat's transcript file. */
@@ -124,7 +141,7 @@ export const AI_LIMITS = {
   /** Prompts held in the renderer while a turn runs; the next one is refused, never silently dropped. */
   queuedPromptsMax: 16,
   /** Named sections of one project's chat list. */
-  sectionsMax: 50,
+  sectionsMax: PLATFORM_LIMITS.arrayLengthMax,
   sectionNameCharsMax: 60,
   /** Mention chips on one prompt; past it the prompt is refused at the parser. */
   mentionsMax: 16,
@@ -142,20 +159,20 @@ export const AI_LIMITS = {
   mentionPreviewCharsMax: 4_000,
   /** The bundled instructions a built-in chip carries (the same bound as an agent task's prompt). */
   mentionBuiltinCharsMax: 60_000,
-  /** Files the mention scan looks at, and candidates one query returns. */
-  mentionScanFilesMax: 50_000,
+  /** Files the mention scan looks at: every one. Then the best matches one query returns. */
+  mentionScanFilesMax: PLATFORM_LIMITS.arrayLengthMax,
   mentionResultsMax: 50,
   /** How long a project's scanned file list is reused before the next query scans again. */
   mentionCacheMs: 10_000,
   /** Projects whose scans are cached at once. */
   mentionCachedProjectsMax: 4,
-  /** Skills the mention scan reads, and characters kept of a skill's description. */
-  mentionSkillsMax: 500,
+  /** Skills the mention scan reads: every one installed. */
+  mentionSkillsMax: PLATFORM_LIMITS.arrayLengthMax,
   mentionSkillDescriptionCharsMax: 400,
-  /** Skills one `/` menu list carries (every agent's, before the renderer keeps the active agent's). */
-  skillListMax: 200,
-  /** The characters of a query typed after `@`. */
-  mentionQueryCharsMax: 200,
+  /** Skills one `/` menu list carries: every one, so each can be found by typing. */
+  skillListMax: PLATFORM_LIMITS.arrayLengthMax,
+  /** What was typed after `@`: all of it. */
+  mentionQueryCharsMax: PLATFORM_LIMITS.stringUnitsMax,
   /** Segments (text runs and chips) in one composer draft. */
   composerSegmentsMax: 256,
   /** Drafts kept in browser storage per project. */

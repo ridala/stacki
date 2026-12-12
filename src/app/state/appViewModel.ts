@@ -1,3 +1,5 @@
+import { mainDynamicBlocksBridge } from '../../features/dynamicBlocks/dynamicBlocksBridge';
+import { copyValues, selectedCopy } from '../../features/dynamicBlocks/dynamicCopies';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { componentReference } from '../model/componentReference';
 // What the shell is drawn from: the scope context, an instance's props, tag
@@ -143,6 +145,8 @@ export function useScopeContext(
 export function useInstanceProps(scopeContext: ReturnType<typeof useScopeContext>, coreState: ReturnType<typeof useCoreState>) {
   const { focusOf, hostFile, setInstancePassed, setInstanceProps } = scopeContext;
   const { collectionSamples, collections, scan } = coreState;
+  const projectPath = coreState.project?.path;
+  const focusOcc = coreState.currentPage?.kind === 'component' ? (coreState.currentPage.focusOcc ?? 0) : 0;
 
   useEffect(() => {
     if (!focusOf || !hostFile?.path) {
@@ -164,6 +168,16 @@ export function useInstanceProps(scopeContext: ReturnType<typeof useScopeContext
         if (!instance) {
           setInstanceProps(undefined);
           setInstancePassed(undefined);
+          return;
+        }
+        // A loop item's `<Block>`: what it passes is the item's data, read by main (src/features/dynamicBlocks/).
+        const dynamic = projectPath === undefined ? undefined : await dynamicInstanceValues(projectPath, hostFile.path, read.source, focusOf, focusOcc);
+        if (dropped) {
+          return;
+        }
+        if (dynamic !== undefined) {
+          setInstancePassed(Object.keys(dynamic));
+          setInstanceProps(dynamic);
           return;
         }
         // `class:list` reaches the component as its `class` prop.
@@ -194,11 +208,27 @@ export function useInstanceProps(scopeContext: ReturnType<typeof useScopeContext
     return () => {
       dropped = true;
     };
-  }, [focusOf, hostFile?.path, collectionSamples, collections, scan, setInstanceProps, setInstancePassed]);
+  }, [focusOf, focusOcc, projectPath, hostFile?.path, collectionSamples, collections, scan, setInstanceProps, setInstancePassed]);
+}
+
+// The props a dynamic tag's copy passes, when the instance at `focus` is one main could read; undefined otherwise.
+async function dynamicInstanceValues(
+  projectPath: string,
+  pagePath: string,
+  source: string,
+  focus: string,
+  occurrence: number,
+): Promise<Readonly<Record<string, unknown>> | undefined> {
+  const reading = mainDynamicBlocksBridge.read({ projectPath, pagePath, source });
+  const reply = reading === undefined ? undefined : await reading.catch(() => undefined);
+  const tag = reply?.tags.find((candidate) => candidate.path === (focus.split('|').pop() ?? focus));
+  const copy = tag === undefined ? undefined : selectedCopy(tag, occurrence);
+  return copy?.copy.outcome.kind === 'component' ? copyValues(copy.copy) : undefined;
 }
 
 // Link targets and the Tag field’s options.
 export function useTagOptions(coreState: ReturnType<typeof useCoreState>, pageOps: ReturnType<typeof usePageOps>, shortcuts: ReturnType<typeof useShortcuts>) {
+  const translate = useTranslate();
   const { devStatus, devUrl, insertables, project, scan } = coreState;
   const { tree } = pageOps;
   const { model } = shortcuts;
@@ -215,13 +245,13 @@ export function useTagOptions(coreState: ReturnType<typeof useCoreState>, pageOp
       }
       try {
         const answer = await readDynamicPaths(project.path, page.path, devUrl);
-        return linkEntriesFromAnswer(route, answer);
+        return linkEntriesFromAnswer(route, answer, translate);
       } catch {
         // A page that cannot answer stays a template row, as the canvas previews it at its pattern.
         return { kind: 'unavailable' };
       }
     },
-    [scan.pages, project, devStatus, devUrl],
+    [scan.pages, project, devStatus, devUrl, translate],
   );
   const linkContext = useMemo(
     () => ({
@@ -297,19 +327,21 @@ export function useCodeWindow(
   };
   // Read by the keydown effect, which is set up long before this exists.
   openCodeWindowRef.current = openCodeWindow;
-  // An audit's go-to for a declaration in a <style> block: the block's window, at `line` of the block's own text (the line
-  // the window counts, not the .astro file's). The serial makes a second go-to to the line already shown select it again.
-  // The Frontmatter panel's Variables rows go to `frontmatter` the same way, through `lineLast` for a declaration over
-  // several lines.
-  const openCodeWindowAt = (id: string, line: number, lineLast?: number): boolean => {
+  // An audit's go-to for a place in a <style> or <script> block: the block's window, at `line` and `column` of the block's
+  // own text (the place the window counts, not the .astro file's). The serial makes a second go-to to the line already
+  // shown select it again. The Frontmatter panel's Variables rows and lint findings in the frontmatter go to `frontmatter`
+  // the same way, through `lineLast` for a range over several lines.
+  const openCodeWindowAt = (id: string, at: Pick<CodeReveal, 'line' | 'lineLast' | 'column'>): boolean => {
     const codeWindow = codeWindowForNode(id === FRONTMATTER_SUBJECT.id ? FRONTMATTER_SUBJECT : tree.node(id));
     if (codeWindow === undefined) {
       return false;
     }
+    const { line, lineLast, column } = at;
     setCodeWin((current) => ({
       ...codeWindow,
       revealLine: line,
       ...(lineLast === undefined || lineLast <= line ? {} : { revealLineLast: lineLast }),
+      ...(column === undefined ? {} : { revealColumn: column }),
       revealSerial: (current?.revealSerial ?? 0) + 1,
     }));
     return true;

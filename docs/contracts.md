@@ -38,6 +38,16 @@ enforce these invariants:
   Its element attributes and nested markup remain editable through ordinary intents.
   Flat-map callbacks always retain their JavaScript slices, including nested map scopes,
   so the navigator exposes their markup without rewriting the flattening operation.
+- A `.map()` callback with a statement body that returns its markup through a condition has
+  that condition as one child `cond` node in place of the roots inside it, so the Navigator
+  shows the test and both branches (an empty else included) after the Code row:
+  `return Block ? <Block/> : null`, `return Block && <Block/>`, or an early return as the
+  body's last two statements, `if (!Block) return null; return <Block/>`. The early-return
+  form carries `guard: { open, middle, gap }`, the code between test, early value and final
+  value as written (`gap` indented relative to the `if` line); `then` is the early value and
+  `else` the final one, and both wire readers refuse a guard without its `if` and two
+  `return`s. The preview writes a guard as one `return` of the same condition. Main's
+  `page:dynamicComponents` paths count the condition and branch levels as the renderer does.
   Referenced callbacks remain loops without invented children: their markup belongs
   to the referenced implementation, not to the call site.
 - A loop call followed by array steps that leave each rendered item as it is carries them
@@ -836,6 +846,9 @@ build, publish or deploy the site.
   plain words or an object `shape` with an optional `tag` (the member typed as one literal word,
   which must name a member of that shape); a shape member declared with `?` carries `optional`.
   The model's list control holds the same kinds as `variants` (text or group controls only).
+  A text field (and a shape member) may carry `format`: `link` when the component's template hands
+  it to an `href` (`<a href={button.to}>`, `electron/parse/propModel/propLinkUses.ts`), so the panel
+  draws the link setter whatever it is called; a `@format` in `doc` wins over it.
   A field may carry `forwardedFrom`: the name of the component whose prop it is handed to and
   whose type, options, literal default and doc it shows (`shared/properties/propForwarding.ts`;
   a one-line name of at most `LIMITS.tagNameCharsMax` characters). The scan adds it after every
@@ -1038,6 +1051,16 @@ both modes (`avb:shortcut` `pull`). The chord, the title bar's pull button (draw
 and the Git panel share one session and lock (`src/features/git/useGitSession.ts`), so one pull runs at a time and the
 merge review opens with the panel closed. A pull is refused over the component defaults page, the component canvas, a
 property save, Design mode and the busy cover, and a role without `panel:history` has neither. Nothing pulls by itself.
+
+The element menu's Wrap in has keys in Desktop: ⌘⌥G wraps the selection in a `div` and ⌘⌥A in an `<a>` (Ctrl+Alt+G and
+Ctrl+Alt+A on Windows and Linux), the chords Webflow gives Wrap in → Box and Link block. One table,
+`src/editor/wrapShortcuts.ts`, names them for the key handler (`handleSelectionKey` in `src/app/model/appKeys.ts`) and for
+the rows' rest tooltips. A key wraps only what the menu would: never a ::before or ::after, the frontmatter or a loop's
+code (`structuralSelection`), never the instance on the component defaults page (`useDefaultsKeyboard.ts`), and never
+where `wrapNode` refuses the role or the placement. Like the other selection keys they are ignored while typing in a
+field, a code editor (whose own ⌘⌥G is Go to line) or canvas text. They are matched on the physical key, because macOS
+Option types © and å. With keyboard focus in the canvas the frame forwards them (`avb:shortcut` `wrap`), and the app
+replays them as its own key press. Studio has no Wrap in, so no keys for it either.
 
 Settings (⌥Z) is the project's settings,
 apart from the app's own Settings screen (`src/app/settings`). Its Secrets view edits one of the project's dev env files
@@ -1939,7 +1962,7 @@ Docs sections are remembered per project in `src/lib/settingsSections.ts`)
   a missing or wrong-typed field, past a bound). A byte-order mark and CRLF read; YAML aliases are refused.
 - **Editing.** A definition opens in the Instructions editor over the canvas (`selectInstruction`), with its
   save, conflict and outside-change handling and line-by-line frontmatter; `parseInstructionFilePath` accepts a
-  Codex definition, which opens as TOML source only (`src/ui/tomlSyntax.ts` colours it). The watcher hears
+  Codex definition, which opens as TOML source only (`src/ui/tomlSyntax.ts` colors it). The watcher hears
   `.codex/agents/*.toml` and `.stacki/agents/*.json`.
 - **Paired agents.** "New agent" writes `.stacki/agents/<name>.json` (`version`, `name`, `description`,
   `instructions`, `tools`, `models.claude`, `models.codex`) and generates both definitions from it; each begins
@@ -2621,6 +2644,20 @@ names none of the person's projects, from a `projectId: '…'` string literal in
 Only a project the person belongs to is suggested. Sessions
 time out after five minutes. A role that cannot create keys is told to paste an Editor key instead.
 
+A site that already uses Sanity is shown before it is connected. `cmsConnections:sanitySite`
+(`shared/properties/sanitySite.ts`, `electron/content/sanitySite.ts`) reads the site's own files, never
+the network and never running its code: that it uses Sanity (`sanity`, `@sanity/astro` or `@sanity/client`
+in package.json, or a `sanity.config.*` at the root or one folder down), the Studio's folder, the project id
+and dataset (.env first, then a string literal in the config), and every `defineType({ type: 'document' })`
+under the Studio's folder (the site when it has none) with its top-level fields. Only a field's kind crosses
+(an object's or image's own fields are empty, a list's members one level deep). Nothing caps the schema:
+any number of types and fields crosses, and the parser takes any length. What a static read cannot settle
+is reported, never a failure: a field whose type only code gives has no `type`, fields built by code are
+`fieldsInCode` (`some` with a count, or `all`), and a file whose `defineType` has no plain name, or that
+declares a document without `defineType` (v2), is listed in `unread`. The CMS panel's host supplies the
+row and its list (`detectedSource`, Desktop only); a saved Sanity connection always wins and the row hides.
+Content still needs a connection: the list's first row opens the host's Sanity sign-in.
+
 While Stacki previews a project with a Sanity connection, its dev server gets
 `STACKI_SANITY_PREVIEW=1`, `STACKI_SANITY_PROJECT_ID`, `STACKI_SANITY_DATASET` and
 `STACKI_SANITY_TOKEN` (the connection's key). Nothing else receives them, and a site opts in by
@@ -2996,9 +3033,25 @@ session, cancelled with `session/cancel`) and one background command only for Je
 
 **Channels.** `ai:agents`, `ai:installAgent`, `ai:trust`, `ai:chats`, `ai:chatCreate`,
 `ai:chatUpdate` (rename, pin), `ai:chatDelete`, `ai:chatRead`, `ai:prompt`, `ai:cancel`,
-`ai:permission`, `ai:setOption` (an agent's session setting: model, mode, effort), `ai:remember` (the composer settings last used: one choice, or a reset for one agent; answers the whole set), `ai:review` (keep,
+`ai:permission`, `ai:elicitation` (submit or cancel a Codex question), `ai:setOption` (an agent's session setting: model, mode, effort), `ai:remember` (the composer settings last used: one choice, or a reset for one agent; answers the whole set), `ai:review` (keep,
 undo or resolve one file's change), and, for chat management and the composer: `ai:steer`,
-`ai:compact`, `ai:chatFork`, `ai:chatMove`, `ai:sections`, `ai:diff`, `ai:mentions`. `ai:chats`,
+`ai:compact`, `ai:chatFork`, `ai:chatMove`, `ai:sections`, `ai:diff`, `ai:mentions`, and, to continue a
+session started outside Stacki (a terminal, an editor, the Claude app): `ai:externalSessions`
+(`{ projectPath, agent, cursor? }`, one page of the agent's `session/list` for the project, at most
+`sessionListPageMax` rows, without the sessions a chat already holds) and `ai:chatImport`
+(`{ projectPath, agent, sessionId, title? }`, a new chat that opens that session; a session a chat holds is
+`invalid`, and a failed import removes the chat it made). Both answer `unsupported` for an agent that does not
+advertise `sessionCapabilities.list` and `loadSession`; only Claude's adapter does today. A chat's session
+can go on outside Stacki after either: `ai:chatCatchUp` (`{ projectPath, chat }`, answered `{ ok: true }`
+once the catch-up is over) brings the chat up to date, and the renderer sends it when a chat is opened and
+when the window comes back to the front; a catch-up still running after a short wait shows a syncing line. Main compares the session's `updatedAt` in `session/list` with the chat record's
+`sessionSeen` (the time it listed after Stacki's own last write to the session), and when the session is
+newer closes the copy its process holds (`session/close`), loads it again (`session/load`) and keeps only
+the replayed turns the transcript lacks that come after one it holds, or after a compaction no held turn
+follows (a session compacted outside Stacki replays from its compaction on; those turns wait for the end of
+the replay). A held turn is recognised by the agent's message ids, or by its whole answer for an agent that
+renames messages on replay (Codex); a replay that matches nothing adds nothing (`replaySieve.ts`). The kept turns arrive as `ai:events`. A prompt and a compaction do the same before they are sent. No step sends anything
+to the model. `ai:chats`,
 `ai:chatMove` and `ai:sections` answer the whole `ChatList { chats, sections }` (chats in display
 order) so the renderer replaces its copy in one update; `ai:chatUpdate` also takes `archived` and
 `unread`; `ai:prompt` also takes `parts` (mention chips; `text` stays the plain fallback, each chip read
@@ -3016,7 +3069,12 @@ roles with `panel:ai` and `code:edit`.
 
 **Main process** (`electron/handlers/ai/`, in the `handlers` area so it may use `lib`, `documents` and
 `git`). `agentRegistry.ts` pins each adapter (`@agentclientprotocol/claude-agent-acp`,
-`@agentclientprotocol/codex-acp`; docs/dependencies.md) and finds the person's CLI on the shell PATH
+`@agentclientprotocol/codex-acp`; docs/dependencies.md), names the agents whose own CLI speaks ACP and
+is started directly with no adapter (Gemini `gemini --acp`, Antigravity `agy acp`, OpenCode `opencode acp`;
+their sessions take the project's `.mcp.json` servers through `session/new` when the registry says so,
+`shared/properties/mcpAcp.ts`, and Gemini reads AGENTS.md through a system defaults file,
+`agentInstructions.ts`; OpenCode reads AGENTS.md itself; Gemini's and Antigravity's sign-in is `localSignIn.ts`,
+OpenCode's status is `opencode auth list --format json` and it signs in in the terminal, `agentSetup.ts`), and finds the person's CLI on the shell PATH
 (`lib/shellEnvironment.ts`, the app's environment with the common tool folders added, which the
 terminal's login shell also starts from). The agents alone also get the sign-in settings set only in
 shell startup files (`lib/loginShellSettings.ts`, "Sign-in settings from the shell" below).
@@ -3030,7 +3088,9 @@ variables; it starts on the first prompt (or earlier, see "Starting early" below
 memory is under `memoryFreeRatioMin`; at `processesMax` the idle process used longest ago is evicted first),
 restarts after a crash with doubling delays at most `restartsMax` times, and stops on project close and quit. A chat is one ACP
 session: resumed (`session/resume`), else loaded (`session/load`, replay ignored), else started
-anew with a notice. Nothing starts before the person trusts the project (`ai:trust`, remembered in
+anew with a notice. An imported session is the one load whose replay is kept: `replayRecorder.ts` turns it
+into the chat's transcript, each message of the person (its chunks gathered by message id) opening a turn,
+and a session that was unrestricted switches to the asking mode, as a fork does. Nothing starts before the person trusts the project (`ai:trust`, remembered in
 the chat index); a new session starts with the composer settings last used for its agent
 ("Remembered settings" below), else the agent's own defaults (the person's own Claude `defaultMode`
 included); nothing forces the asking mode any more. `acpConnection.ts` frames lines (at most `lineBytesMax`, past which the connection
@@ -3250,9 +3310,11 @@ keyboard focus (`useChipCard.tsx`).
 
 **Protocol capabilities Stacki declares.** The host declares only open ACP capabilities
 (`session.compaction`, `session.notices`, `_meta.terminal_output_delta`; not `jetbrains`, not
-`session.configOptions.boolean`, not `elicitation`): the adapters send background-task data, the
-recommended effort and native subagent sessions only to JetBrains AIR clients, and Stacki does not
-impersonate one. Spike of the installed Claude adapter 0.105.0 (recorded in
+`session.configOptions.boolean`). Codex also receives `elicitation.form`. The chat renders its text and
+single-choice fields for the active turn and returns the answers by field ID. Closing a form, stopping
+the turn or withdrawing the request clears the pending reply. The transcript keeps the question and its
+outcome. The submitted values travel directly to the adapter. The adapters send background-task data,
+the recommended effort and native subagent sessions only to JetBrains AIR clients. Spike of the installed Claude adapter 0.105.0 (recorded in
 `test/fixtures/ai/acpTrace.jsonl`): `_session/steering` on an idle session answers
 `{outcome: 'promptRequired', reason: 'noRunningTurn'}`; `session/fork` answers a new session shaped
 like `session/new`'s; `/compact` is accepted as an ordinary prompt even though the command list does not
@@ -3470,7 +3532,7 @@ the task, so the prompt goes to the clipboard.
 
 **Diffs, changes, permissions, messages.** `DiffView` draws one file's before/after as a unified diff
 (unified only: split would leave each side about 150px in the docked panel): line numbers, folded
-unchanged stretches behind "Show N lines", marked words inside an edited line, every line coloured as
+unchanged stretches behind "Show N lines", marked words inside an edited line, every line colored as
 its file's language, and bounded (a compact row cap before "Show full diff", a larger one after, and an
 highlighting that runs in slices; the old `highlightCharsMax` fallback was removed on 2026-11-16). The rules are pure, in `diffModel.ts`, `src/lib/lineDiff.ts`
 (shared head and tail are set aside before alignment, so one edit in a long file stays exact) and
@@ -3507,7 +3569,7 @@ proposal card of the changed files, each opening to `DiffView`, with Apply to dr
 kept in the browser (IndexedDB `studio-ai-chats`): version 2 stores the list in display order with `pinned`,
 `updatedAt`, `segments` (the draft with its chips, `parseDraftSegments`) and each reply's `durationMs`; a
 version 1 history (no `version`, oldest first) is read and turned around, and a draft that does not parse
-falls back to its words. The panel is `--bg-panel`, the rail's colour. Proofs: `studio/test/chatState.test.ts`
+falls back to its words. The panel is `--bg-panel`, the rail's color. Proofs: `studio/test/chatState.test.ts`
 (migration, pin and reorder, chips, mention search, durations) and `studio/test/ai.browser.ts` (the panel in
 a real browser, including a legacy history).
 
@@ -3721,9 +3783,8 @@ on the chat's, said in a toast. Effort is not per pin: it stays the chat's setti
 work waits on; its newest subagent, in the send's reply or any later one (a person can have it resumed or restarted);
 else the reply it is in. "Needs you" is only ever the first two, so there is always something to answer: the badge
 shows the card, or opens the message box on that pin. A question is a written line, `Question for pin <n>: …`, with the
-choices listed under it (`pinQuestionsOf`; the instructions ask for it): neither agent can show a question card here
-(Claude's question tool is off for a client without ACP `elicitation`). Words that ask without that form are not
-detected. The pin shows the question, its choices as buttons and Reply. A reply opens with the pin's quoted words
+choices listed under it (`pinQuestionsOf`; the instructions ask for it). The numbered form links each
+written question to its pin across adapters. The pin shows the question, its choices as buttons and Reply. A reply opens with the pin's quoted words
 (`pinReplyLead`) and answers that pin; a message opening with no pin's words answers every question before it. A pin
 not done reads "Didn't finish", "Stopped" or "Not started"; "Waiting" is a pin on its way, or one whose subagent has
 not started yet.
@@ -3790,7 +3851,7 @@ Tests inject the recognizer, the audio meter and the clock through `VoiceEnviron
 ## Audits
 
 `.stacki/audits.json` (`shared/properties/auditIgnores.ts`) is the tracked audit configuration:
-`{ "version": 2, "ignored": [{ "id", "reason"? }], "ignoredPages"?, "checks"?, "tokens"?, "placeholders"? }`. One file
+`{ "version": 2, "ignored": [{ "id", "reason"? }], "ignoredPages"?, "checks"? }`. One file
 holds both ignores and settings, rather than a second `.stacki/lint.json`: both are "how this
 project audits itself", edited from the same panel and Settings tab, and one file is one write
 witnessed against one set of bytes. Version 1 (ignores only) still reads and is written back as
@@ -3804,31 +3865,18 @@ version 2; settings at their defaults are left out of the file.
   stay when a page is unignored. Written only when non-empty, so older files read unchanged; a file
   that has the key is refused by older builds (unknown field), as every addition to this file is.
 - `checks`: by check id (`^[a-z0-9-]{1,40}$`, at most 100), `{ "enabled"?: boolean, "priority"?: "high" | "medium" | "low" }`.
-- `tokens`: `properties` (names, `padding*` matching a prefix), `colors`, `px`, `remOutsideVariables`
-  (booleans), `allowed` (raw values, compared lower-cased).
-- `placeholders`: phrases; one word must be the whole text, several may be part of it.
-- `customAudits` (`shared/properties/customAudits.ts`): the project's own audits, at most 50, each
-  `{ "id", "name", "icon", "category", "severity"?, "scope", "match", "exclude"?, "message"?, "enabled" }`. `id` is
-  `^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$` and unique; `icon` is one of `CUSTOM_AUDIT_ICONS` (icons the panel already
-  draws); `category` a built-in id (`accessibility`, `seo`, `content`, `tokens`, `performance`) or a name of the project's
-  own (at most 40 characters); `severity` `high`/`medium`/`low` (default medium, left out when medium). `scope` is
-  `declaration` (`match: { property, valueMustMatch?, valueMustNotMatch? }`, regular expressions on the property name and
-  the value) or `css`, `markup`, `rendered` (`match: { pattern }`). `exclude` drops a match whose declaration, or for a
-  text scope whose line, also matches. Patterns are at most 300 characters, case-insensitive. The parser checks shape and
-  bounds and ignores an entry's unknown keys; it does not compile patterns, so a hand-edited unsafe pattern never makes the
-  file unreadable: the run reports that audit (`AuditReport.custom.problems`) and skips it. Every writer (the panel's
-  editor, `stacki audits`) refuses a pattern `checkPattern` refuses: invalid, a backreference, a repeat inside a repeated
-  group, more than 3 open-ended repeats, or (for a pattern that finds) one that matches empty text. The matcher
-  (`shared/page/auditCustom.ts`) reads at most 2,000,000 characters per text, 1,000 per value or line, 200 matches per
-  file, 2,000 per run and 1.5 s per audit per run, and says when it stopped early. Written only when non-empty.
-  Findings are check `custom` with `custom: { id, name, icon, category, message }`; their id is `custom:<id>|file|path|detail`.
-- Lists hold at most 200 items of at most 120 characters; ignores at most 2,000 entries, ids at
-  most 1,024 and reasons at most 500 characters. Unknown fields, a reason that is present but blank
-  or not a string, a repeated id and settings under version 1 are refused.
+- Retired fields: `tokens`, `placeholders`, `customAudits`. Older files that hold them still read, in any shape and under
+  either version; nothing reads them, they are never settable, and every write leaves them out. The parser keeps only
+  `AuditFile.retiredCustomAudits: true` when `customAudits` holds anything but an empty list, so the Audits panel and
+  Settings → Audits can say once per project per session, as an info toast, that custom audits no longer run and go with
+  the next save (`src/features/audits/retiredCustomAudits.ts`).
+- Ignores hold at most 2,000 entries, ids at most 1,024 and reasons at most 500 characters. Unknown
+  fields, a reason that is present but blank or not a string, a repeated id and `checks` under version 1
+  are refused.
 
 It travels as the `audits` metadata kind through `project:metadata` / `project:writeMetadata`
 (writes need `panel:audits` or `settings:audits`). An id is `findingId`
-(`shared/page/auditFindings.ts`): check (`custom:<id>` for a custom audit), file, structural path and detail.
+(`shared/page/auditFindings.ts`): check, file, structural path and detail.
 A broken link listed at the usage that passes its value keeps the id it would have had on the component that
 draws it in `formerIds`, so an entry saved under that id still hides it.
 
@@ -3849,6 +3897,69 @@ turns it into `propsGesture` / `insertGesture` gestures, so it reaches disk as o
 requests (`src/features/audits/auditFixes.ts`). An agent hand-off is an `AgentTask`
 (`shared/properties/agentTask.ts`), bounded where it is built.
 
+## Lint audits
+
+The audits a project keeps in its own ESLint, Oxlint, Stylelint and Lighthouse CI (feature map: `docs/lint-audits.md`). Desktop
+only; Studio vendors the channel file, the types, the request parsers and their bounds because the shared IPC inventories
+import them.
+
+- **Contracts.** `shared/properties/lintAudits/`: `lintAuditsTypes.ts` (types and closed sets), `lintAuditsRequests.ts`
+  (request parsers), `lintAuditsReplies.ts` (reply parsers for the renderer's bridge), `lintToolOutput.ts` (parsers of
+  each tool's JSON), `lintRuleFacts.ts` (plugin, category, priority, severity spellings), `lintAuditIcon.ts` (the icon from
+  the words of a name), `lintRecommended.ts` (the one catalog), `lintRulePlan.ts` (what an operation writes, pure).
+  Bounds: `lintAuditsLimits.ts`.
+- **Channels** (`shared/ipc/lintAuditsChannels.ts`, `electron/handlers/lintAuditsHandlers.ts`), six, each naming the
+  open project (`projectPath`; `no-project` otherwise) and answering `LintResult<T>` (`{ ok: true, value }` or
+  `{ ok: false, error: { code, detail? } }`, codes `LINT_ERROR_CODES`):
+
+| Channel | Preload method | Request | Value |
+|---|---|---|---|
+| `lintAudits:status` | `lintAuditsStatus` | — | `LintAuditsStatus { revision, tools: [{ tool, setup, audits, recommended }], build: { manager, gates } }` |
+| `lintAudits:run` | `runLintAudits` | `{ tool, scope: { kind: 'project' } \| { kind: 'file', file }, deadlineMs }` | `LintRun { tool, scope, runId, findings, silences, fileCount, tookMs }` |
+| `lintAudits:cancel` | `cancelLintAudits` | `{ tool }` | `{ cancelled }` |
+| `lintAudits:plan` | `planLintAudits` | `{ revision, operation }` | `LintPlan { operation, revision, digest, changes, skipped, wiring?, install?, kept? }` |
+| `lintAudits:apply` | `applyLintAudits` | `{ revision, operation, plan, wiring?: 'approved' }` | `LintApplied { status, undo? }` |
+| `lintAudits:revert` | `revertLintAudits` | `{ token, direction: 'undo' \| 'redo' }` | `LintApplied` |
+
+- **Shapes.** `tool` is `eslint`, `oxlint`, `stylelint` or `lighthouse`; severity `error`, `warning` or `off` (each tool's
+  spelling mapped; Oxlint's `deny`/`allow` too). `tools` lists every tool main offers: Oxlint only in a Vite project or one
+  that already has it installed or configured. `setup.state` is `not-installed` (with `install`), `no-config`,
+  `configured` (with `readOnly?: 'vite-lint-code'` when a Vite+ `lint` block is built with code), `needs-wiring` (with
+  `wiring`), `needs-chrome` or `config-error` (with `detail`). A data `source.format` is `json`, `yaml`, `package-json`,
+  `jsonc` (`.oxlintrc.json`) or `vite-lint` (a Vite+ `lint` block). A `LintAudit` carries `ruleId`, `plugin?`, `severity`, `enabled`
+  (exactly `severity !== 'off'`), `options` (bounded JSON data, `core/boundary.ts` `data`), `source` (`data` with file and
+  format, `stacki`, or `code`), `category`, `icon` (one of the panel's existing icons, `LINT_AUDIT_ICONS`), `priority`, `title`,
+  `description?`, `docsUrl?` (http or https only), `fixable`, `recommendedId?`. A `LintFinding` carries `ruleId`,
+  `severity` (`error`/`warning`), `message`, `file?` (project-relative; never a path outside the project), 1-based
+  `line?`/`column?`/`endLine?`/`endColumn?`, `fixable`, and for Lighthouse `page?`, `selector?`, `snippet?`, `measured?`.
+  An operation is `add-recommended { ids, severities? }` (`severities`: recommended id → `error` or `warning`, naming only
+  ids in `ids`; an id it leaves out is added at its recommended severity; `off`, a tool's own spelling or an id the add
+  does not name is refused), `set-severity { ruleId, severity }`, `set-options { ruleId, options }`,
+  `add-rule { ruleId, severity, options }`, `remove-rule { ruleId }`, `set-name { ruleId, name? }` (the person's own
+  name for an audit, one trimmed line, not capped; left out, the original is back; written to
+  `.stacki/audit-names.json`, `parseLintAuditNames`, and read back as `LintAudit.name`), `install { recommendedIds }` or
+  `set-build-gate { gate: 'on' | 'off' }` (ESLint, Stylelint and Lighthouse CI only: `LINT_GATE_TOOLS`; Oxlint is refused),
+  `silence { tool, ruleId, file, line, scope: 'line' | 'file', reason? }` or `unsilence { tool, ruleId?, file, lines }`
+  (ESLint, Oxlint and Stylelint only: `LINT_SILENCE_TOOLS`; a rule id with a comma, a line below 1, a reason that is
+  empty, spans lines or holds `*/` or `-->` are refused). A run's `silences` are `LintSilence { tool, file, ruleId?,
+  kind: 'spot' | 'range' | 'file' | 'rest', reason?, lines, fromLine, toLine? }`, one per rule a disable comment names
+  (no `ruleId`: the comment names none); their reasons are the person's text, not capped. A silence with no safe place
+  is `unsupported` (`detail: 'silence-place'`); an unsilence whose comment is no longer on its lines is `changed`.
+  `build.manager` is `npm`, `pnpm`, `yarn` or `bun`; `build.gates` names every gate tool (not Oxlint):
+  `on { script?, removable }`, `off`, `partly { reason: 'script-missing' | 'pre-script-skipped', script }`,
+  `manual { reason: 'no-build' | 'complex-build', script: { name, command, exists }, run }` or
+  `unavailable { reason: 'not-installed' | 'no-config' | 'config-error' | 'no-package-json' }`; script names and commands
+  are one line (`parseLintBuildStatus`). A build-gate plan's `kept` lists `{ script, reason: 'changed' | 'used' }`. Rule ids are one line
+  of visible text, not capped; files are project-relative and `/`-separated; a deadline is whole milliseconds from 1 s to
+  30 min; digests are sha-256 hex.
+- **Build step.** `set-build-gate` changes package.json's `scripts` only (and Stacki's record, `.stacki/build-gate.json`,
+  part of the revision), as one step; a manual or unavailable gate is `unsupported`/`not-installed`, an on gate turned on
+  is `nothing-to-do`; Lighthouse CI is never chained into `build` (docs/lint-audits.md, "When the site builds").
+- **Rules.** Findings and rules are not capped (AGENTS.md rule 11); a tool's output is parsed before use and a shape it
+  never prints is `output-invalid`. An apply recomputes the plan and runs only when the revision and the plan digest
+  match. A config written as code is changed only with `wiring: 'approved'`; a rule set in code is `set-in-code`; a
+  recommended rule the project already sets is `skipped` as `already-set`. An install runs only on apply.
+
 ## Stacki Apps
 
 `shared/properties/apps.ts` is the contract for installed apps: the bundle manifest
@@ -3866,7 +3977,9 @@ one install, update and GitHub flow, shared by Desktop's main process and the St
 `apps:commit`, written to a staging folder and renamed into `.stacki/apps/<id>/`. Updates are
 recorded as available and `apps:applyUpdate` installs only bytes whose SHA-256 equals the checked
 ones. A private repository is read with the publish flow's GitHub account token, sent only to
-`api.github.com`. Installing, updating, removing and reading the account's repositories are
+`api.github.com`. A marketplace version, whose tag, asset and SHA-256 the index pins, downloads from
+`github.com/{owner}/{repo}/releases/download/{tag}/{asset}` with no API request and falls back to the
+API when that fails (docs/marketplace.md, "How Stacki downloads an approved version"). Installing, updating, removing and reading the account's repositories are
 admin-only on the Studio server.
 
 The folder is what is installed (`shared/properties/appFolders.ts`, `electron/project/appScan.ts`):
@@ -3961,7 +4074,12 @@ alignment. `apps:fileStamps` answers each named project file's
 modification time and size (at most `APP_FILE_STAMPS_MAX`, 2000, each confined to the project), and
 Studio's `/studio/api/file-stamps` (`panel:pages`) the same; `src/features/apps/appPageIndex.ts`
 caches other pages' trees by them for `page.getTree` and `page.findByAttribute`. `node.key` writes
-`data-stacki-key` through the app's attribute edit (`src/features/apps/nodeKeys.ts`). The "Build an app" prompt is generated
+`data-stacki-key` through the app's attribute edit (`src/features/apps/nodeKeys.ts`). `history.begin` and
+`history.end` (`parseStepBegin`, `APP_STEP_OUTCOMES`) open and close an app's undo step
+(`src/features/apps/appSteps.ts`): its file changes run through `AppHostFiles.run` with `undo: none` and its
+project storage writes are recorded, and the host's optional `recordStep` keeps the step (Desktop: one command
+folded by its merge key, `recordCommand` in `src/app/model/editSteps.ts`). A storage write names its writer
+(`AppStorageWriter`): the history writes with a token of its own, so the app hears undo as `origin: 'other'`. The "Build an app" prompt is generated
 from `docs/apps-prompt.md` (`scripts/build/appsPrompt.mts`); `docs/apps.md` is the full guide.
 
 ## List item fields
@@ -3987,6 +4105,59 @@ field of an item in the default array literal (`arrayValue.ts`), kept exactly as
 fields as `item.children[0].title`; the loop's Filters and Sort list a Group's fields by path (`address.city`) and a nested
 List as a field that is set or empty.
 
+## Dynamic components (`shared/page/dynamicComponents.ts`)
+
+A page built from CMS sections loops over a data file's list and renders a component chosen per item
+(`const Block = blocks[_type]; <Block {...props} />`). `page:dynamicComponents` takes `{ projectPath, pagePath,
+source }` (the editor's live text) and answers, for each dynamic tag (`<Block>`, `<section.component>`) whose value
+involves a component, its tree path (`0.0.0`), the components its lookup can give (`candidates`), and per loop pass
+in render order (`copies`, undefined when the list cannot be read) the item's place in each loop, the lookup key,
+the outcome (`component`, `none` when the tag is empty for that item, `unresolved` with a reason) and the props it
+passes, each with the data file and pointer it was read from. `parseDynamicComponentsReply` checks the reply.
+
+Main reads it statically (`electron/properties/dynamicComponents/`), never running project code: names, imports
+(aliases, re-exports, `export *`, namespaces, defaults), object literals, Maps, functions with `switch`/`if` returns,
+`import.meta.glob`, `??`/`||`/ternaries/optional chaining, destructured keys and `.map`/`.flatMap`/`.filter`/
+`Object.entries` loops, nested ones too. A wrapper told which component to render (`<Dynamic component={Block} />`, `as`, `is`)
+reads the attribute as the tag. A list the frontmatter builds (`for…of`, `for`, `forEach`, `push`, `continue` and
+decidable `if`s) is followed. `getCollection`/`getEntry`/`render` from `astro:content` read the collections the page
+names as the CMS panel lists them (main loads them before reading), and the optional `astroProps` field carries the
+values an open component's instance passes, so loops over `Astro.props` resolve too. A JSON entry's data keeps its
+file and pointer; a Markdown entry's is read only. Cycles end by what they read; anything else is unknown for that item and the
+tag stays as the editor showed it before. The canvas's n-th copy is the n-th copy whose outcome is not `none`
+(`copyAtOccurrence`). The Navigator lists the one tag the loop writes, as any tag (no row per item). Settings shows
+the component a selected copy renders with every field bound to what the tag passes (`src/app/shell/dynamicBindings.ts`):
+`<Block {...(props as any)} />` binds `eyebrow` to the chip `props.eyebrow`, an object the item holds as its fields'
+chips (`{ label: props.button.label }`), an attribute the tag writes as written. A value given over a chip is written
+through `cms:read`/`cms:write` at the item's pointer (`dataWithPointer`), field by field for an object, never into the
+page's markup; another binding or code is refused with a toast. `dataWithPointer` with an undefined value deletes the
+object key, so a cleared field (Reset) removes the key and the component's default applies again.
+
+The write path is `src/app/shell/dynamicPropWrite.ts`. Every write is one step of the editor's history (`pushCommand`):
+Undo writes back the value each edit replaced at the same pointer in the file as it is now (undefined removes a key the
+step added), never the whole file as it was, so edits made elsewhere in the file since are kept; Redo writes the edits
+again. A write that gives a value to a key the item does not hold (`createdKeysOf`: a prop the item leaves out, or a
+field of an object prop it leaves out) first asks in Stacki's own confirm dialog ("Add paddingBottom to this item?",
+naming the data file; Cancel and Add field). Cancel writes nothing and records nothing; the field shows the item's data
+again. Add field writes once, after reading the file again, and is a step of its own (label `props.dynamic.undoAdd`), so
+edits typed into the new field next are undone before the key goes. While the question is open, later values for the
+same field wait behind it and the newest is the one written; one question is asked once. Editing or clearing a key the
+item holds never asks, and clearing a key it does not hold writes nothing. Only the item's data is written: no
+`cms:setMeta` declared type and no content-collection schema is created.
+
+Each bound field also says what the item's data holds for it (`src/app/shell/dynamicFieldStates.ts`), drawn through
+the field extras (`propFieldExtras.ts` `unset`, `reset`, `lockedReason`, `chipFacts`): a key the item holds is the
+normal chip; a declared prop it leaves out has no binding (`boundAttrs` gives it no attribute), so it is the empty field
+for its kind with the component's default as its placeholder, its label and field dimmed (`.prop-field-unset`) until
+it takes focus; a value given there adds the key at the item's place once the confirm dialog says yes, and clearing it
+deletes the key again. A required one
+missing is the same empty field, not dimmed, with the required marker's warning. An item with no data file under
+`src/` (a Markdown entry) is locked with the reason. An object the item holds is bound with the fields it holds; a
+field the component declares for it that the item leaves out is an empty field in the object's row. The chips' facts
+travel as the `data-chip-facts` attribute on the field (`src/ui/chipKind/chipHostFacts.ts`): per chip path, its kind
+(the declared prop's first, then the value's, else `unknown`) and the value for the tooltip; the window's chip watcher
+reads them before its own resolver. CMS keys the component does not declare stay hidden.
+
 ## Attributes props (`ScanComponent.extendsTag`)
 
 `extendsTag` on a scanned component (`shared/properties/projectScan.ts`, Desktop) and on
@@ -4007,6 +4178,8 @@ The cross-process cache that lets a window's first frame show the last session's
 `stackiBoot.save(text)`. The raw channels `boot:read` (sendSync), `boot:save` and `boot:first-frame` (send) are outside
 the typed invoke contract and answer only the main window's top frame (`electron/boot/bootChannels.ts`). Versioned
 (`version: 1`), bounded (`BOOT_LIMITS`), parsed to a `Result`, ignored whole when invalid, never written to a project.
+`pageChosen: true` marks a `pageName` that may be restored even when it is the 404 or 500 page; without it a project
+opens on its home page instead (`src/app/model/previewPage.ts`).
 See docs/startup.md.
 
 ## Component duplicate and delete
@@ -4101,8 +4274,8 @@ collision, and for `filesystem` the system's error code; never a path or file co
   then marks nothing and says so once, never a partial list), or the changed and ignored entries relative to the project,
   which may sit below the repository's root. An untracked or ignored folder is one entry. Past 20,000 ignored entries
   nothing is dimmed. The rows, find results and the open file's header wear a letter (`!` `M` `D` `R` `A` `U`, each told
-  in words by a tooltip) in the `--git-*` colours the Git panel's badges use; the working tree's column wins over the
-  index's. A folder holding changes wears a dot in the strongest one's colour (that order). Ignored entries are dimmed.
+  in words by a tooltip) in the `--git-*` colors the Git panel's badges use; the working tree's column wins over the
+  index's. A folder holding changes wears a dot in the strongest one's color (that order). Ignored entries are dimmed.
   A deleted file has no row; unlike VS Code, the folders above it still get the dot. There is no timer of its own: the
   keeper reads when the app's git read answers (`useGitInfo`), on every `files:changed`, and on window return. Main
   follows the git directory (index and HEAD) and sends `files:changed` with no folders, so a commit or switch made
@@ -4123,7 +4296,7 @@ collision, and for `filesystem` the system's error code; never a path or file co
   Undo takes it back and nothing is saved), next and previous (wrapping), and Close or Escape. Staged changes are
   compared with HEAD like the rest: there is no staging here.
 - **Git panel's list of changes.** Under the commit box (`ChangesList`, `features/git/CommitFilePicker.tsx`, Desktop
-  and Studio), closed each time the panel opens: `git:status`, one row per file with the same icons, colours and letters
+  and Studio), closed each time the panel opens: `git:status`, one row per file with the same icons, colors and letters
   (`ui/GitStatus.tsx`), deleted files included, at most 200 rows and then a count of the rest. It does not choose what
   a commit takes; the picker still does. Desktop opens a clicked file in the Files panel; Studio's rows only show.
   Each modified or deleted row has a Discard changes button where the host gives `onDiscardFile` (both do): one

@@ -1,19 +1,22 @@
 // `.stacki/audits.json`: how a project audits itself. It is tracked, so the
 // whole team shares one list of ignored findings (each with the note someone
-// left, when they left one) and one configuration of the checks: which run and how loud, the
-// design-token rules, and the placeholder phrases.
+// left, when they left one) and one configuration of the checks: which run and how loud.
 //
 //   {
 //     "version": 2,
-//     "ignored": [{ "id": "img-alt|src/pages/index.astro|0.3|src=\"/a.png\"", "reason": "Decorative hero" }, { "id": "…" }],
+//     "ignored": [{ "id": "duplicate-id|src/pages/index.astro|0.3|id=\"hero\"", "reason": "Two heroes on purpose" }, { "id": "…" }],
 //     "ignoredPages": [{ "file": "src/pages/legal.astro", "reason": "Copy comes from the lawyers" }],
-//     "checks": { "token-value": { "enabled": false }, "token-color": { "priority": "high" } },
-//     "tokens": { "properties": ["border-radius", "gap"], "colors": true, "px": true, "remOutsideVariables": true, "sizes": true, "allowed": ["1px", "100%"], "allowedUnits": ["em"] },
-//     "placeholders": ["lorem ipsum", "button text"],
-//     "customAudits": [{ "id": "hard-coded-text-align", "name": "Hard-coded text-align", "icon": "text", "category": "tokens", "scope": "declaration", "match": { "property": "^text-align$", "valueMustNotMatch": "var\\(" }, "enabled": true }]
+//     "checks": { "style-layer": { "enabled": false }, "link-broken": { "priority": "high" } },
 //   }
 //
-// `customAudits` (shared/properties/customAudits.ts) is the project's own checks; it is optional and written only when there is one.
+// Retired fields (owner's decision, 2026-12-09): `tokens` (design-token rules), `placeholders` (placeholder phrases) and
+// `customAudits` (an older Stacki's regular-expression audits). The checks that read them moved to the project's own
+// ESLint, Stylelint and Lighthouse CI (docs/lint-audits.md), and nothing reads or runs them. A file that still holds any of
+// them reads as before, in any shape and under either version, because a field that does nothing must never break the
+// live ones; the next save drops them, since keeping dead data forever only misleads. Custom audits are the one retired
+// field a person wrote by hand, so the parser notes that the file still holds some, and the Audits panel says once that
+// they no longer run and go with the next save (src/features/audits/retiredCustomAudits.ts). Entries under `checks` and
+// `ignored` for checks that moved (a `token-value` switch, an ignored `img-alt` finding) are live fields and stay.
 //
 // One file, not a second `.stacki/lint.json`: ignores and settings are both "how
 // this project's audit behaves", are edited from the same panel and Settings tab,
@@ -30,22 +33,11 @@
 // An id is the finding's own (shared/page/auditFindings.ts findingId), so an
 // ignore follows the finding while the file holds still and lapses when the
 // markup it named moves. The parser is the boundary: a hand-edited file is
-// checked in full, bounds included, before the panel reads a single entry.
+// checked in full before the panel reads a single entry.
 import { assert } from '../core/assert';
 import { toArray, toRecord } from '../core/record';
-import { parseCustomAudits, serializedCustomAudits, type CustomAudit } from './customAudits';
 
 export const AUDIT_IGNORES_FILE = '.stacki/audits.json';
-
-export const AUDIT_IGNORE_LIMITS = {
-  entriesMax: 2_000,
-  pagesMax: 500,
-  idCharsMax: 1_024,
-  reasonCharsMax: 500,
-  checksMax: 100,
-  listItemsMax: 200,
-  listItemCharsMax: 120,
-} as const satisfies Record<string, number>;
 
 export interface AuditIgnore {
   readonly id: string;
@@ -69,79 +61,6 @@ export interface AuditCheckSetting {
   readonly priority: AuditSettingPriority | undefined;
 }
 
-/** The design-token linter's rules. */
-export interface AuditTokenSettings {
-  /** Properties whose values must come from variables; `padding*` matches every padding longhand. */
-  readonly properties: readonly string[];
-  /** Raw hex, rgb() and hsl() colours are flagged. */
-  readonly colors: boolean;
-  /** Any px value outside a variable definition is flagged. */
-  readonly px: boolean;
-  /** Any rem value outside a variable definition is flagged. */
-  readonly remOutsideVariables: boolean;
-  /**
-   * Raw widths and heights (width, height, inline-size, block-size and their min and max; shared/page/auditTokens.ts
-   * SIZE_PROPERTIES) are flagged. Off by default and when absent from the file: a component's own size is not a token.
-   */
-  readonly sizes: boolean;
-  /** Raw values that are fine as written, compared lower-cased: `0`, `auto`, `1px`, `100%`. */
-  readonly allowed: readonly string[];
-  /**
-   * Units whose raw values are fine as written on every property (`padding-inline-end: 3em`), from AUDIT_ALLOWABLE_UNITS.
-   * Absent in the file reads as the default, `["em"]`: em follows the font size, so it is fine without a variable unless the
-   * project turns Flag em on, which writes the list explicitly (an empty list flags every unit).
-   */
-  readonly allowedUnits: readonly AuditAllowableUnit[];
-}
-
-/**
- * The units a project may allow as written. px and rem are not here: they are the units the design tokens are written in,
- * and each already has its own switch (`px`, `remOutsideVariables`), so allowing them here would contradict those.
- */
-export const AUDIT_ALLOWABLE_UNITS = ['em', '%', 'vw', 'vh', 'vmin', 'vmax', 'svh', 'dvh', 'lvh', 'ch', 'ex', 'cqw', 'cqh', 'pt'] as const;
-export type AuditAllowableUnit = (typeof AUDIT_ALLOWABLE_UNITS)[number];
-
-/** The units Settings and the panel switch together: one switch for em, one for %, one for every viewport unit, one for ch and ex. */
-export const AUDIT_UNIT_GROUPS = {
-  em: ['em'],
-  percent: ['%'],
-  viewport: ['vw', 'vh', 'vmin', 'vmax', 'svh', 'dvh', 'lvh'],
-  character: ['ch', 'ex'],
-} as const satisfies Record<string, readonly AuditAllowableUnit[]>;
-export type AuditUnitGroup = keyof typeof AUDIT_UNIT_GROUPS;
-export const AUDIT_UNIT_GROUP_IDS = ['em', 'percent', 'viewport', 'character'] as const satisfies readonly AuditUnitGroup[];
-
-/** The unit of a raw number token (`3em` → `em`, `-50%` → `%`), lower-cased; empty for a unitless number. */
-export function tokenUnit(token: string): string {
-  const unit = token.replace(/^-?(?:\d+\.?\d*|\.\d+)/, '').toLowerCase();
-  assert(unit.length < token.length || token.length === 0, 'tokenUnit: a token starts with its number');
-  return unit;
-}
-
-/** The unit group a raw token's unit belongs to, when it is one Settings can allow. */
-export function unitGroupOf(token: string): AuditUnitGroup | undefined {
-  const unit = tokenUnit(token);
-  return AUDIT_UNIT_GROUP_IDS.find((group) => AUDIT_UNIT_GROUPS[group].some((member) => member === unit));
-}
-
-/** Whether every unit in `group` is allowed as written. */
-export function unitGroupAllowed(settings: Pick<AuditTokenSettings, 'allowedUnits'>, group: AuditUnitGroup): boolean {
-  const members: readonly AuditAllowableUnit[] = AUDIT_UNIT_GROUPS[group];
-  assert(members.length > 0, 'unitGroupAllowed: a group has units');
-  return members.every((unit) => settings.allowedUnits.includes(unit));
-}
-
-/** The token rules with `group`'s units allowed as written (`allowed`) or flagged again; other units are kept as they were. */
-export function withUnitGroup(settings: AuditTokenSettings, group: AuditUnitGroup, allowed: 'allowed' | 'flagged'): AuditTokenSettings {
-  const members: readonly AuditAllowableUnit[] = AUDIT_UNIT_GROUPS[group];
-  const others = settings.allowedUnits.filter((unit) => !members.includes(unit));
-  const next = allowed === 'allowed' ? [...others, ...members] : others;
-  // Kept in the list's own order, so the file does not change when the same switches are set in another order.
-  const allowedUnits = AUDIT_ALLOWABLE_UNITS.filter((unit) => next.includes(unit));
-  assert(allowedUnits.length <= AUDIT_ALLOWABLE_UNITS.length, 'withUnitGroup: bounded by the known units');
-  return { ...settings, allowedUnits };
-}
-
 export interface AuditFile {
   readonly version: 2;
   /** Unique by id, in the order they were added. */
@@ -150,62 +69,42 @@ export interface AuditFile {
   readonly ignoredPages: readonly AuditIgnoredPage[];
   /** Overrides by check id; a check not named keeps its defaults. */
   readonly checks: Readonly<Record<string, AuditCheckSetting>>;
-  readonly tokens: AuditTokenSettings;
-  /** Phrases that mark copy as placeholder: one word must be the whole text, several may be part of it. */
-  readonly placeholders: readonly string[];
-  /** The project's own audits, in the order they were added. */
-  readonly customAudits: readonly CustomAudit[];
+  /**
+   * Present only when the file as read still holds retired custom audits worth a word (the field, and not an empty list).
+   * Never written: the next save drops the field, so a value built after a save may still carry it until the file is read again.
+   */
+  readonly retiredCustomAudits?: true;
 }
 
 /** Kept for callers that only read and write ignores. */
 export type AuditIgnores = AuditFile;
-
-export const DEFAULT_TOKEN_SETTINGS: AuditTokenSettings = {
-  properties: ['border-radius', 'gap', 'row-gap', 'column-gap', 'font-size', 'line-height', 'letter-spacing', 'padding*', 'margin*', 'width', 'max-width'],
-  colors: true,
-  px: true,
-  remOutsideVariables: false,
-  sizes: false,
-  allowed: ['0', 'auto', 'inherit', 'initial', 'unset', 'currentcolor', 'transparent', 'none', 'normal', '100%'],
-  // The em unit is relative to the font size by design (Lumos pads with it), so it is fine as written unless the project says otherwise.
-  allowedUnits: ['em'],
-};
-
-export const DEFAULT_PLACEHOLDERS: readonly string[] = [
-  'lorem',
-  'lorem ipsum',
-  'ipsum dolor',
-  'dolor sit amet',
-  'button text',
-  'heading',
-  'subheading',
-  'text alongside',
-  'your text here',
-  'sample text',
-  'body text',
-  'link text',
-  'title goes here',
-  'placeholder',
-  'example',
-  'example text',
-  'heading text',
-  'paragraph text',
-  'add your text',
-  'text goes here',
-];
 
 export const EMPTY_AUDIT_IGNORES: AuditFile = {
   version: 2,
   ignored: [],
   ignoredPages: [],
   checks: {},
-  tokens: DEFAULT_TOKEN_SETTINGS,
-  placeholders: DEFAULT_PLACEHOLDERS,
-  customAudits: [],
 };
 
-const TOP_FIELDS = ['version', 'ignored', 'ignoredPages', 'checks', 'tokens', 'placeholders', 'customAudits'] as const;
-const TOKEN_FIELDS = ['properties', 'colors', 'px', 'remOutsideVariables', 'sizes', 'allowed', 'allowedUnits'] as const;
+/** Whether the file still holds retired custom audits worth a word to the person: the field, and not an empty list. */
+export function hasRetiredCustomAudits(file: Pick<AuditFile, 'retiredCustomAudits'>): boolean {
+  return file.retiredCustomAudits === true;
+}
+
+const LIVE_FIELDS = ['version', 'ignored', 'ignoredPages', 'checks'] as const;
+/** Fields an older Stacki wrote that nothing reads now: tolerated in any shape, never judged, dropped on the next save. */
+const RETIRED_FIELDS = ['tokens', 'placeholders', 'customAudits'] as const;
+
+/** Whether the raw `customAudits` value says anything: absent and an empty list say nothing; any other value does. */
+function customAuditsHoldAny(raw: unknown): boolean {
+  if (raw === undefined) {
+    return false;
+  }
+  if (Array.isArray(raw)) {
+    return raw.length > 0;
+  }
+  return true;
+}
 
 /** The file's value, or a throw naming the first field that is wrong. */
 export function parseAuditIgnores(input: unknown): AuditFile {
@@ -214,40 +113,36 @@ export function parseAuditIgnores(input: unknown): AuditFile {
     throw new Error('Audit ignores: expected an object');
   }
   for (const key of Object.keys(value)) {
-    if (!TOP_FIELDS.some((field) => field === key)) {
-      throw new Error(`Audit ignores: unknown field "${key}"`);
+    if (LIVE_FIELDS.some((field) => field === key)) {
+      continue;
     }
+    if (RETIRED_FIELDS.some((field) => field === key)) {
+      continue; // Tolerated in any shape and either version: a field that does nothing must not break the live ones.
+    }
+    throw new Error(`Audit ignores: unknown field "${key}"`);
   }
   const version = value['version'];
   if (version !== 1 && version !== 2) {
     throw new Error('Audit ignores: unsupported version');
   }
-  if (
-    version === 1 &&
-    (value['checks'] !== undefined || value['tokens'] !== undefined || value['placeholders'] !== undefined || value['customAudits'] !== undefined)
-  ) {
+  if (version === 1 && value['checks'] !== undefined) {
     throw new Error('Audit ignores: settings need version 2');
   }
   const list = toArray(value['ignored']);
   if (list === undefined) {
     throw new Error('Audit ignores.ignored: expected an array');
   }
-  if (list.length > AUDIT_IGNORE_LIMITS.entriesMax) {
-    throw new Error(`Audit ignores.ignored: more than ${AUDIT_IGNORE_LIMITS.entriesMax} entries`);
-  }
   const ignored = list.map((entry, index) => parseAuditIgnore(entry, index));
   if (new Set(ignored.map((entry) => entry.id)).size !== ignored.length) {
     throw new Error('Audit ignores.ignored: an id is listed twice');
   }
-  assert(ignored.length <= AUDIT_IGNORE_LIMITS.entriesMax, 'parseAuditIgnores: the list is bounded');
   return {
     version: 2,
     ignored,
     ignoredPages: parseIgnoredPages(value['ignoredPages']),
     checks: value['checks'] === undefined ? {} : parseChecks(value['checks']),
-    tokens: value['tokens'] === undefined ? DEFAULT_TOKEN_SETTINGS : parseTokens(value['tokens']),
-    placeholders: value['placeholders'] === undefined ? DEFAULT_PLACEHOLDERS : parseList(value['placeholders'], 'Audit settings.placeholders'),
-    customAudits: value['customAudits'] === undefined ? [] : parseCustomAudits(value['customAudits']),
+    // Only whether there is anything to say: the retired audits themselves are never judged, kept or written.
+    ...(customAuditsHoldAny(value['customAudits']) ? { retiredCustomAudits: true } : {}),
   };
 }
 
@@ -258,9 +153,6 @@ function parseIgnoredPages(input: unknown): readonly AuditIgnoredPage[] {
   const list = toArray(input);
   if (list === undefined) {
     throw new Error('Audit ignores.ignoredPages: expected an array');
-  }
-  if (list.length > AUDIT_IGNORE_LIMITS.pagesMax) {
-    throw new Error(`Audit ignores.ignoredPages: more than ${AUDIT_IGNORE_LIMITS.pagesMax} entries`);
   }
   const pages = list.map((entry, index): AuditIgnoredPage => {
     const where = `Audit ignores.ignoredPages[${index}]`;
@@ -276,9 +168,6 @@ function parseIgnoredPages(input: unknown): readonly AuditIgnoredPage[] {
     const file = value['file'];
     if (typeof file !== 'string' || file.length === 0 || file.startsWith('/')) {
       throw new Error(`${where}.file: expected a project-relative path`);
-    }
-    if (file.length > AUDIT_IGNORE_LIMITS.idCharsMax) {
-      throw new Error(`${where}.file: longer than ${AUDIT_IGNORE_LIMITS.idCharsMax} characters`);
     }
     return { file, reason: parseReason(value['reason'], where) };
   });
@@ -304,9 +193,6 @@ function parseAuditIgnore(input: unknown, index: number): AuditIgnore {
   if (typeof id !== 'string' || id.length === 0) {
     throw new Error(`${where}.id: expected a non-empty string`);
   }
-  if (id.length > AUDIT_IGNORE_LIMITS.idCharsMax) {
-    throw new Error(`${where}.id: longer than ${AUDIT_IGNORE_LIMITS.idCharsMax} characters`);
-  }
   return { id, reason: parseReason(value['reason'], where) };
 }
 
@@ -318,9 +204,6 @@ function parseReason(input: unknown, where: string): string | undefined {
   if (typeof input !== 'string' || input.trim().length === 0) {
     throw new Error(`${where}.reason: expected a non-empty string when present`);
   }
-  if (input.length > AUDIT_IGNORE_LIMITS.reasonCharsMax) {
-    throw new Error(`${where}.reason: longer than ${AUDIT_IGNORE_LIMITS.reasonCharsMax} characters`);
-  }
   return input;
 }
 
@@ -330,9 +213,6 @@ function parseChecks(input: unknown): Readonly<Record<string, AuditCheckSetting>
     throw new Error('Audit settings.checks: expected an object');
   }
   const entries = Object.entries(value);
-  if (entries.length > AUDIT_IGNORE_LIMITS.checksMax) {
-    throw new Error(`Audit settings.checks: more than ${AUDIT_IGNORE_LIMITS.checksMax} checks`);
-  }
   const checks: Record<string, AuditCheckSetting> = {};
   for (const [id, raw] of entries) {
     const where = `Audit settings.checks.${id}`;
@@ -362,66 +242,6 @@ function parseChecks(input: unknown): Readonly<Record<string, AuditCheckSetting>
   return checks;
 }
 
-function parseTokens(input: unknown): AuditTokenSettings {
-  const value = toRecord(input);
-  if (value === undefined) {
-    throw new Error('Audit settings.tokens: expected an object');
-  }
-  for (const key of Object.keys(value)) {
-    if (!TOKEN_FIELDS.some((field) => field === key)) {
-      throw new Error(`Audit settings.tokens: unknown field "${key}"`);
-    }
-  }
-  const flag = (key: 'colors' | 'px' | 'remOutsideVariables' | 'sizes'): boolean => {
-    const raw = value[key] ?? DEFAULT_TOKEN_SETTINGS[key];
-    if (typeof raw !== 'boolean') {
-      throw new Error(`Audit settings.tokens.${key}: expected a boolean`);
-    }
-    return raw;
-  };
-  return {
-    properties: value['properties'] === undefined ? DEFAULT_TOKEN_SETTINGS.properties : parseList(value['properties'], 'Audit settings.tokens.properties'),
-    colors: flag('colors'),
-    px: flag('px'),
-    remOutsideVariables: flag('remOutsideVariables'),
-    sizes: flag('sizes'),
-    allowed:
-      value['allowed'] === undefined
-        ? DEFAULT_TOKEN_SETTINGS.allowed
-        : parseList(value['allowed'], 'Audit settings.tokens.allowed').map((item) => item.toLowerCase()),
-    allowedUnits: value['allowedUnits'] === undefined ? DEFAULT_TOKEN_SETTINGS.allowedUnits : parseAllowedUnits(value['allowedUnits']),
-  };
-}
-
-// The allowed units: an array of strings like any list, read leniently past that. A unit Stacki does not know (a typo, or
-// px and rem, which have their own switches) is dropped rather than failing the whole file, so one hand-edited slip
-// never turns the audit off; case and repeats do not matter, and the result is in AUDIT_ALLOWABLE_UNITS order.
-function parseAllowedUnits(input: unknown): readonly AuditAllowableUnit[] {
-  const items = parseList(input, 'Audit settings.tokens.allowedUnits').map((item) => item.toLowerCase());
-  const units = AUDIT_ALLOWABLE_UNITS.filter((unit) => items.includes(unit));
-  assert(units.length <= items.length, 'parseAllowedUnits: never more units than were written');
-  return units;
-}
-
-function parseList(input: unknown, where: string): readonly string[] {
-  const list = toArray(input);
-  if (list === undefined) {
-    throw new Error(`${where}: expected an array`);
-  }
-  if (list.length > AUDIT_IGNORE_LIMITS.listItemsMax) {
-    throw new Error(`${where}: more than ${AUDIT_IGNORE_LIMITS.listItemsMax} items`);
-  }
-  return list.map((item, index) => {
-    if (typeof item !== 'string' || item.trim().length === 0) {
-      throw new Error(`${where}[${index}]: expected a non-empty string`);
-    }
-    if (item.length > AUDIT_IGNORE_LIMITS.listItemCharsMax) {
-      throw new Error(`${where}[${index}]: longer than ${AUDIT_IGNORE_LIMITS.listItemCharsMax} characters`);
-    }
-    return item.trim();
-  });
-}
-
 /** The file's text, or the defaults when there is none. A malformed file throws: it is never silently replaced. */
 export function parseAuditIgnoresSource(source: string | undefined): AuditFile {
   if (source === undefined) {
@@ -433,17 +253,13 @@ export function parseAuditIgnoresSource(source: string | undefined): AuditFile {
 
 /** The file's text: two-space JSON with a trailing newline. Settings at their defaults are left out, so the file says only what the project chose. */
 export function serializeAuditIgnores(value: AuditFile): string {
-  assert(value.ignored.length <= AUDIT_IGNORE_LIMITS.entriesMax, 'serializeAuditIgnores: the list is bounded');
-  const same = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right);
   const body = {
     version: 2,
     ignored: value.ignored.map((entry) => ({ id: entry.id, ...reasonField(entry.reason) })),
     ...(value.ignoredPages.length === 0 ? {} : { ignoredPages: value.ignoredPages.map((page) => ({ file: page.file, ...reasonField(page.reason) })) }),
     ...(Object.keys(value.checks).length === 0 ? {} : { checks: serializedChecks(value.checks) }),
-    ...(same(value.tokens, DEFAULT_TOKEN_SETTINGS) ? {} : { tokens: serializedTokens(value.tokens) }),
-    ...(same(value.placeholders, DEFAULT_PLACEHOLDERS) ? {} : { placeholders: value.placeholders }),
-    ...(value.customAudits.length === 0 ? {} : { customAudits: serializedCustomAudits(value.customAudits) }),
   };
+  // Never `tokens`, `placeholders` or `customAudits`: the retired fields are dropped on the first save after they are read.
   const text = `${JSON.stringify(body, undefined, 2)}\n`;
   assert(parseAuditIgnoresSource(text).ignored.length === value.ignored.length, 'serializeAuditIgnores: what is written reads back');
   return text;
@@ -452,18 +268,6 @@ export function serializeAuditIgnores(value: AuditFile): string {
 /** The `reason` key, only when there is one: a plain ignore writes no field. */
 function reasonField(reason: string | undefined): { readonly reason?: string } {
   return reason === undefined ? {} : { reason };
-}
-
-// The token rules as written: `sizes` off and `allowedUnits` at its default are left out (both read back as their defaults), so
-// a project that changes neither writes a file an older Stacki, whose parser does not know the fields, still reads. Any other
-// list is written as it is, an empty one included: an absent field reads as the default (em allowed), so "flag every unit"
-// must be said.
-function serializedTokens(
-  tokens: AuditTokenSettings,
-): Omit<AuditTokenSettings, 'allowedUnits' | 'sizes'> & { readonly sizes?: true; readonly allowedUnits?: readonly AuditAllowableUnit[] } {
-  const { allowedUnits, sizes, ...rest } = tokens;
-  const atDefault = JSON.stringify(allowedUnits) === JSON.stringify(DEFAULT_TOKEN_SETTINGS.allowedUnits);
-  return { ...rest, ...(sizes ? { sizes: true } : {}), ...(atDefault ? {} : { allowedUnits }) };
 }
 
 function serializedChecks(checks: Readonly<Record<string, AuditCheckSetting>>): Record<string, { enabled?: boolean; priority?: AuditSettingPriority }> {
@@ -478,9 +282,6 @@ function serializedChecks(checks: Readonly<Record<string, AuditCheckSetting>>): 
 export function withIgnore(value: AuditFile, entry: AuditIgnore): AuditFile {
   assert(entry.id.length > 0, 'withIgnore: an entry has an id');
   const kept = value.ignored.filter((existing) => existing.id !== entry.id);
-  if (kept.length >= AUDIT_IGNORE_LIMITS.entriesMax) {
-    throw new Error(`At most ${AUDIT_IGNORE_LIMITS.entriesMax} findings can be ignored`);
-  }
   const next = { ...value, ignored: [...kept, { id: entry.id, reason: cleanReason(entry.reason) }] };
   assert(next.ignored.length <= value.ignored.length + 1, 'withIgnore: adds at most one entry');
   return next;
@@ -490,18 +291,15 @@ export function withIgnore(value: AuditFile, entry: AuditIgnore): AuditFile {
 export function withIgnoredPage(value: AuditFile, entry: AuditIgnoredPage): AuditFile {
   assert(entry.file.length > 0, 'withIgnoredPage: an entry has a file');
   const kept = value.ignoredPages.filter((existing) => existing.file !== entry.file);
-  if (kept.length >= AUDIT_IGNORE_LIMITS.pagesMax) {
-    throw new Error(`At most ${AUDIT_IGNORE_LIMITS.pagesMax} pages can be ignored`);
-  }
   const next = { ...value, ignoredPages: [...kept, { file: entry.file, reason: cleanReason(entry.reason) }] };
   assert(next.ignoredPages.length <= value.ignoredPages.length + 1, 'withIgnoredPage: adds at most one entry');
   return next;
 }
 
-/** A reason as the file keeps it: trimmed and bounded, or undefined when there is nothing to keep. */
+/** A reason as the file keeps it: trimmed, or undefined when there is nothing to keep. */
 function cleanReason(reason: string | undefined): string | undefined {
   const trimmed = reason?.trim() ?? '';
-  return trimmed.length === 0 ? undefined : trimmed.slice(0, AUDIT_IGNORE_LIMITS.reasonCharsMax);
+  return trimmed.length === 0 ? undefined : trimmed;
 }
 
 /** The file without the whole-page ignore for `file`; finding-level ignores in it stay. */
@@ -532,6 +330,5 @@ export function withCheckSetting(value: AuditFile, id: string, setting: AuditChe
   } else {
     checks[id] = setting;
   }
-  assert(Object.keys(checks).length <= AUDIT_IGNORE_LIMITS.checksMax, 'withCheckSetting: bounded');
   return { ...value, checks };
 }

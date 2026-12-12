@@ -2,6 +2,7 @@
 // labels, the marks on rendered nodes, the selection's paths and the
 // overlay's info (appViewModel.ts).
 
+import { selectedCopy } from '../../features/dynamicBlocks/dynamicCopies';
 import { isCanvasRoot, isComponentCanvasPage } from '../../features/preview/componentCanvas/componentCanvasSession';
 import { CANVAS_FRAME_TAG, CANVAS_GROUP_TAG, canvasBoxLabel } from '../../features/preview/componentCanvas/canvasPage';
 import { useTranslate } from '../../lib/i18n/useTranslate';
@@ -213,9 +214,10 @@ export function useCrumbLabels(
   pageOps: ReturnType<typeof usePageOps>,
   canvasNotices: ReturnType<typeof useCanvasNotices>,
   coreState: ReturnType<typeof useCoreState>,
-  _shortcuts: ReturnType<typeof useShortcuts>,
+  shortcuts: ReturnType<typeof useShortcuts>,
 ) {
   const { currentLayoutName, tree } = pageOps;
+  const { dynamicTags } = shortcuts;
   const { liveLabel } = canvasNotices;
   const { currentPage, editStack, project, setNodeClasses, setNodeStates } = coreState;
   const { setRenderedPaths } = coreState;
@@ -233,6 +235,15 @@ export function useCrumbLabels(
     }
     if (node.id === 'layout') {
       return currentLayoutName || node.name || 'layout';
+    }
+    // A loop item's `<Block>` is named by the component the selected copy renders, as its Navigator row is.
+    const dynamicPath = dynamicTags.size === 0 ? undefined : tree.path(node.id);
+    const dynamicTag = dynamicPath === undefined ? undefined : dynamicTags.get(dynamicPath);
+    if (dynamicTag !== undefined) {
+      const copy = selectedCopy(dynamicTag, coreState.canvasCopy?.nodeId === node.id ? coreState.canvasCopy.occurrence : undefined);
+      if (copy?.copy.outcome.kind === 'component') {
+        return copy.copy.outcome.component.name;
+      }
     }
     switch (node.kind) {
       case 'text':
@@ -436,11 +447,21 @@ export function useOverlayInfo(
   pageOps: ReturnType<typeof usePageOps>,
   crumbLabels: ReturnType<typeof useCrumbLabels>,
 ) {
-  const { model } = shortcuts;
+  const { model, dynamicTags } = shortcuts;
   const { currentLayoutName } = pageOps;
   const { crumbLabel } = crumbLabels;
 
-  const overlayInfo = (path: string): OverlayInfo | undefined => {
+  const overlayInfo = (path: string, occurrence?: number): OverlayInfo | undefined => {
+    const base = nodeOverlayInfo(path);
+    // A loop item's `<Block>` is the component its item resolves to: named and colored as that component's instance.
+    const tag = base === undefined ? undefined : dynamicTags.get(path.split('|').pop() ?? path);
+    const copy = tag === undefined ? undefined : selectedCopy(tag, occurrence);
+    if (base === undefined || copy?.copy.outcome.kind !== 'component') {
+      return base;
+    }
+    return { ...base, label: copy.copy.outcome.component.name, kind: 'component', dynamicTag: false, nodeKind: 'component', bound: false };
+  };
+  const nodeOverlayInfo = (path: string): OverlayInfo | undefined => {
     if (!model || !path) {
       return undefined;
     }

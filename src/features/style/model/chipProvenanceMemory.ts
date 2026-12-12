@@ -5,18 +5,15 @@
 // needs the component file's text (componentMarkup.ts), read asynchronously. The file
 // is dropped from its cache whenever the project reports a style change, so the same
 // instance is briefly "unknown" again after every save. Drawing it neutral meanwhile
-// made the chips flash grey and then colour. Instead the last settled answer is held
+// made the chips flash grey and then color. Instead the last settled answer is held
 // here, per component file, and used while a fresh one is read; the read only
-// refines it. A selector never seen before has no memory and is drawn in the colour
+// refines it. A selector never seen before has no memory and is drawn in the color
 // its text alone decides (selectorKind), which is a true first paint, not a placeholder.
 
 import { assert } from '../../../../shared/core/assert';
 
 /** At most this many components are remembered; the oldest is dropped past it. */
 export const PROVENANCE_SCOPES_MAX = 64;
-
-/** At most this many green selectors are held per component. A component has a handful of classes. */
-export const PROVENANCE_CHIPS_MAX = 256;
 
 const green = new Map<string, Set<string>>();
 
@@ -38,9 +35,7 @@ export function rememberChipProvenance(scope: string, answer: { readonly greenKe
     held.delete(key);
   }
   for (const key of answer.greenKeys) {
-    if (held.size < PROVENANCE_CHIPS_MAX) {
-      held.add(key);
-    }
+    held.add(key);
   }
   // Re-inserted so the Map's first key is always the least recently settled scope.
   green.delete(scope);
@@ -51,6 +46,4 @@ export function rememberChipProvenance(scope: string, answer: { readonly greenKe
       green.delete(oldest);
     }
   }
-  assert(green.size <= PROVENANCE_SCOPES_MAX, 'rememberChipProvenance: bounded by PROVENANCE_SCOPES_MAX');
-  assert(held.size <= PROVENANCE_CHIPS_MAX, 'rememberChipProvenance: bounded by PROVENANCE_CHIPS_MAX');
 }

@@ -15,7 +15,6 @@ import { can } from '../../../shared/properties/projectRoles';
 import {
   CANVAS_LIMITS,
   canvasContent,
-  frameKey,
   keyPairs,
   overridesIn,
   resolveFrame,
@@ -56,7 +55,7 @@ import { isColorField } from '../../features/props/propFieldModel';
 import type { PropsPanelProps } from '../../features/props/propsPanelTypes';
 import { richTextNodes, richTextView } from '../../features/props/richTextContent';
 import { CANVAS_FRAME_TAG, CANVAS_GROUP_TAG, canvasBoxLabel } from '../../features/preview/componentCanvas/canvasPage';
-import { partLabel } from '../../features/preview/componentCanvas/frameLabel';
+import { levelTip } from '../../features/preview/componentCanvas/frameLabel';
 import type { PropFieldAction, PropFieldExtra, PropFieldExtras, PropFieldProvenance } from '../../features/props/propFieldExtras';
 import { CanvasIcon } from '../../ui/Icons';
 import { useCurrentRole } from '../../lib/useCurrentRole';
@@ -293,7 +292,7 @@ function framePanel(writing: FrameWriting): CanvasFramePanel {
       if (edit.kind === 'inherit' && typingInPanel()) {
         drafts.empty({ id, name });
       }
-      // A colour dragged through the picker is drawn on the frames as it moves and saved once, when the picker lets
+      // A color dragged through the picker is drawn on the frames as it moves and saved once, when the picker lets
       // go of it (the field's commit, `immediate`).
       write([edit], immediate !== true && draggingColor(values.schema.find((field) => field.name === name)) ? 'live' : 'settled');
     } else if (value !== undefined) {
@@ -395,18 +394,6 @@ function entryAt(settings: ComponentCanvas | undefined, scope: string, setting: 
   return resolveFrame(settings, scope).origins.get(setting) === scope;
 }
 
-// Who a value is set for, by the key of its entry as this frame meets it.
-function levelTip(source: string, frame: ModelFrame, translate: Translator): string {
-  if (source === frame.key && source !== '') {
-    return translate('componentCanvas.level.frame');
-  }
-  if (source === '') {
-    return translate('componentCanvas.level.all');
-  }
-  const named = frame.parts.filter((part) => keyPairs(source).includes(frameKey([part]))).map((part) => partLabel(part, translate));
-  return translate('componentCanvas.level.part', { part: named.join(' · ') });
-}
-
 interface Unfinished {
   readonly id: string;
   readonly name: string;
@@ -429,8 +416,8 @@ function withDrafts(props: Readonly<Record<string, Attr>>, drafts: UnfinishedCod
   return emptied === undefined ? held : Object.fromEntries(Object.entries(held).filter(([name]) => name !== emptied));
 }
 
-// Whether a colour field's picker is what is writing: its swatch (the platform's colour input) has the focus while its
-// picker is open, and it sends each colour it passes through before the one it settles on.
+// Whether a color field's picker is what is writing: its swatch (the platform's color input) has the focus while its
+// picker is open, and it sends each color it passes through before the one it settles on.
 function draggingColor(field: FieldDefinition | undefined): boolean {
   const active = document.activeElement;
   return field !== undefined && isColorField(field) && active instanceof HTMLInputElement && active.type === 'color' && active.closest('.props-field') !== null;

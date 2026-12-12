@@ -19,9 +19,6 @@ export const messages = {
     other: '此處的 {count} 個框架顯示不同的值。在此處設定的值不會變更各框架自身的值。',
   },
   'componentCanvas.level.mixedLayout': '這些群組的版面配置不同。選擇一種即可讓它們全部採用相同的配置。',
-  'componentCanvas.level.mixedShared': {
-    other: '此處的 {count} 個畫框顯示不同的值。在此設定的值會套用到全部。',
-  },
   'componentCanvas.level.overrides': {
     other: '此處有 {count} 個框架保留自己的值。重設即可讓它們使用此值。',
   },
@@ -41,7 +38,6 @@ export const messages = {
   'componentCanvas.panel.hug': '貼合內容',
   'componentCanvas.panel.layout': '版面配置',
   'componentCanvas.panel.layout.column': '欄',
-  'componentCanvas.panel.layout.reset': '版面配置在此處選擇。按一下即可恢復為預設版面配置。',
   'componentCanvas.panel.layout.row': '列',
   'componentCanvas.panel.layout.wrap': '換行',
   'componentCanvas.panel.mixed': '混合',

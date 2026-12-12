@@ -4,6 +4,7 @@ import { reportActionToast } from '../../ui/errorNotices';
 import { itemFieldTitle } from '../../editor/itemFields';
 import type { Translator } from '../../../shared/properties/i18n/messageRef';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useGrowingSlice } from '../../ui/growingSlice';
 import type { Attr } from '../../../shared/page/pageNode';
 import type { Item, ItemField } from './arrayValue';
 import { assert } from '../../../shared/core/assert';
@@ -19,6 +20,7 @@ import ListScalarItem from './ListScalarItem';
 import { defaultItemOf, kindOfItem, listItemKindOf, type DeclaredItemType, type ListItemKind } from './listItemType';
 import { blankItemOf, conformedItem, itemFieldDeclaration, itemFieldDefinition, itemFieldOf, itemFieldValue, type ItemShapeField } from './listItemShape';
 import PropField from './PropField';
+import type { PropFieldProps } from './propFieldModel';
 import type { RichContext } from './RichContent';
 import type { PropItemVariant } from '../../../shared/properties/propSchema';
 import type { WireAssetEntry } from '../../../shared/ipc/ipcResults';
@@ -26,7 +28,7 @@ import { useAssetEntries } from '../../ui/AssetField';
 import ListAddButton from './ListAddButton';
 import ItemKindSwitch from './ItemKindSwitch';
 import { RowLabel, RowLeading, RowWords, rowLabelPlain, type RowAssetContext } from './ListRowLook';
-import { blankItemOfVariant, editableShape, listVariantsOf, variantOfItem, type ItemVariant } from './listItemVariants';
+import { blankItemOfVariant, editableShape, listVariantsOf, richTextItems, variantOfItem, type ItemVariant } from './listItemVariants';
 
 // A prop that takes a list, edited as a list.
 //
@@ -55,6 +57,9 @@ import { blankItemOfVariant, editableShape, listVariantsOf, variantOfItem, type 
 // `{}` away, and it is the only field that can hold an array this cannot show —
 // a spread, a call, a name standing for a list elsewhere (see arrayValue.js).
 
+// Where a link field finds the site's pages: given to every item field, so an item's `href` is the link setter an `<a>`'s is.
+type LinkContext = NonNullable<PropFieldProps['linkContext']>;
+
 // The fields of one item, in a box anchored to its row.
 interface Position {
   readonly top: number;
@@ -65,8 +70,11 @@ interface ItemEditorProps {
   readonly item: Item;
   readonly shape: readonly ItemShapeField[] | undefined;
   readonly projectPath: string | undefined;
+  /** The file the list is written in, so a field naming an imported picture finds it through the import. */
+  readonly filePath: string | undefined;
   readonly bindContext: RichContext | undefined;
   readonly dataContext: SourceContext | undefined;
+  readonly linkContext?: LinkContext | undefined;
   /** What the list's items are, and the type the component declares for them. */
   readonly kind: ListItemKind;
   readonly itemType: DeclaredItemType | undefined;
@@ -75,6 +83,8 @@ interface ItemEditorProps {
   /** The quote the list's words are written in. */
   readonly quote: string;
   readonly position: Position;
+  /** The fields marked required, by key. */
+  readonly required?: ReadonlySet<string> | undefined;
   readonly trigger: HTMLElement;
   /** `immediate` for a change that is a step of its own (switching the item's kind), so Undo brings the old item back. */
   readonly onChange: (item: Item, immediate?: boolean) => void;
@@ -84,13 +94,16 @@ function ItemEditor({
   item: given,
   shape,
   projectPath,
+  filePath,
   bindContext,
   dataContext,
+  linkContext,
   kind,
   itemType,
   variants,
   quote,
   position,
+  required,
   trigger,
   onChange,
   onClose,
@@ -144,7 +157,7 @@ function ItemEditor({
           item={item}
           kind={scalarKind}
           declared={itemType}
-          rich={variant?.kind === 'text'}
+          rich={variant?.kind === 'text' && richTextItems(variants)}
           quote={quote}
           bindContext={bindContext}
           dataContext={dataContext}
@@ -156,9 +169,12 @@ function ItemEditor({
             key={field.key}
             field={field}
             declaration={itemFieldDeclaration(field, ownShape)}
+            required={required?.has(field.key) === true}
             projectPath={projectPath}
+            filePath={filePath}
             bindContext={bindContext}
             dataContext={dataContext}
+            linkContext={linkContext}
             onSet={(next) => setFields(fields.map((own, index) => (index === at ? next : own)))}
           />
         ))
@@ -189,6 +205,7 @@ function ItemFieldControl(props: {
   readonly projectPath: string | undefined;
   readonly bindContext: RichContext | undefined;
   readonly dataContext: SourceContext | undefined;
+  readonly linkContext?: LinkContext | undefined;
   /** Marked required ("*") when the type declares it without `?`; only an object prop's fields say. */
   readonly required?: boolean;
   /** The file the value is written in, so an imported image shows as its file. */
@@ -207,6 +224,7 @@ function ItemFieldControl(props: {
         projectPath={projectPath}
         bindContext={props.bindContext}
         dataContext={props.dataContext}
+        linkContext={props.linkContext}
         onSet={onSet}
       />
     );
@@ -236,6 +254,7 @@ function ItemFieldControl(props: {
         value={draft ?? itemFieldValue(field)}
         bindContext={props.bindContext}
         dataContext={props.dataContext}
+        linkContext={props.linkContext}
         assetContext={projectPath === undefined ? undefined : { projectPath, filePath: props.filePath, onPickAsset: pickAsset }}
         onChange={write}
       />
@@ -254,6 +273,7 @@ function NestedFieldEditor(props: {
   readonly projectPath: string | undefined;
   readonly bindContext: RichContext | undefined;
   readonly dataContext: SourceContext | undefined;
+  readonly linkContext?: LinkContext | undefined;
   readonly onSet: (field: ItemField) => void;
 }) {
   const translate = useTranslate();
@@ -284,7 +304,7 @@ function NestedFieldEditor(props: {
           projectPath={props.projectPath}
           bindContext={props.bindContext}
           dataContext={props.dataContext}
-          itemsMax={LIST_ITEMS_MAX}
+          linkContext={props.linkContext}
           onChange={(text) => onSet({ ...field, text })}
         />
       )}
@@ -295,6 +315,7 @@ function NestedFieldEditor(props: {
           projectPath={props.projectPath}
           bindContext={props.bindContext}
           dataContext={props.dataContext}
+          linkContext={props.linkContext}
           onChange={(fields) => onSet({ ...field, text: arrayText([{ fields }]).slice(1, -1) })}
         />
       )}
@@ -310,6 +331,7 @@ export function GroupFields(props: {
   readonly projectPath: string | undefined;
   readonly bindContext: RichContext | undefined;
   readonly dataContext: SourceContext | undefined;
+  readonly linkContext?: LinkContext | undefined;
   readonly required?: ReadonlySet<string>;
   readonly filePath?: string | undefined;
   readonly onChange: (fields: readonly ItemField[]) => void;
@@ -325,6 +347,7 @@ export function GroupFields(props: {
           projectPath={props.projectPath}
           bindContext={props.bindContext}
           dataContext={props.dataContext}
+          linkContext={props.linkContext}
           required={props.required?.has(field.key) === true}
           filePath={props.filePath}
           onSet={(next) => props.onChange(fields.map((own, index) => (index === at ? next : own)))}
@@ -389,9 +412,6 @@ export function emptyNote(placeholder: unknown) {
   return !text || /^\[\s*\]$/.test(text) ? '' : text;
 }
 
-// A nested list holds as many items as a List property's own default does.
-const LIST_ITEMS_MAX = 100;
-
 export type ListFieldChange =
   | { readonly kind: 'edit'; readonly index: number }
   | { readonly kind: 'add' }
@@ -417,11 +437,20 @@ interface ListFieldProps {
   /** The data an item's fields can bind to. Absent, they take typed values and code. */
   readonly bindContext?: RichContext | undefined;
   readonly dataContext?: SourceContext | undefined;
+  readonly linkContext?: LinkContext | undefined;
   /** The kinds of item the prop's type declares for a list of a union (`(string | { src: string; alt: string })[]`). */
   readonly itemVariants?: readonly PropItemVariant[] | undefined;
   /** The file the list is written in, so an image item's imported picture can be found for its row. */
   readonly filePath?: string | undefined;
+  /**
+   * `one-item` for a value that is one object (`button={{ label, href }}`): the same row, opened the same way, but with
+   * nothing to add or reorder, so no Add item and no drag handle. A list by default.
+   */
+  readonly layout?: ListLayout;
+  /** The fields the type declares without `?`, marked required in the item's editor (an object prop's). */
+  readonly requiredFields?: ReadonlySet<string> | undefined;
 }
+export type ListLayout = 'list' | 'one-item';
 type Editor =
   | { readonly kind: 'closed' }
   | {
@@ -445,33 +474,51 @@ type Drag =
       readonly gap: number | undefined;
     };
 
+const LIST_ROWS_BATCH = 200;
+
 export default function ListField(props: ListFieldProps) {
   const translate = useTranslate();
   const state = useListField(props);
   const note = state.fallback ? '' : emptyNote(props.placeholder);
   const { itemsRef, scrolls } = useItemsScroll(state.items.length);
+  // A list of any length draws a batch of rows at a time and grows as it is scrolled (AGENTS.md rule 11).
+  const slice = useGrowingSlice('list-field', state.items.length, LIST_ROWS_BATCH);
+  const { rootRef } = slice;
+  // The rows' own box scrolls where a host caps its height (Options); elsewhere the panel around it does.
+  useLayoutEffect(() => {
+    const element = itemsRef.current;
+    rootRef(element && (scrolls ? element : element.ownerDocument.documentElement));
+  }, [itemsRef, rootRef, scrolls, state.items.length]);
+  const oneItem = state.layout === 'one-item';
   return (
-    <div className={`list-field ${state.fallback ? 'is-fallback' : ''}`} onDragOver={(event) => event.preventDefault()} onDrop={state.drop}>
+    <div
+      className={`list-field ${state.fallback ? 'is-fallback' : ''}${oneItem ? ' is-one-item' : ''}`}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={state.drop}
+    >
       {state.items.length === 0 && note ? <div className="list-field-empty">{note}</div> : undefined}
       {state.items.length > 0 && (
         <div ref={itemsRef} className={`list-field-items${scrolls ? ' is-scrolling' : ''}`} onScroll={() => closeListRowEditor(state)}>
-          {state.items.map((item, index) => (
+          {state.items.slice(0, slice.shown).map((item, index) => (
             <ListRow key={index} item={item} index={index} state={state} />
           ))}
+          {slice.more && <div ref={slice.sentinelRef} aria-hidden="true" />}
         </div>
       )}
-      <ListAddButton
-        variants={state.variants}
-        disabled={state.disabled || state.items.length >= state.itemsMax}
-        label={translate('props.list.addItem')}
-        onAdd={(trigger, variant) => {
-          if (state.editor.kind === 'pending') {
-            state.closePending();
-          } else {
-            state.openFrom(trigger, undefined, variant === undefined ? state.blank() : blankItemOfVariant(variant, state.quote));
-          }
-        }}
-      />
+      {!oneItem && (
+        <ListAddButton
+          variants={state.variants}
+          disabled={state.disabled || state.items.length >= state.itemsMax}
+          label={translate('props.list.addItem')}
+          onAdd={(trigger, variant) => {
+            if (state.editor.kind === 'pending') {
+              state.closePending();
+            } else {
+              state.openFrom(trigger, undefined, variant === undefined ? state.blank() : blankItemOfVariant(variant, state.quote));
+            }
+          }}
+        />
+      )}
       <ListEditor state={state} />
     </div>
   );
@@ -584,6 +631,9 @@ function useListField(props: ListFieldProps) {
     projectPath: props.projectPath,
     bindContext: props.bindContext,
     dataContext: props.dataContext,
+    linkContext: props.linkContext,
+    layout: props.layout ?? 'list',
+    requiredFields: props.requiredFields,
     editor,
     setEditor,
     drag,
@@ -668,12 +718,15 @@ function ListRow({ item, index, state }: { readonly item: Item; readonly index: 
   const gap = drag.kind === 'dragging' ? drag.gap : undefined;
   const open = editor.kind === 'existing' && editor.index === index;
   const variant = state.variants.length > 0 ? variantOfItem(item, state.variants) : undefined;
+  // One item has nowhere to go: no handle to drag it by.
+  const oneItem = state.layout === 'one-item';
   return (
     <ListFieldRow
       className={`${dragging === index ? 'is-dragging' : ''} ${open ? 'is-open' : ''}`}
       drop={dropEdgeOf(index, gap, state.items.length)}
+      {...(oneItem ? { grip: <></> } : {})}
       rowProps={{
-        draggable: !state.disabled,
+        draggable: !state.disabled && !oneItem,
         onDragStart: (event) => startListDrag(event, state, index),
         onDragEnd: () => setDrag({ kind: 'idle' }),
         onDragOver: (event) => {
@@ -749,9 +802,12 @@ function ListEditor({ state }: { readonly state: ListState }) {
           variants={state.variants}
           quote={state.quote}
           projectPath={state.projectPath}
+          filePath={state.assets.filePath}
           bindContext={state.bindContext}
           dataContext={state.dataContext}
+          linkContext={state.linkContext}
           position={editor.position}
+          required={state.requiredFields}
           trigger={editor.trigger}
           onChange={(next, immediate = false) =>
             write(
@@ -776,9 +832,12 @@ function ListEditor({ state }: { readonly state: ListState }) {
           variants={state.variants}
           quote={state.quote}
           projectPath={state.projectPath}
+          filePath={state.assets.filePath}
           bindContext={state.bindContext}
           dataContext={state.dataContext}
+          linkContext={state.linkContext}
           position={editor.position}
+          required={state.requiredFields}
           trigger={editor.trigger}
           onChange={(item) => setEditor((current) => (current.kind === 'pending' ? { ...current, item } : current))}
           onClose={closePending}

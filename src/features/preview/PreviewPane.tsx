@@ -14,7 +14,7 @@ import { useCanvasWidthRequest, usePreviewDimensions, usePreviewSizing, type Can
 import { SizedFrame } from './SizedFrame';
 import CanvasView from './CanvasView';
 import type { DevDiagnosis } from './DevOffline';
-import type { OverlayInfo, RectMap, SpacingHover } from './PreviewOverlays';
+import type { OverlayInfo, RectMap, RenderedMark, SpacingHover } from './PreviewOverlays';
 import type { PreviewCrumb, PreviewDevice } from './PreviewToolbar';
 import { DevOffline } from './DevOffline';
 import { PreviewOverlays } from './PreviewOverlays';
@@ -53,15 +53,19 @@ interface PreviewPaneProps {
   readonly onRestart?: () => void;
   readonly selPath?: string | undefined;
   readonly navigatorSelectionTick?: number;
+  /** The copy a Navigator row named, for a node whose rows are its copies (a loop item's dynamic tag). */
+  readonly navigatorOccurrence?: number | undefined;
   readonly unhidePath?: string | undefined;
   readonly navHoverPath?: string | undefined;
   /** The ::before or ::after row hovered in the navigator, of `navHoverPath`. */
   readonly navHoverPseudo?: PseudoLayer | undefined;
   /** The selection's ::before or ::after layer, when one is picked. */
   readonly selPseudo?: PseudoLayer | undefined;
-  readonly overlayInfo?: (path: string) => OverlayInfo | undefined;
+  readonly overlayInfo?: (path: string, occurrence?: number) => OverlayInfo | undefined;
   readonly onSelectPath?: (path: string | undefined, info: CanvasSelectInfo) => void;
   readonly canvasPathOf?: PreviewRuntimeProps['canvasPathOf'];
+  readonly wordHolderPaths?: PreviewRuntimeProps['wordHolderPaths'];
+  readonly closedPaths?: PreviewRuntimeProps['closedPaths'];
   /**
    * A node that stands for the whole page as shown (the component canvas's <html> root): it is outlined around the
    * pane's viewport at every hover, selection and re-measure, never around the box the frame measures for it.
@@ -69,6 +73,8 @@ interface PreviewPaneProps {
   readonly canvasWholePath?: string | undefined;
   readonly onContextPath?: NonNullable<PreviewRuntimeProps['onContextPath']>;
   readonly onOpenPath?: (path: string | undefined, occurrence: number) => void;
+  /** A component the selection renders at the clicked place, outlined and named with its own open button. */
+  readonly rendered?: RenderedMark | undefined;
   readonly onEditImage?: PreviewRuntimeProps['onEditImage'];
   readonly onCloseImage?: PreviewRuntimeProps['onCloseImage'];
   readonly judgeEvent: JudgeCanvasEvent;
@@ -303,6 +309,7 @@ function DesignPreview({
           focusWhole={props.focusWhole ?? false}
           {...(props.overlayInfo === undefined ? {} : { overlayInfo: props.overlayInfo })}
           onOpenComponent={props.onOpenPath}
+          rendered={props.rendered}
           pathScope={props.pathScope ?? ''}
         />
         <CanvasDropOverlay scale={scale} overlayInfo={props.overlayInfo} />

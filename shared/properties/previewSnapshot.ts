@@ -14,8 +14,6 @@ import { assert } from '../core/assert';
 export const PREVIEW_SNAPSHOT_LIMITS = {
   /** The attempt labels a page reports (previewAttemptLabels), so a message names one of a few words. */
   attemptsMax: 6,
-  /** One snapshot's markup. A cache policy, not a limit on any project file: a larger render is shown live instead. */
-  htmlCharsMax: 3_000_000,
   /** A rendered box's side, in CSS pixels; a stage cannot be wider than the 1200 px layout, but may be tall. */
   boxPixelsMax: 100_000,
   /** Characters of a key: two 53-bit hashes in hexadecimal. */
@@ -187,7 +185,7 @@ export interface PreviewSnapshotMessage {
 
 /**
  * How a card around the component is painted. `fill` is the component's own background where its root has one, else
- * the page's: the card shows it edge to edge, so a section's colour is not a box on a grey card. `scheme` is the page's
+ * the page's: the card shows it edge to edge, so a section's color is not a box on a grey card. `scheme` is the page's
  * color-scheme: a frame whose document says another than the frame element is painted opaque by the browser.
  */
 export interface SnapshotPaint {
@@ -201,7 +199,7 @@ export const SNAPSHOT_PAINT_NONE: SnapshotPaint = { fill: 'transparent', scheme:
 const PAINT_FILL = /^(transparent|#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|color|oklch|oklab|lab|lch)\([0-9a-z.,%/\s-]{1,120}\))$/i;
 const PAINT_SCHEME = /^(normal|light|dark|light dark|dark light|only light|only dark)$/;
 
-/** A page's paint, or none when it names a colour or scheme this side does not trust. */
+/** A page's paint, or none when it names a color or scheme this side does not trust. */
 export function parseSnapshotPaint(input: unknown): SnapshotPaint {
   if (typeof input !== 'object' || input === null) {
     return SNAPSHOT_PAINT_NONE;
@@ -243,7 +241,7 @@ export function parsePreviewSnapshotMessage(input: unknown): PreviewSnapshotMess
   if (!isSnapshotKey(key) || typeof html !== 'string' || box === undefined || attempt === undefined) {
     return undefined;
   }
-  if (html.length === 0 || html.length > PREVIEW_SNAPSHOT_LIMITS.htmlCharsMax) {
+  if (html.length === 0) {
     return undefined;
   }
   return { key, html, box, attempt, paint: parseSnapshotPaint('paint' in input ? input.paint : undefined) };

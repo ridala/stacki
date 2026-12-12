@@ -39,7 +39,6 @@ import { imageDefaultChoice, imageDefaultOf } from '../../editor/imagePropDefaul
 import { itemValuesOf } from './listItemShape';
 import {
   attributeDefaultsProblem,
-  DECLARATION_LIMITS,
   defaultCode,
   numberSettingsProblem,
   optionsProblem,
@@ -338,8 +337,6 @@ function KindSettings({ form }: { readonly form: FormState }) {
           <ListField
             value={arrayText(form.options.map((option) => ({ text: option, quote: '"' })))}
             itemsMin={1}
-            itemsMax={DECLARATION_LIMITS.optionsMax}
-            valueCharsMax={DECLARATION_LIMITS.optionsMax * DECLARATION_LIMITS.optionCharsMax}
             onChange={(text) => form.setOptions(optionWords(text))}
           />
         </div>
@@ -477,7 +474,7 @@ export function NumberSettingsEditor(props: { readonly settings: NumberSettings;
   );
 }
 
-// A default's value is code when its attribute's is (`sizes`, `onclick`): coloured as that, in the field it was.
+// A default's value is code when its attribute's is (`sizes`, `onclick`): colored as that, in the field it was.
 function AttributeDefaultValue(props: {
   readonly name: string;
   readonly value: string;

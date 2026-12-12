@@ -164,8 +164,11 @@ test('only well-formed messages from this canvas are heard', () => {
   assert.equal(chrome.canvasMessage({ type, canvas: ID, event: 'sizes', frames: 'none' }, ID).sizes.size, 0);
   // A resize on the canvas: its frame, its phase, and whole bounded sizes or hug per side; anything else is not heard.
   const resize = (extra) => chrome.canvasMessage({ type, canvas: ID, event: 'resize', frame: 'variant=main', phase: 'end', ...extra }, ID)?.resize;
-  assert.deepEqual(resize({ width: 320, height: 'hug' }), { frame: 'variant=main', phase: 'end', width: 320, height: 'hug' });
-  assert.deepEqual(resize({ width: 0.5 }), { frame: 'variant=main', phase: 'end', width: undefined, height: undefined }, 'not a whole size');
+  assert.deepEqual(resize({ width: 320, height: 'hug' }), { frame: 'variant=main', kind: 'frame', phase: 'end', width: 320, height: 'hug' });
+  // A group's edge says so; any other kind is a frame's.
+  assert.equal(resize({ kind: 'group', width: 320 })?.kind, 'group');
+  assert.equal(resize({ kind: 'root', width: 320 })?.kind, 'frame');
+  assert.deepEqual(resize({ width: 0.5 }), { frame: 'variant=main', kind: 'frame', phase: 'end', width: undefined, height: undefined }, 'not a whole size');
   assert.equal(resize({ width: 99999 })?.width, undefined, 'past the bound');
   assert.equal(resize({ phase: 'drag' }), undefined, 'an unknown phase');
   assert.match(chrome.chromeScript(ID), /data\.command === 'cancelResize'/, 'the editor can cancel a resize (Escape)');
@@ -281,7 +284,6 @@ test('the surface is the canvas setting, else the site page’s own; frames are 
   assert.doesNotMatch(plain, /content-visibility/, 'paint containment would cut off the caption above a fixed frame');
   assert.doesNotMatch(plain, /data-box-selected|:hover/, 'the editor draws hover and selection');
   assert.match(chrome.chromeScript(ID), /outline-width: ' \+ thin \+ 'px/, 'outlines keep their width on screen at any zoom');
-  assert.match(chrome.chromeScript(ID), /padding-inline: ' \+ \(32 \+ extra\)/, 'a caption wider than its component widens the frame evenly');
   const { frameGapPx, subgroupGapPx, groupGapPx, captionGapPx, headingGapPx } = chrome.CHROME_LIMITS;
   assert.ok(captionGapPx < headingGapPx && headingGapPx < frameGapPx && frameGapPx < subgroupGapPx && subgroupGapPx < groupGapPx, 'each level is spaced wider');
   assert.match(plain, /data-flow="column"\] \{ flex-direction: column !important; gap: 32px/, 'groups stack on one left edge');
@@ -297,7 +299,7 @@ test('the surface is the canvas setting, else the site page’s own; frames are 
     /img\[loading="lazy"\][^;]*;\s*for \(var i = 0; i < lazy\.length; i\+\+\) lazy\[i\]\.setAttribute\('loading', 'eager'\)/,
   );
   assert.match(chrome.chromeScript(ID), /attributeFilter: \[[^\]]*'loading'/, 'an image patched back to lazy is made eager again');
-  // A colour dragged in a picker is painted at once and taken back on a cancel; a value that could end a declaration is never painted.
+  // A color dragged in a picker is painted at once and taken back on a cancel; a value that could end a declaration is never painted.
   assert.match(chrome.chromeScript(ID), /data\.command === 'paint'/);
   assert.match(chrome.chromeScript(ID), /!\/\[;\{\}<>\]\/\.test\(data\.value\)/);
   assert.match(chrome.chromeScript(ID), /data\.restore === true/);
@@ -409,7 +411,7 @@ test('the panel shows every value a frame is given as set, the code’s own fall
   assert.deepEqual(shown.props.label, { type: 'expr', value: 'frameAsset0.src' });
   assert.deepEqual(shown.props.variant, { type: 'string', value: 'main' }, 'a split value is the frame’s own');
   // A value the frame is given from a wider scope or the component defaults shows as real text, marked; the label's
-  // colour says where it comes from (canvasFrameSettings.tsx), and showing it writes nothing.
+  // color says where it comes from (canvasFrameSettings.tsx), and showing it writes nothing.
   assert.deepEqual(shown.props.heading, { type: 'string', value: 'Everywhere' }, 'a wider value shows as the field’s text');
   assert.deepEqual(shown.props.id, { type: 'string', value: 'from-defaults' }, 'a component default shows as the field’s text');
   assert.equal(shown.schema.find((field) => field.name === 'heading').default, undefined, 'the field keeps only the code’s own fallback');
@@ -584,9 +586,15 @@ test('a box around one frame lines up with its sibling boxes, at any level, and 
     ['group', 'frame'],
     'the group and its frame are both selectable',
   );
+  // A group's own fixed size is drawn on its element, flagged per side, still a page the editor parses; a hugging one
+  // carries neither (componentCanvasHugChromium measures how its frames fill it).
+  const sized = pageOf({ ...layout, frames: kept }, { groups: items(tree).map((item) => (item.kind === 'group' ? { ...item, width: 1600 } : item)) });
+  assert.match(sized, /data-depth="0"[^>]* data-fixed-width style="width: 1600px !important">/);
+  assert.doesNotMatch(sized, /data-fixed-height style/);
+  assert.doesNotMatch(source, /<stacki-group[^>]*data-fixed-width/);
+  assert.equal(parsePage(sized).editable, true);
   const css = chrome.chromeStyles('dark');
   assert.match(css, /stacki-frame\[data-frame\]\[data-captionless\]::before \{ visibility: hidden !important; \}/);
-  assert.match(chrome.chromeScript(ID), /hasAttribute\('data-captionless'\)\) \{ crowded\.push\(false\); continue; \}/, 'it crowds nothing');
 });
 
 test('the page draws its boxes as real elements the editor selects, names each by its caption, and finds every frame’s instance', () => {
@@ -666,7 +674,7 @@ test('each level is laid out on its own element, so none reaches another’s', (
   assert.match(css, /html\[data-stacki-ready\] > body stacki-group\[data-arrange="column"\] \{ flex-direction: column !important; \}/);
   assert.match(css, /html\[data-stacki-ready\]\[data-stacki-arrange="column"\] > body \{ flex-direction: column !important; \}/);
   assert.doesNotMatch(css, /\[data-stacki-arrange="[a-z]+"\] > body stacki-group/, 'no rule of the canvas’s reaches into a group');
-  // Captions keep their size on screen: the script writes their type for the zoom, and hides those that crowd.
+  // Captions keep their size on screen: the script writes their type and room for the zoom, and hides any too small.
   const script = chrome.chromeScript(ID);
   assert.match(script, /function crowd\(scale\)/);
   assert.match(script, /data-crowded/);

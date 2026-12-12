@@ -7,20 +7,12 @@
 //
 // CMS values are plain data, never code (Astro does not evaluate expressions in
 // collection data), so code access is off: there is no data-binding handle and
-// no `{}` beside a plain field's name. A colour keeps its `{}`, which opens a
+// no `{}` beside a plain field's name. A color keeps its `{}`, which opens a
 // plain box for a value the picker cannot show.
-//
-// A prop field holds what fits in a source attribute (LIMITS.attrCharsMax). A
-// CMS text can be far longer (a sermon transcript), so text past that limit
-// gets the same growing box outside PropField instead of breaking it.
 import { useContext, useState, type ReactNode } from 'react';
-import { assert } from '../../../shared/core/assert';
-import { LIMITS } from '../../../shared/core/limits';
-import { REMOTE_SCHEMA_LIMITS } from '../../../shared/properties/cmsRemoteSchema';
-import AutoTextarea from '../../ui/AutoTextarea';
 import type { Attr } from '../../../shared/page/pageNodeTypes';
 import { CodeAccess } from '../../ui/CodeAccess';
-import { DropletIcon, FieldSwitchIcon, TextIcon } from '../../ui/Icons';
+import { DropletIcon, FieldSwitchIcon } from '../../ui/Icons';
 import { CmsColorInput } from './CmsColorInput';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { CSS_COLOR } from './cmsSchema';
@@ -52,14 +44,10 @@ export function CmsPropField(props: {
   const text = value === undefined ? undefined : String(value);
   const suggested = kind === 'string' ? suggestedOptions(props.name, text) : [];
   const options = props.options.length > 0 ? props.options : suggested;
-  assert(options.length <= 256, 'A CMS field offers a dropdown’s worth of choices');
   const type = options.length > 0 ? 'enum' : kind;
   const color = kind === 'string' && options.length === 0 && looksLikeColor(props.name, text);
   if (color) {
     return <CmsColorField {...props} value={text ?? ''} />;
-  }
-  if (text !== undefined && text.length > LIMITS.attrCharsMax) {
-    return <CmsLongText {...props} value={text} />;
   }
   if (kind === 'boolean') {
     // A CMS switch is on or off, so it is a toggle rather than a True/False pair.
@@ -106,7 +94,7 @@ export function CmsPropField(props: {
   );
 }
 
-// A colour field: the picker, or with `{}` a plain box for any other value,
+// A color field: the picker, or with `{}` a plain box for any other value,
 // as a prop dropdown has (a CMS may hold `transparent` or a variable there).
 function CmsColorField(props: {
   readonly name: string;
@@ -123,7 +111,7 @@ function CmsColorField(props: {
       help={props.help}
       icon={<DropletIcon size={12} />}
       set={props.value !== ''}
-      plain={{ on: plain, onToggle: () => setPlain(!plain), useTitle: translate('cms.prop.useColourPicker') }}
+      plain={{ on: plain, onToggle: () => setPlain(!plain), useTitle: translate('cms.prop.useColorPicker') }}
     >
       {plain ? (
         <input value={props.value} onChange={(event) => change(event.target.value)} />
@@ -134,29 +122,7 @@ function CmsColorField(props: {
   );
 }
 
-// Text longer than a prop field holds: the growing box PropField shows for
-// prose, under the same label row, bounded by what a CMS value may hold.
-function CmsLongText(props: {
-  readonly name: string;
-  readonly help: string;
-  readonly value: string;
-  readonly onChange: (value: CmsScalar | undefined) => void;
-}) {
-  assert(props.value.length > LIMITS.attrCharsMax, 'Long CMS text is past a prop field');
-  assert(LIMITS.attrCharsMax < REMOTE_SCHEMA_LIMITS.valueCharsMax, 'A CMS value holds more than an attribute');
-  return (
-    <CmsFieldFrame name={props.name} help={props.help} icon={<TextIcon size={12} />} set>
-      <AutoTextarea
-        value={props.value}
-        minRows={3}
-        maxLength={REMOTE_SCHEMA_LIMITS.valueCharsMax}
-        onChange={(event) => props.onChange(event.target.value === '' ? undefined : event.target.value)}
-      />
-    </CmsFieldFrame>
-  );
-}
-
-// A CSS colour (hex, rgb, hsl and the like), or an empty field named for a colour ("Main colour").
+// A CSS color (hex, rgb, hsl and the like), or an empty field named for a color ("Main color").
 function looksLikeColor(name: string, text: string | undefined): boolean {
   if (text !== undefined && text !== '') {
     return CSS_COLOR.test(text.trim());

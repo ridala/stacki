@@ -15,7 +15,12 @@ import { desktopDefaultsHost, relativeComponentPath } from '../../features/compo
 import { FieldEditingContext, type FieldEditingHost } from '../../features/componentProperties/PropertyEditingSettings';
 import { editingOffered, withEditingFieldMoved, withFieldEditing } from '../../../shared/properties/componentDefaults';
 import { useDesktopComponentCanvas } from '../state/useDesktopComponentCanvas';
-import { ComponentCanvasContext, useComponentCanvas, type ComponentCanvasControl } from '../../features/preview/componentCanvas/componentCanvasSession';
+import {
+  ComponentCanvasContext,
+  frameSettingsShown,
+  useComponentCanvas,
+  type ComponentCanvasControl,
+} from '../../features/preview/componentCanvas/componentCanvasSession';
 import { ComponentCanvasFramePopup } from '../../features/preview/componentCanvas/ComponentCanvasFramePopup';
 import { canvasNavigatorView } from './canvasFrameSettings';
 import { ComponentCanvasBack, ComponentCanvasZoom } from '../../features/preview/componentCanvas/ComponentCanvasControls';
@@ -31,6 +36,7 @@ import ComponentPropertiesPanel from '../../features/componentProperties/Compone
 import PagesPanel from '../../features/pages/PagesPanel';
 import { usePageBulkRemoveHost } from './pageBulkRemoveDesktop';
 import { ConnectSanity } from '../../features/cmsConnections/ConnectSanity';
+import { prewarmSanitySite } from '../../features/cms/sanitySite/sanitySiteCache';
 import PalettePanel from '../../features/palette/PalettePanel';
 import { requestBuildComponent, requestWrapFrameworkComponent } from '../../lib/agentTasks';
 import AddElementsPanel from '../../features/palette/AddElementsPanel';
@@ -76,7 +82,7 @@ import { parseExplorerPath, type ExplorerPath } from '../../../shared/ipc/fileEx
 import { FileChangePanelPortal } from '../../features/files/FileChangePanel';
 import { useFileChanges } from '../../features/files/useFileChanges';
 import type { Translator } from '../../lib/i18n/localeContext';
-import { CmsPanel, VariablesPanel, CodePanel, SelectorsPanel, ProjectSettingsPanel, preloadPanels } from '../appPanels';
+import { CmsPanel, VariablesPanel, CodePanel, SelectorsPanel, ProjectSettingsPanel, SanitySiteBrowser, SanitySiteRow, preloadPanels } from '../appPanels';
 import { canvasPageOf, findEditorNodeById } from '../../editor/pageState';
 import { parsePseudoLayerTarget } from '../../../shared/page/pseudoElements';
 import { projectRelative, type VariablePlace } from '../../editor/variablePlace';
@@ -96,7 +102,7 @@ import { ServerStatusDot } from '../../features/preview/server/ServerStatusDot';
 import { previewReloadAsked, useSupervision } from '../../features/preview/previewSupervisorBus';
 import { usePreviewSizing } from '../../features/preview/usePreviewSizing';
 import { useProjectBreakpoints } from '../../ipc/useProjectBreakpoints';
-import { prefetchPanels, prefetchTimeline } from './panelPrefetch';
+import { prefetchLater, prefetchPanels, prefetchTimeline } from './panelPrefetch';
 import { useLiveInsertables } from './useLiveInsertables';
 import { CanvasPane, CanvasCovers, OldVersionCover, RightPanel, CodeWindowHost, ConflictNotice, BusyOverlay, pickPseudo } from './AppPanes';
 import { selectedPseudo } from '../model/selectionStructure';
@@ -150,6 +156,8 @@ export function AppShell({ app }: { readonly app: ShellView }) {
   }, [setLeftTab]);
   // The other panels' chunks and first reads, so each opens on its content the first time.
   useEffect(() => prefetchPanels({ projectPath, preloadChunks: preloadPanels, hostReads: desktopPanelReads(projectPath) }), [projectPath]);
+  // Whether the site already uses Sanity, so the CMS panel's first open draws its Sanity row in its first frame.
+  useEffect(() => prefetchLater(() => prewarmSanitySiteChunks(projectPath)), [projectPath]);
   const gitRepository = app.gitInfo?.isRepo ? app.gitInfo : undefined;
   const gitBranch = gitRepository?.branch;
   const gitHead = gitRepository?.head;
@@ -281,9 +289,10 @@ export function AppShell({ app }: { readonly app: ShellView }) {
 // stays the ordinary Style and Settings panel throughout; drilling into a component inside a frame hides this too.
 function CanvasFramePopup({ canvas }: { readonly canvas: ComponentCanvasControl }) {
   const state = canvas.state;
-  // Frame settings speak of the selected frame (the instance selected on the canvas page, or the one opened inside), so
-  // they show at any depth; minimized, their header stays, and expands them again.
-  if (state.kind !== 'open') {
+  // Frame settings speak of the selected box (a frame's or a group's) or the canvas root, at any depth; minimized, their
+  // header stays, and expands them again. With the component itself selected (on the canvas, in the Navigator, or opened
+  // inside) they are not offered: its settings are its props, in the Settings panel (frameSettingsShown).
+  if (state.kind !== 'open' || !frameSettingsShown(state)) {
     return undefined;
   }
   return <CanvasSwatches>{<ComponentCanvasFramePopup canvas={canvas} state={state} />}</CanvasSwatches>;
@@ -329,6 +338,11 @@ function desktopPanelReads(projectPath: string): ReadonlyArray<() => Promise<voi
     // The login behind Settings → Roles comes from `gh auth status`, about a second: read it before the tab opens.
     () => prewarmProjectRoles(projectPath),
   ];
+}
+
+// The site's Sanity detection and the chunk that draws it, so the CMS panel's first open shows its Sanity row at once.
+async function prewarmSanitySiteChunks(projectPath: string): Promise<void> {
+  await Promise.all([SanitySiteRow.preload(), SanitySiteBrowser.preload(), prewarmSanitySite(projectPath)]);
 }
 
 /** Whether a CMS collection or item covers the canvas (CanvasCovers). */
@@ -457,6 +471,7 @@ export function TitleBar({ app }: { readonly app: ShellView }) {
           saveState={app.pageState?.save}
           repository={app.gitInfo}
           onOpenBranches={() => app.setLeftTab('history')}
+          onOpenAudits={() => app.setLeftTab('audits')}
           withBranchChange={app.withBranchChange}
           onBranchSwitched={app.reloadFromDisk}
           beforeBranch={<TitleBarPull />}
@@ -1170,6 +1185,12 @@ export function CmsTab({ app }: { readonly app: ShellView }) {
         app.setCmsSettings(true);
       }}
       onConnect={() => openAppSettings('cms')}
+      detectedSource={{
+        row: (input) => <SanitySiteRow {...input} />,
+        browser: (input) => (
+          <SanitySiteBrowser {...input} connect={(connect) => <ConnectSanity {...connect} />} onOpenFile={(rel) => void app.openProjectFile(rel)} />
+        ),
+      }}
       showToast={app.showToast}
       // A data file's gear opens its settings in the main view, in place of whatever was open there.
       onNavigate={() => app.setCmsFileSettings(undefined)}

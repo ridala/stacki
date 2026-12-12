@@ -45,6 +45,182 @@ Use an isolated checkout when other tasks are editing the working directory. Mat
 Studio, Studio release manifest, and npm starter versions. Never move an existing release tag to
 include later changes.
 
+## 1.4.32
+
+- Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.32.
+- **Features**
+  - cms: upload a video field to Bunny Stream, as an image is uploaded
+  - cms: drag entries of a collection ordered by an order field (#149)
+- **Fixes**
+  - cms: allow Bunny's TUS host in Studio, remount the video chooser
+  - remove fixed caps on user content for any-size sites (152)
+  - security: close copy-guard bypass, update vulnerable deps
+  - cms: clean up Bunny Stream video upload (#151)
+  - finish removing user-content caps (152 follow-ups)
+- **Performance**
+  - props: make the variant dropdown preview fast
+
+## 1.4.31
+
+- Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.31.
+- **Features**
+  - structure: wrap in a div or link with ⌘⌥G and ⌘⌥A
+  - audits: rename lint audits, with clearer audit rows
+  - cms: show Sanity type names and icons, at any field depth
+  - navigator: show comments beside a condition's markup as items
+- **Fixes**
+  - ui: a submenu row's tip sits beside the submenu
+  - deps: move node-gyp to 13.2 so every copy of tar is patched
+  - canvas: full-height pages, true viewport units, component tags
+  - props: spread tags sit inside fields; the entry picker says Home
+  - editor: select added elements, open on Home, keep files open
+- **Changes under the hood**
+  - spell color the American way everywhere
+- **CI and build**
+  - studio: ship the new shared files within the file budget
+- **Maintenance**
+  - agents: refuse recursive copies of the whole checkout
+
+## 1.4.30
+
+- Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.30.
+- **Features**
+  - ai: show turns added to a session outside Stacki
+  - preview: component canvas frames hug their components
+  - cms: show a site's Sanity before it is connected
+  - audits: silence and restore findings; faster, clearer tool runs
+- **Fixes**
+  - audits: scan a property's trailing comments without a regex
+  - ai: skill places for every agent; no crash on an unmatched /query
+  - windows: async asset listing and three nightly suites (#143)
+  - studio: let an idle Cloudflare container sleep (#145)
+  - ui: chip icons and the branch dot take their chip's color
+  - props: Other files is one flat list, without kind labels
+
+## 1.4.29
+
+- Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.29.
+- **Features**
+  - lint-audits: Oxlint as a fourth tool, Vite projects only
+  - variables: List / Tree view of the Variables panel's files
+- **Fixes**
+  - ai: show Codex Plan mode questions in chat
+  - ai: start OpenCode's native exe on Windows; no double quoting
+  - ai: draw Codex question controls with Stacki fills, not borders
+  - audits: the panel's add card offers ESLint, Stylelint, Lighthouse
+
+## 1.4.28
+
+- Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.28.
+- **Features**
+  - lint-audits: contract for the project's own lint audits
+  - lint-audits: main-process status, runs, plans and writes
+  - ui: the app's own checkbox, drawn with fills, not the OS's
+  - lint-audits: the project's ESLint, Stylelint, Lighthouse in Audits
+  - lint-audits: a rule's description moves into an (i) tooltip
+  - ui: exclamation-circle icon; a dropdown row can draw a tag
+  - lint-audits: an add carries the severity chosen for each rule
+  - lint-audits: severity tags with icons; choose one before adding
+  - lint-audits: run ESLint and Stylelint when the site builds
+  - audits: "Run when the site builds" and the build-stopped toast
+  - pages: a new page's file name and URL are a lower-case slug
+  - audits: clearer install review with the tools' own marks
+  - lint-audits: recommended Stylelint nesting depth is 5
+  - lint-audits: drop z-index and vendor-prefix recommended audits
+  - audits: recommended lint audits for the moved built-in checks
+  - lint-audits: group the recommended picker by category
+- **Fixes**
+  - assets: read a folder a few entries at a time, yielding between
+  - release: the digest names a Studio check's failed command
+  - policy: Studio test batches get their own, longer time limit
+  - preview: say why a dev server ended before it was ready
+  - ai: run OpenCode's npm shim as Node on Windows
+  - audits: one Install, in the setup row, not also in the build card
+  - audits: unique test name; list build-gate.json as not settable
+  - audits: lighter ink on the severity tags for 7:1 contrast
+  - audits: plan each later install again after the one before it
+  - blocks: ask before adding a CMS key; every Settings write undoes
+  - ui: escape backslashes in one pass with Markdown marks (scan 201)
+  - code: a go-to's column counts in the source, moved onto the view
+  - lint-audits: findings jump to the exact code and page they name
+  - lint-audits: read TypeScript and skip generated folders
+  - lint-audits: remove a duplicated entry opener from the merge
+  - audits: install note as a tooltip; Windows-safe lint tests
+- **Changes under the hood**
+  - cli: remove the stacki audits commands and their MCP tools
+  - audits: remove custom audits; keep a leftover file as is
+  - audits: remove the built-in checks the lint tools cover
+- **Documentation**
+  - lint-audits: feature map, contract section and coverage
+  - lint-audits: what the panel and Settings show and do
+  - lint-audits: when the site builds, and where it takes effect
+  - audits: custom audits are retired; what a leftover file does
+  - lint-audits: recommended Stylelint set after the drops
+  - audits: which built-in checks moved to the lint tools, and why
+
+## 1.4.27
+
+- Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.27.
+- **Features**
+  - blocks: one Block tag in the Navigator; section fields as chips
+  - navigator: a loop's returned condition is a condition row
+  - blocks: Not set, required and read-only states; chip kinds
+  - blocks: a prop the CMS item leaves out is an empty, dimmed field
+- **Fixes**
+  - ui: double backslashes through one callback (code scanning 201)
+  - apps: marketplace downloads skip the GitHub API; explain a 403
+  - engine: a returned branch takes no second root; callback cond spans
+
+## 1.4.26
+
+- Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.26.
+- **Features**
+  - ai: open an earlier Claude Code session as a chat
+  - apps: history.step makes one undo step of several changes
+  - preview: restart for the files the Astro config imports
+  - preview: keep the preview running when the Astro config breaks
+  - ai: Gemini and Antigravity in the AI chat panel
+  - frontmatter: edit lists of records with names and code in fields
+  - canvas: a Fragment's words select it, as a loop's do
+  - canvas: Frame settings start at All frames; Layout label marks set
+  - canvas: groups hug or fix their size; frames fill their group
+  - props: structured data is one item's fields or the list editor
+  - blocks: read which component each loop item's dynamic tag renders
+  - blocks: loop items show as their components; edits go to CMS
+  - blocks: wrappers, built lists, collections and Astro.props
+  - ai: OpenCode in the AI chat panel
+- **Fixes**
+  - format: drop the project root from a crash in every spelling
+  - ai: the context panel is opaque
+  - main: wait until the touch request is written, not two loop turns
+  - test: hold the canvas Fit probe to its viewport and screen sizes
+  - shortcuts: name a key press by one rule in editor and app frames
+  - robots: size the access menus to their words, any font or language
+  - markdown: escape backslashes in written imports and before MDX tags
+  - markdown: read an MDX image import's path as the literal it is
+  - git: reset the commit type after a commit; give scope a row
+  - git: Commit button and Changes count answer from one status read
+  - style: selector box lists only styled selectors and the typed one
+  - canvas: Apply to is This frame or All frames at the box's depth
+  - ai: Gemini tests wait on state; Studio allows the two install pages
+  - studio: ship 2,933 release files by leaving out repo-only ones
+  - i18n: mark record words that are spelled as in English
+  - welcome: drop the path tooltip on recent project cards
+  - canvas: hugging frames keep their size under the label room
+  - canvas: label room follows the zoom; drags resize the whole scope
+  - canvas: instances hover whole; groups drag; zoom keeps the layout
+  - canvas: boxes stacked share one width; a size at All frames holds
+  - props: a Select's option words are a plain field, not rich text
+  - canvas: labels float over the layout; edge drags move nothing
+  - assets: an imported picture shows itself, not "not found"
+  - blocks: a Navigator item row selects its copy on the canvas
+  - ai: OpenCode with no provider is ready, so its free models work
+  - props: an empty alias map beats the @/ convention; native temp path
+- **Changes under the hood**
+  - frontmatter: edit lists of records with the props list editor
+- **CI and build**
+  - apps: regenerate the app UI kit bundle after the merges
+
 ## 1.4.25
 
 - Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.25.
@@ -361,7 +537,7 @@ include later changes.
   - merge: regenerate the app UI kit bundle
   - build: regenerate the app UI kit bundle
   - studio: review the hosts the web source steps name
-  - packages: neutral section headings; colour only on marks
+  - packages: neutral section headings; color only on marks
   - studio: wrap the long allowed-host line Prettier flags
 - **Reverts**
   - git: take the first grey Git tab dot out of the integration
@@ -472,7 +648,7 @@ include later changes.
   - ai: add selected code to chat and keep every chip once sent
   - git: mark changed files in Files and list them under commit
   - ai: run every comment pin at once, beside anything running
-  - files: give each file type its own Central icon and colour
+  - files: give each file type its own Central icon and color
 - **Fixes**
   - terminal: built xterm no longer freezes on a mode query
   - canvas: show direction arrows for the Layout choices
@@ -564,11 +740,11 @@ include later changes.
   - publish: show the Netlify mark for the Netlify provider
   - files: give .astro files the Astro mark
   - canvas: frame size applies to all frames, with overrides kept
-  - canvas: a background colour paints live while it is dragged
+  - canvas: a background color paints live while it is dragged
   - canvas: drag a frame's edge to resize it
   - design: offer Design mode on macOS only, labelled experimental
   - design: unlink a component into the elements it renders
-  - canvas: Mixed fields, frame layout, live colours, steady labels
+  - canvas: Mixed fields, frame layout, live colors, steady labels
 - **Fixes**
   - studio: scan files Studio cannot edit instead of failing
   - preview: a click on the all-breakpoints canvas keeps auto-fit
@@ -579,7 +755,7 @@ include later changes.
   - style: show wider sibling query values in a narrower query view
   - audits: refuse unused CLI flags and skip commented styles
   - audits: survive huge pages and back-to-back settings saves
-  - audits: never read a url() fragment as a raw colour
+  - audits: never read a url() fragment as a raw color
   - ai: bound emoji titles and keep events after a torn line
   - canvas: restore the rich text files f269d404 rolled back
   - canvas: rich text editing holds through the real app
@@ -670,7 +846,7 @@ include later changes.
   - merge: meet the assertion floor and scale Design mode's timings
   - canvas: menu undo takes back placed images, dividers and lists
   - canvas: labels mark what a frame is given; empty fields stay empty
-  - ui: a colour swatch keeps its look under the pointer
+  - ui: a color swatch keeps its look under the pointer
   - props: removing a rich text image removes the import Stacki added
   - design: satisfy the interface checks the whole tree holds
   - design: keep the person's page, and answer the owner's reports
@@ -852,7 +1028,7 @@ include later changes.
 - Desktop, the Studio source bundle and `create-stacki` are aligned at 1.4.11.
 - **Features**
   - studio: one status row and a determinate bar on the boot screen
-  - studio-setup: colour shell commands in the install output
+  - studio-setup: color shell commands in the install output
   - rail: show the icon order reset only when the order is not default
   - update: in-app popup with live download progress
 - **Fixes**
@@ -973,7 +1149,7 @@ include later changes.
   - canvas: words over a cover image keep their double click
   - canvas: caret at the click, owner tag kept while editing prop text
   - canvas: clicks inside edited words move the caret, under a link too
-  - preview: canvas tag icon for Astro assets follows the tag colour
+  - preview: canvas tag icon for Astro assets follows the tag color
   - style: list a new component's <style> in "Add custom styles in"
   - palette: name a style move's page with / on Windows too
   - palette: Create component writes each moved @layer once
@@ -1274,7 +1450,7 @@ include later changes.
   the dark rail. Studio's chat shares the look and every part it can.
 - **Style panel**: a project with no style tags and no CSS files gets a `<style is:global>` block
   on the page and a `.class` (then `.class-2`...) on the selected element at the first style.
-  Selector chips paint in their final colours from the first frame.
+  Selector chips paint in their final colors from the first frame.
 - **Loops and props**: List props take 16 item field kinds with icons, and lists nest inside lists
   and groups (3 levels). The loop Source menu lists "Project data": arrays exported from
   `src/consts.ts` and other data modules, and JSON. A loop reading data shows purple, and the
@@ -1286,7 +1462,7 @@ include later changes.
   marketplace, and listed apps follow their GitHub releases automatically.
 - **Polish**: Central trash-can-simple and arrow-rotate-clockwise icons. The Audits panel shows
   one row per style tag with its values and an Apply button, without per-issue paragraphs, and
-  severity colours stay on hover. Value conditions have better contrast. The Variables panel
+  severity colors stay on hover. Value conditions have better contrast. The Variables panel
   starts docked and remembers its mode. The preview toolbar's taller-than-neighbours ⋯ is fixed,
   tooltips show over popups, and the account menu is a popup.
 - **The gate**: the pre-push gate now works from folders with apostrophes and respects
@@ -1662,7 +1838,7 @@ Studio source bundle and `create-stacki` were to align at 1.0.5; they align at 1
   decimals, switch with On/Off labels, attributes, list, image). Every prop shape Astro can
   express is read correctly — code-only props show "Set in code" instead of a text box — by one
   prop model all panels share. Instances mark required props, show defaults dimmed, reset a
-  prop from its label, tag deprecated props and give colour props a swatch. Saving a property
+  prop from its label, tag deprecated props and give color props a swatch. Saving a property
   unchanged no longer rewrites the file.
 - Variable chooser: scrolls with the wheel from the custom-value box; a chip opens it on its
   own variable and a pick swaps that chip only; typing `var(` or `--` suggests as you type;
@@ -1810,7 +1986,7 @@ original tag (its `create-stacki` package was published); Desktop, the Studio so
   records (a Webflow export's campus ids), offered as that collection's entries by name with
   their images. Lists show each entry's first image as its thumbnail.
 - CMS fields: a custom date and time picker; a slug that follows its document's name until it
-  is written by hand; video links shown as cards; colour functions recognised as colours;
+  is written by hand; video links shown as cards; color functions recognised as colors;
   dropdowns that choose on click rather than on hover; a richer rich-text editor with
   Markdown shortcuts as you type, cleaned-up pastes, word counts and undo through every edit; rich text that stays editable with list
   and link attributes exported by other CMSs; Sanity choices shown by their titles.
@@ -1882,7 +2058,7 @@ original tag (its `create-stacki` package was published); Desktop, the Studio so
   decrypts one only for the request that needs it; only GitHub Write or Admin collaborators may
   add or remove a connection. A local Studio keeps its connections in the user's home folder.
   Desktop and Studio answer every connected-CMS call with the same service.
-- Text fields holding a hex colour use Stacki's colour picker, with `{}` for any other value;
+- Text fields holding a hex color use Stacki's color picker, with `{}` for any other value;
   SVG files preview as pictures.
 - New dependency `@sanity/icons` (docs/dependencies.md). Desktop, the Studio source bundle and
   `create-stacki` are aligned at 0.1.95.

@@ -12,12 +12,10 @@
 import { assert } from '../core/assert';
 
 export const VALUE_ACCEPTS_LIMITS = {
-  /** Variable hops followed before giving up: a chain this long is a cycle, not a design. */
-  depthMax: 8,
-  /** `var()` references replaced in one value. */
-  substitutionsMax: 64,
-  /** A declared value longer than this is not a font weight or a variable chain. */
-  valueCharsMax: 4_096,
+  /** Variable hops followed (a cycle stops at once): the resolver recurses once per hop, and 512 stay inside a call stack. */
+  depthMax: 512,
+  /** A substituted value: Chromium treats a custom property that expands past 2 MiB as invalid (kMaxVariableBytes). */
+  valueCharsMax: 2 * 1024 * 1024,
 } as const;
 
 /** Finds the declared value of a custom property by its name without the `--`, or undefined when it is not declared. */
@@ -68,7 +66,7 @@ function acceptsFontWeight(computed: string, weightMin: number): boolean {
 }
 
 // Keywords that belong to other properties or are CSS-wide, so a variable holding one is a
-// text-transform, a text-wrap, a colour or the like, never a family list. Matched on an
+// text-transform, a text-wrap, a color or the like, never a family list. Matched on an
 // unquoted single-word item; a quoted "Normal" is a family name and passes.
 const NON_FONT_KEYWORDS: ReadonlySet<string> = new Set([
   'inherit',
@@ -147,7 +145,6 @@ const NON_FONT_KEYWORDS: ReadonlySet<string> = new Set([
   'grey',
   'brown',
 ]);
-const FONT_FAMILY_ITEMS_MAX = 32;
 const QUOTED_FAMILY = /^(?:"(?:[^"\\]|\\.)+"|'(?:[^'\\]|\\.)+')$/;
 const IDENTIFIER = /^-?[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF-]*$/;
 
@@ -155,11 +152,11 @@ const IDENTIFIER = /^-?[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF-]*$/;
  * Is `computed` a `font-family` value: a comma-separated list whose items are
  * each a quoted name, a generic family, or unquoted identifiers (`Helvetica
  * Neue`). A lone keyword of another property (`none`, `balance`, `uppercase`),
- * a CSS-wide keyword, a number, length, function, colour or leftover `var()` is not.
+ * a CSS-wide keyword, a number, length, function, color or leftover `var()` is not.
  */
 export function isValidFontFamily(computed: string): boolean {
   const items = splitTopLevel(computed.trim());
-  if (items === undefined || items.length === 0 || items.length > FONT_FAMILY_ITEMS_MAX) {
+  if (items === undefined || items.length === 0) {
     return false;
   }
   return items.every(isFamilyItem);
@@ -308,7 +305,8 @@ function substitute(value: string, lookup: VariableLookup, chain: readonly strin
     return undefined;
   }
   let result = value;
-  for (let count = 0; count <= VALUE_ACCEPTS_LIMITS.substitutionsMax; count += 1) {
+  // Each pass replaces one `var(` of the value, and a replacement holds none, so the text's length bounds the passes.
+  for (let count = 0; count <= value.length; count += 1) {
     const reference = findReference(result);
     if (reference === undefined) {
       return result;
@@ -321,6 +319,9 @@ function substitute(value: string, lookup: VariableLookup, chain: readonly strin
       return undefined;
     }
     result = result.slice(0, reference.start) + resolved + result.slice(reference.end);
+    if (result.length > VALUE_ACCEPTS_LIMITS.valueCharsMax) {
+      return undefined;
+    }
   }
   return undefined;
 }

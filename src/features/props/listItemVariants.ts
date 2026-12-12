@@ -14,6 +14,7 @@
 // list with fewer than two kinds has none here, and keeps its one-click Add
 // item. Pure, so the rules are pinned by tests without a renderer.
 
+import { PLATFORM_LIMITS } from '../../../shared/core/limits';
 import { assert } from '../../../shared/core/assert';
 import type { PropItemVariant } from '../../../shared/properties/propSchema';
 import { PROP_ITEM_VARIANTS_MAX } from '../../../shared/properties/propSchema';
@@ -165,6 +166,19 @@ export function editableShape(variant: ItemVariant | undefined): readonly ItemSh
   return shown;
 }
 
+/**
+ * Whether a text item is edited as rich text: only in a list that mixes words and images (`(string | { src; alt })[]`),
+ * where the words are prose between pictures and may carry `<em>`. Words beside any other kind are plain strings:
+ * `options: (string | { value; label })[]` holds `"Designer"`, which is one line of words a variable chip may stand in,
+ * never a paragraph (owner report: a Select's options opened a rich text editor with a Paragraph menu).
+ */
+export function richTextItems(variants: readonly ItemVariant[]): boolean {
+  if (!variants.some((variant) => variant.kind === 'text')) {
+    return false;
+  }
+  return variants.some((variant) => variant.kind === 'object' && variant.look === 'image');
+}
+
 /** What an image item's row says: its alt text, or undefined when it has none. */
 export function imageAltOf(item: Item): string | undefined {
   const alt = item.fields?.find((field) => field.key === 'alt' && field.quote !== undefined)?.text.trim();
@@ -181,7 +195,7 @@ export function imageSourceOf(item: Item, variant: ItemVariant | undefined): Ite
 }
 
 // A list editor reads at most this many items to tell its kinds; ListField bounds the list itself.
-const ITEMS_READ_MAX = 100_000;
+const ITEMS_READ_MAX = PLATFORM_LIMITS.arrayLengthMax;
 
 function objectVariant(shape: readonly ItemShapeField[], tag: { readonly key: string; readonly value: string } | undefined, index: number): ItemVariant {
   assert(shape.length > 0, 'objectVariant: an object kind has a member');
@@ -233,7 +247,9 @@ function sharedTagKey(objects: readonly (readonly ItemField[])[]): string | unde
   }
   return undefined;
 }
-const TAG_KEYS = ['type', 'kind', '_type', 'variant', 'as'] as const;
+// `@type` is how JSON-LD (schema.org structured data) names its kinds: a list of Questions is one kind, not two told
+// apart by an optional member.
+const TAG_KEYS = ['type', 'kind', '_type', '@type', 'variant', 'as'] as const;
 
 // Two kinds named alike ("Text" words and a `{ text }` object) are told apart by the object's first member.
 function uniqueNames(variants: readonly ItemVariant[]): readonly ItemVariant[] {

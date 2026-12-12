@@ -279,7 +279,8 @@ export function usePropFieldModel(props: PropFieldProps) {
         ? ''
         : propFieldPlaceholder(target, assetContext, branchDefault);
   const { name, type } = field;
-  const isSet = written !== undefined;
+  // A host that holds the value says when it is not set (propFieldExtras.ts unset): the label is never marked set then.
+  const isSet = written !== undefined && extra?.unset !== true;
   const [menuPosition, setMenuPosition] = useState<FieldPosition | undefined>(undefined);
   const [custom, setCustom] = useState(false);
   const [insertAt, setInsertAt] = useState<FieldPickerAt | undefined>(undefined);
@@ -325,9 +326,10 @@ export function usePropFieldModel(props: PropFieldProps) {
   const resetPlan: ResetPlan =
     props.spread?.underneath === true && isSet
       ? { kind: 'remove' }
-      : planReset({ field, value: written, required: required && !spreadsProps(assetContext?.siblingProps) });
+      : planReset({ field, value: isSet ? written : undefined, required: required && !spreadsProps(assetContext?.siblingProps) });
+  // A host's own Reset is always what Reset does, so the plan for clearing the field's own value never refuses it.
   const resetRefusal =
-    policy === 'preview' || resetPlan.kind !== 'disabled'
+    hostReset !== undefined || policy === 'preview' || resetPlan.kind !== 'disabled'
       ? undefined
       : translate(resetPlan.reason === 'already-default' ? 'props.control.resetAlready' : 'props.control.resetNoEmpty');
   const isColor = isColorField(props.field);
@@ -423,13 +425,13 @@ export function fieldDeprecation(field: FieldDefinition): string | undefined {
 // The `@format` words of a field that holds a file from the project: an image, a video, any other file.
 const MEDIA_FORMATS: ReadonlySet<string> = new Set(['image', 'video', 'file']);
 
-// A literal colour: hex, a colour function, or a CSS variable (a token).
+// A literal color: hex, a color function, or a CSS variable (a token).
 const COLOR_HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const COLOR_FUNCTION = /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)$/i;
 const COLOR_VARIABLE = /^var\(--[\w-]+(?:\s*,[^()]*)?\)$/;
 const COLOR_NAME = /(?:^|[a-z])colou?r$/i;
 
-/** Whether text is a CSS colour a swatch can be painted with, or a token that names one. */
+/** Whether text is a CSS color a swatch can be painted with, or a token that names one. */
 export function isColorText(text: string): boolean {
   const value = text.trim();
   assert(value.length <= LIMITS.attrCharsMax, 'isColorText: value limit exceeded');
@@ -437,9 +439,9 @@ export function isColorText(text: string): boolean {
 }
 
 /**
- * A text prop that holds a colour: typed so by its Kind (`@format color`), or
- * named for one (`color`, `accentColour`) with a colour for its default. The
- * name alone is not enough — `color="primary"` is a word, not a colour.
+ * A text prop that holds a color: typed so by its Kind (`@format color`), or
+ * named for one (`color`, `accentColor`) with a color for its default. The
+ * name alone is not enough — `color="primary"` is a word, not a color.
  */
 export function isColorField(field: FieldDefinition): boolean {
   if (field.type !== 'string' && field.type !== 'other') {
@@ -685,7 +687,7 @@ export function numberStepped(field: FieldDefinition, base: number, direction: 1
   return String(stepped);
 }
 
-/** A colour as the six-digit hex the platform picker takes, or undefined when it is not a hex colour. */
+/** A color as the six-digit hex the platform picker takes, or undefined when it is not a hex color. */
 export function hexOfColor(text: string): string | undefined {
   const match = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text.trim()) ?? undefined;
   const digits = match?.[1];

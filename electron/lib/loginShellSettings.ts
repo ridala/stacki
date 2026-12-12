@@ -76,6 +76,46 @@ export const SIGN_IN_SETTINGS: Readonly<Record<AgentId, readonly string[]>> = {
     'SSL_CERT_FILE',
     ...PROXY_NAMES,
   ],
+  // Gemini CLI's own sign-in routes (packages/core/src/core/contentGenerator.ts, v0.72.0): a Gemini or Google key, Vertex
+  // AI with its project and location, or Code Assist; GEMINI_CLI_HOME moves its ~/.gemini folder.
+  gemini: [
+    'GEMINI_API_KEY',
+    'GOOGLE_API_KEY',
+    'GOOGLE_GENAI_USE_VERTEXAI',
+    'GOOGLE_GENAI_USE_GCA',
+    'GOOGLE_CLOUD_PROJECT',
+    'GOOGLE_CLOUD_LOCATION',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    'GEMINI_CLI_HOME',
+    'NODE_EXTRA_CA_CERTS',
+    ...PROXY_NAMES,
+  ],
+  // Antigravity CLI: a Gemini key (with `modelProvider: "gemini"` in its settings) or Google Cloud's own credentials
+  // (https://antigravity.google/docs/cli/reference). Its account sign-in is in the system keychain, not a variable.
+  antigravity: ['GEMINI_API_KEY', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_APPLICATION_CREDENTIALS', ...PROXY_NAMES],
+  // OpenCode reads a provider's variable from the process it runs in (https://opencode.ai/docs/cli/providers/, the
+  // "Environment" method, and /docs/providers/): the documented ones, the two keys its own examples use, the Bedrock
+  // key pair beside the documented key id, and its switch for free models (/docs/models/). A provider configured to
+  // read some other variable cannot be listed here.
+  opencode: [
+    'ANTHROPIC_API_KEY',
+    'OPENAI_API_KEY',
+    'OPENROUTER_API_KEY',
+    'AWS_BEARER_TOKEN_BEDROCK',
+    'AWS_PROFILE',
+    'AWS_ACCESS_KEY_ID',
+    'AWS_SECRET_ACCESS_KEY',
+    'AWS_REGION',
+    'AWS_DEFAULT_REGION',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    'GOOGLE_VERTEX_PROJECT',
+    'GOOGLE_CLOUD_PROJECT',
+    'GOOGLE_VERTEX_LOCATION',
+    'GOOGLE_CLOUD_LOCATION',
+    'AZURE_RESOURCE_NAME',
+    'OPENCODE_DISABLE_FREE_MODELS',
+    ...PROXY_NAMES,
+  ],
 };
 
 /** Every name any agent may take: what is kept from the shell's answer. Everything else is dropped as it is read. */
@@ -155,7 +195,7 @@ export function readLoginShell(request: LoginShellRequest): Promise<LoginShellRe
         // Its own session: an interactive shell with no terminal must not reach for the app's.
         detached: true,
         stdio: ['ignore', 'pipe', 'ignore'],
-        // Quieter startup files: no colours, pagers or update prompts.
+        // Quieter startup files: no colors, pagers or update prompts.
         env: { ...request.environment, TERM: 'dumb', DISABLE_AUTO_UPDATE: 'true' },
       });
     } catch {

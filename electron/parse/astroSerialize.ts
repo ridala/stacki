@@ -4,7 +4,7 @@
 
 import { parseSerializeNodes } from './astroParserValidation';
 import { collapseText, encodeText, textValue } from '../../shared/page/htmlText';
-import type { Attr } from '../../shared/page/pageNode';
+import type { Attr, CondGuard } from '../../shared/page/pageNode';
 import { assert } from '../../shared/core/assert';
 import { LIMITS } from '../../shared/core/limits';
 import type { ParserNode, MapNode, CondNode, FunctionNode, ValueNode } from './astroParserTypes';
@@ -12,6 +12,7 @@ import { serializeCodeWithMarkup, serializeMapCallback } from './astroMapSeriali
 import { attrsAsWritten, serializeAttrs, required } from './astroAttrs';
 import { normalizeHead, blockHead, readBlockLoop } from './astroScan';
 import { parseLoopHead } from '../../shared/page/loopSource';
+import { asMarkupComment, branchParts, isScriptComment, scriptCommentText } from './astroCommentSerialize';
 
 // The unit of a printed comparison. Edits compare two printings of a node and
 // place the difference on the file's bytes, so these must stay the printer's own
@@ -242,7 +243,13 @@ function serializeCondBody(node: CondNode, indent: string, lines: string[], dept
   const kidsOf = (i: number) => node.children?.[i]?.children || [];
   const thenKids = kidsOf(0);
   const elseKids = node.op === '&&' ? undefined : kidsOf(1);
-  const chained = elseKids && elseKids.length === 1 && elseKids[0]?.kind === 'cond' ? elseKids[0] : undefined;
+  const elseParts = branchParts(elseKids ?? []);
+  const chained = elseParts.body.length === 1 && elseParts.body[0]?.kind === 'cond' ? elseParts.body[0] : undefined;
+  const comments = (kids: readonly ParserNode[], at: string) => {
+    for (const comment of kids.filter(isScriptComment)) {
+      lines.push(at + scriptCommentText(comment));
+    }
+  };
   // `()` is a syntax error, so a branch holding nothing is written as `null` —
   // the same thing a hand-written conditional does.
   const tail = elseKids === undefined ? '' : chained ? ' :' : elseKids.length ? ' : (' : ' : null';
@@ -250,7 +257,18 @@ function serializeCondBody(node: CondNode, indent: string, lines: string[], dept
   // A branch's parens are JS, not JSX: an expression goes in there as itself.
   // `{heading}` would be a block, and `{ a: 1 }` an object — neither is what
   // the author wrote.
-  const branchOut = (kids: readonly ParserNode[], at: string) => {
+  const branchOut = (all: readonly ParserNode[], at: string) => {
+    const { lead, body, trail } = branchParts(all);
+    comments(lead, at);
+    // Comments left with nothing to stand beside still need a value: `( /* c */ )` does not parse.
+    if (body.length === 0) {
+      lines.push(at + 'null');
+    } else {
+      markupOut(body, at);
+    }
+    comments(trail, at);
+  };
+  const markupOut = (kids: readonly ParserNode[], at: string) => {
     if (kids.length === 1 && kids[0]?.kind === 'expr') {
       const raw = String(kids[0].value ?? '')
         .trim()
@@ -270,7 +288,7 @@ function serializeCondBody(node: CondNode, indent: string, lines: string[], dept
       return;
     }
     for (const child of kids) {
-      serializeNode(child, at, lines, depth + 2, unit);
+      serializeNode(asMarkupComment(child), at, lines, depth + 2, unit);
     }
   };
   if (thenKids.length) {
@@ -281,7 +299,9 @@ function serializeCondBody(node: CondNode, indent: string, lines: string[], dept
     lines.push(indent + head + 'null' + tail);
   }
   if (chained) {
+    comments(elseParts.lead, indent);
     serializeCondBody(chained, indent, lines, depth + 2, unit);
+    comments(elseParts.trail, indent);
   } else if (elseKids && elseKids.length) {
     branchOut(elseKids, indent + unit);
     lines.push(indent + ')');
@@ -330,6 +350,9 @@ export function serializeNode(node: ParserNode, indent: string, lines: string[],
         }
         return;
       }
+      if (node.guard !== undefined) {
+        return serializeGuard(node, node.guard, indent, lines, depth, unit);
+      }
       lines.push(indent + '{');
       serializeCondBody(node, indent + unit, lines, depth, unit);
       lines.push(indent + '}');
@@ -343,6 +366,10 @@ export function serializeNode(node: ParserNode, indent: string, lines: string[],
       }
       return;
     case 'comment':
+      if (isScriptComment(node)) {
+        lines.push(indent + scriptCommentText(node));
+        return;
+      }
       lines.push(node.jsx ? `${indent}{/*${node.value}*/}` : `${indent}<!--${node.value}-->`);
       return;
     case 'raw-line':
@@ -361,7 +388,7 @@ export function serializeNodes(input: readonly unknown[], unit: string = PRINT_I
   const nodes = parseSerializeNodes(input);
   const lines: string[] = [];
   for (const node of nodes) {
-    serializeNode(node, '', lines, 0, unit);
+    serializeNode(asMarkupComment(node), '', lines, 0, unit);
   }
   return lines.join('\n') + '\n';
 }
@@ -379,8 +406,10 @@ function serializeNodeCallback(node: MapNode, indent: string, lines: string[], d
     node,
     (child) => {
       const rendered: string[] = [];
-      serializeNode(child, '', rendered, depth + 1, unit);
-      const root = rootUnder(rendered, written);
+      serializeNode(asTemplateCondition(child), '', rendered, depth + 1, unit);
+      // A condition the callback returns its markup through stands where JavaScript is: an expression without the
+      // braces it prints in, a guard as the statements it prints as.
+      const root = rootUnder(markupIsMarkup(child) || isGuard(child) ? rendered : withoutBraces(rendered.join('\n')).split('\n'), written);
       written += root;
       return root;
     },
@@ -390,6 +419,44 @@ function serializeNodeCallback(node: MapNode, indent: string, lines: string[], d
       return dedented;
     },
   );
+  pushWritten(lines, indent, text);
+}
+
+// A condition a callback returns keeps the text it was written as, without braces (astroTemplate.ts
+// callbackCondition), so its span and its source agree; it prints as the template condition it reads as, in braces,
+// which the callback then takes off again.
+function asTemplateCondition(child: ParserNode): ParserNode {
+  if (child.kind !== 'cond' || isGuard(child) || child.source === undefined) {
+    return child;
+  }
+  return child.source.trimStart().startsWith('{') ? child : { ...child, source: `{${child.source}}` };
+}
+
+function isGuard(child: ParserNode): boolean {
+  return child.kind === 'cond' && child.guard !== undefined;
+}
+
+// A condition written as an early return (CondNode.guard): `if (test) return then;` and `return else`, with the
+// person's code between the pieces as it was read. A side holding nothing returns `null`, as a ternary's does; with
+// no else (the else was switched off), the final return gives `null` too. The final `;` is the callback's own code.
+function serializeGuard(node: CondNode, guard: CondGuard, indent: string, lines: string[], depth: number, unit: string): void {
+  assert(depth <= LIMITS.treeDepthMax, 'serializeGuard: depth limit');
+  const value = (index: number): string => {
+    const kids = node.children[index]?.children ?? [];
+    if (kids.length === 0) {
+      return 'null';
+    }
+    const rendered: string[] = [];
+    for (const child of kids) {
+      serializeNode(child, '', rendered, depth + 2, unit);
+    }
+    const only = kids.length === 1 ? kids[0] : undefined;
+    // A value or a nested condition is JavaScript after `return`: written without its braces.
+    const text = only !== undefined && !markupIsMarkup(only) && !isGuard(only) ? withoutBraces(rendered.join('\n')) : rendered.join('\n');
+    // Several pieces of markup are one value only in a fragment.
+    return kids.length > 1 ? `<>${text}</>` : text;
+  };
+  const text = guard.open + node.test + guard.middle + value(0) + guard.gap + (node.op === '&&' ? 'null' : value(1));
   pushWritten(lines, indent, text);
 }
 
@@ -704,13 +771,13 @@ function serializeLoopBody(node: MapNode, indent: string, lines: string[], depth
   const wrapper = loopBodyWrapper(node);
   if (wrapper === undefined) {
     for (const child of children) {
-      serializeNode(child, indent, lines, depth + 1, unit);
+      serializeNode(asMarkupComment(child), indent, lines, depth + 1, unit);
     }
     return;
   }
   lines.push(indent + (wrapper === '<>' ? '<>' : '<Fragment>'));
   for (const child of children) {
-    serializeNode(child, indent + unit, lines, depth + 1, unit);
+    serializeNode(asMarkupComment(child), indent + unit, lines, depth + 1, unit);
   }
   lines.push(indent + (wrapper === '<>' ? '</>' : '</Fragment>'));
 }
@@ -739,7 +806,7 @@ function isLoopTag(child: ParserNode): boolean {
     case 'raw':
       return true;
     case 'comment':
-      return child.jsx !== true;
+      return child.jsx !== true && child.script === undefined;
     case 'text':
     case 'expr':
     case 'raw-line':
@@ -844,7 +911,7 @@ function serializeNodeElement(
   }
   openTag('>');
   for (const child of node.children) {
-    serializeNode(child, indent + unit, lines, depth + 1, unit);
+    serializeNode(asMarkupComment(child), indent + unit, lines, depth + 1, unit);
   }
   for (let i = 0; i < (node.blankAfter || 0); i++) {
     lines.push('');

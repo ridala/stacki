@@ -17,33 +17,34 @@
 // and the two files generated from it. The generators are pure and deterministic, so whether a file
 // still matches its fields is a comparison with what the fields generate now: an edit made in either
 // file shows as "edited" and is never overwritten without the person choosing to re-sync.
+import { PLATFORM_LIMITS } from '../core/limits';
 import { assert } from '../core/assert';
 import { boolean, count, list, pathText, record, text } from '../core/boundary';
 import { err, ok, type Result } from '../core/result';
-import { AGENT_IDS, parseAgentId, type AgentId } from './ai/agentIds';
+import { DEFINITION_PROVIDERS, parseDefinitionProvider, type DefinitionProvider } from './ai/agentIds';
 import { yamlScalar } from './instructions';
 import { scanCodexToml, type TomlEntry } from './mcpToml';
 
 // The bounds live beside the parsers and the walk that enforce them (AGENTS.md §10).
 export const PROJECT_AGENT_LIMITS = {
-  /** Definitions one provider's folder lists; past it the listing says it is cut short. */
-  agentsMax: 200,
+  /** Definitions one provider's folder lists: all of them (AGENTS.md rule 11). */
+  agentsMax: PLATFORM_LIMITS.arrayLengthMax,
   /** Paired agents (`.stacki/agents/*.json`) one project keeps. */
-  pairedMax: 200,
-  /** The largest definition or source file read. */
-  fileBytesMax: 256 * 1024,
-  /** The frontmatter a Claude definition may open with. */
-  frontmatterCharsMax: 65_536,
+  pairedMax: PLATFORM_LIMITS.arrayLengthMax,
+  /** A definition or source file read. */
+  fileBytesMax: PLATFORM_LIMITS.stringUnitsMax,
+  /** The frontmatter a Claude definition opens with. */
+  frontmatterCharsMax: PLATFORM_LIMITS.stringUnitsMax,
   /** An agent's name. */
   nameCharsMax: 64,
   /** An agent's description, as Claude Code limits a skill's. */
   descriptionCharsMax: 1_024,
   /** An agent's instructions: the Claude body, the Codex `developer_instructions`. */
-  instructionsCharsMax: 100_000,
+  instructionsCharsMax: PLATFORM_LIMITS.stringUnitsMax,
   /** Tools one Claude agent lists. */
-  toolsMax: 64,
+  toolsMax: PLATFORM_LIMITS.arrayLengthMax,
   /** Characters in one tool name or rule (`Bash(git status:*)`). */
-  toolCharsMax: 128,
+  toolCharsMax: PLATFORM_LIMITS.stringUnitsMax,
   /** Characters in one model name. */
   modelCharsMax: 128,
   /** Characters of a parser's own words kept in a problem. */
@@ -51,11 +52,11 @@ export const PROJECT_AGENT_LIMITS = {
   /** Problems one definition reports. */
   problemsMax: 8,
   /** Characters in one project-relative path. */
-  pathCharsMax: 512,
+  pathCharsMax: PLATFORM_LIMITS.stringUnitsMax,
 } as const satisfies Record<string, number>;
 
 /** Where each CLI reads the project's agents, and the extension of a definition there. */
-export const AGENT_FOLDERS: Readonly<Record<AgentId, { readonly folder: string; readonly extension: string }>> = {
+export const AGENT_FOLDERS: Readonly<Record<DefinitionProvider, { readonly folder: string; readonly extension: string }>> = {
   claude: { folder: '.claude/agents', extension: '.md' },
   codex: { folder: '.codex/agents', extension: '.toml' },
 };
@@ -102,7 +103,7 @@ export interface AgentMeta {
 export type PairedFileState = 'in-sync' | 'edited' | 'missing';
 
 export interface ProjectAgent {
-  readonly provider: AgentId;
+  readonly provider: DefinitionProvider;
   /** Project-relative, `/`-separated. */
   readonly path: string;
   /** The name the CLI uses: the definition's own, else the file name without its extension. */
@@ -120,7 +121,7 @@ export interface PairedAgent {
   readonly source: string;
   /** The fields, or why the source cannot be read (then nothing is generated from it). */
   readonly fields: Result<AgentFields, AgentProblem>;
-  readonly files: Readonly<Record<AgentId, PairedFileState>>;
+  readonly files: Readonly<Record<DefinitionProvider, PairedFileState>>;
 }
 
 export interface AgentListing {
@@ -136,7 +137,7 @@ export interface AgentListing {
 // ---------------------------------------------------------------------------
 
 /** The definition path a provider's CLI reads for `name`. */
-export function agentPath(provider: AgentId, name: string): string {
+export function agentPath(provider: DefinitionProvider, name: string): string {
   assert(name.length > 0, 'agentPath: an agent has a name');
   assert(!name.includes('/'), 'agentPath: a name is one path segment');
   const place = AGENT_FOLDERS[provider];
@@ -150,8 +151,8 @@ export function agentSourcePath(name: string): string {
 }
 
 /** The provider whose CLI reads `path` as an agent, or undefined: a file directly in that provider's folder with its extension. */
-export function agentProviderOf(path: string): AgentId | undefined {
-  for (const provider of AGENT_IDS) {
+export function agentProviderOf(path: string): DefinitionProvider | undefined {
+  for (const provider of DEFINITION_PROVIDERS) {
     const place = AGENT_FOLDERS[provider];
     const prefix = `${place.folder}/`;
     if (path.startsWith(prefix)) {
@@ -568,7 +569,7 @@ export function readAgentSource(source: string, path: string): Result<AgentField
 }
 
 /** The first line of each generated file: says where it came from, so a person editing it knows the pair exists. */
-export function generatedMarker(fields: Pick<AgentFields, 'name'>, other: AgentId): string {
+export function generatedMarker(fields: Pick<AgentFields, 'name'>, other: DefinitionProvider): string {
   return `Generated by Stacki from ${agentSourcePath(fields.name)} with the ${other === 'claude' ? 'Claude' : 'Codex'} copy. Edit both in Settings > Agents.`;
 }
 
@@ -609,7 +610,7 @@ export function generateCodexAgent(fields: AgentFields): string {
 }
 
 /** The file the fields generate for `provider`. */
-export function generateAgent(fields: AgentFields, provider: AgentId): string {
+export function generateAgent(fields: AgentFields, provider: DefinitionProvider): string {
   switch (provider) {
     case 'claude':
       return generateClaudeAgent(fields);
@@ -626,7 +627,7 @@ export function generateAgent(fields: AgentFields, provider: AgentId): string {
  * Whether a paired file still says what its fields generate. Line endings are ignored, because git may
  * check a file out with CRLF on Windows; any other difference is an edit, never repaired silently.
  */
-export function pairedFileState(fields: AgentFields, provider: AgentId, onDisk: string | undefined): PairedFileState {
+export function pairedFileState(fields: AgentFields, provider: DefinitionProvider, onDisk: string | undefined): PairedFileState {
   if (onDisk === undefined) {
     return 'missing';
   }
@@ -648,7 +649,7 @@ export interface PairedFileDrift {
  * prints it before refusing). Lines are compared as multisets, so a moved line counts once each way; it is a
  * summary, not a diff. Line endings are ignored, as `pairedFileState` ignores them.
  */
-export function pairedFileDrift(fields: AgentFields, provider: AgentId, onDisk: string): PairedFileDrift {
+export function pairedFileDrift(fields: AgentFields, provider: DefinitionProvider, onDisk: string): PairedFileDrift {
   assert(onDisk.length <= PROJECT_AGENT_LIMITS.fileBytesMax, 'pairedFileDrift: the file read is within the size bound');
   const expected = generateAgent(fields, provider).split('\n');
   const actual = onDisk.replace(/\r\n/g, '\n').split('\n');
@@ -731,7 +732,7 @@ export interface AgentSaveDecision {
  */
 export function agentSaveDecision(
   listing: AgentListing,
-  request: { readonly fields: AgentFields; readonly mode: 'create' | 'update'; readonly overwrite: readonly AgentId[] },
+  request: { readonly fields: AgentFields; readonly mode: 'create' | 'update'; readonly overwrite: readonly DefinitionProvider[] },
 ): Result<AgentSaveDecision, { readonly code: AgentWriteFailure; readonly message: string }> {
   const fields = normalizeAgentFields(request.fields);
   const ownSource = agentNameProblem(fields.name) === undefined ? agentSourcePath(fields.name) : undefined;
@@ -751,7 +752,7 @@ export function agentSaveDecision(
     if (pair === undefined) {
       return err({ code: 'missing', message: `${ownSource} does not exist.` });
     }
-    for (const provider of AGENT_IDS) {
+    for (const provider of DEFINITION_PROVIDERS) {
       if (pair.files[provider] === 'edited' && !request.overwrite.includes(provider)) {
         return err({ code: 'exists', message: `${agentPath(provider, fields.name)} was edited since Stacki wrote it.` });
       }
@@ -759,9 +760,9 @@ export function agentSaveDecision(
   }
   const files = [
     { path: ownSource, text: agentSourceText(fields) },
-    ...AGENT_IDS.map((provider) => ({ path: agentPath(provider, fields.name), text: generateAgent(fields, provider) })),
+    ...DEFINITION_PROVIDERS.map((provider) => ({ path: agentPath(provider, fields.name), text: generateAgent(fields, provider) })),
   ];
-  assert(files.length === AGENT_IDS.length + 1, 'agentSaveDecision: a pair is its source and one file per CLI');
+  assert(files.length === DEFINITION_PROVIDERS.length + 1, 'agentSaveDecision: a pair is its source and one file per CLI');
   return ok({ fields, files });
 }
 
@@ -923,7 +924,7 @@ function parseProblems(input: unknown): readonly AgentProblem[] {
 function parseProjectAgent(input: unknown): ProjectAgent {
   const fields = record(input);
   const path = parseAgentFilePath(fields['path']);
-  const provider = parseAgentId(fields['provider']);
+  const provider = parseDefinitionProvider(fields['provider']);
   if (agentProviderOf(path) !== provider) {
     throw new Error(`${path} is listed under the wrong provider`);
   }
@@ -982,7 +983,7 @@ export function parseAgentListing(input: unknown): AgentListing {
   const fields = record(input);
   const agents = list(parseProjectAgent)(fields['agents']);
   const paired = list(parsePairedAgent)(fields['paired']);
-  if (agents.length > PROJECT_AGENT_LIMITS.agentsMax * AGENT_IDS.length) {
+  if (agents.length > PROJECT_AGENT_LIMITS.agentsMax * DEFINITION_PROVIDERS.length) {
     throw new Error('An agents listing exceeds its limit');
   }
   if (paired.length > PROJECT_AGENT_LIMITS.pairedMax) {
@@ -1004,7 +1005,7 @@ export function parseAgentWriteResult(input: unknown): AgentWriteResult {
   const fields = record(input);
   if (fields['ok'] === true) {
     const written = list(pathText)(record(fields['value'])['written']);
-    assert(written.length <= AGENT_IDS.length + 1, 'parseAgentWriteResult: a write touches one pair and its source at most');
+    assert(written.length <= DEFINITION_PROVIDERS.length + 1, 'parseAgentWriteResult: a write touches one pair and its source at most');
     return ok({ written });
   }
   if (fields['ok'] !== false) {

@@ -25,12 +25,22 @@ import { claimOwnedProcess, ownsProcess, signalOwnedProcess, stopOwnedProcess } 
 import type { DevRestartReply, DevRestartRequest } from '../../shared/ipc/devServerControl';
 import { previewSupportFiles, renderComponentPreviewPage } from '../previewServer/componentPreview';
 import { probeUrl } from '../preview/devProbe';
+import { checkAstroConfig, type ConfigCheck } from '../preview/configCheck';
+import { ASTRO_CONFIG_SEARCH } from '../preview/configImports';
 import { inspectPreviewPage } from '../preview/previewInspect';
 import { PREVIEW_HEALTH_LIMITS, type PreviewHealth } from '../../shared/ipc/previewHealth';
 import { parsePreviewFailure } from '../../shared/ipc/previewFailure';
 import { readDevServerLog } from '../preview/devServerLog';
 import {
-  ASTRO_CONFIG_FILES,
+  DEV_SERVER_EXIT_LIMITS,
+  describeDevServerEnding,
+  describeInstallOnOpen,
+  describeStartCommand,
+  describeStartFailure,
+  devServerEnding,
+  type DevServerEnding,
+} from '../preview/devServerExit';
+import {
   TRAILING_SLASH_MODES,
   nodeVersionOf,
   parseExistingServer,
@@ -167,6 +177,8 @@ export class DevServers {
   // When the running server of ours was spawned (wall clock): a change seen before it is one it already loaded
   // (restartOnRequest). Undefined while there is none, or for one the user runs themselves.
   private serverStartedAtMs: number | undefined = undefined;
+  // The config check a restart is waiting on (restartOnRequest): one at a time, and a second request meanwhile is busy.
+  private configCheck: Promise<ConfigCheck> | undefined = undefined;
 
   constructor(
     private readonly host: Pick<MainHost, 'send'>,
@@ -376,21 +388,37 @@ export class DevServers {
    * or the start itself, already loaded it. One restart at a time: while one runs, or the network mode changes, the
    * answer is `busy` and the scheduler asks again. A restart that fails leaves no server; the app hears `dev:exit`
    * with the log, which is what shows the stopped screen and its output.
+   *
+   * Before the server is stopped, the project's Astro config is loaded in a separate process (configCheck.ts). One
+   * that does not load is `config-invalid`, with Astro's message, and the running server is left as it is: the canvas
+   * keeps the last page that worked, and the next change to the config asks again.
    */
   async restartOnRequest(request: DevRestartRequest): Promise<DevRestartReply> {
     // First: while a restart runs there is no server to judge (it is stopped for a moment), and the answer is "wait".
-    if (this.restart !== undefined || this.networkChange === 'changing') {
-      return err('busy');
+    if (this.restart !== undefined || this.networkChange === 'changing' || this.configCheck !== undefined) {
+      return err({ kind: 'busy' });
     }
     const server = this.server;
     if (server === undefined || !sameFilesystemPath(server.projectPath, request.projectPath)) {
-      return err('no-server');
+      return err({ kind: 'no-server' });
     }
     if (server.external === true) {
-      return err('external');
+      return err({ kind: 'external' });
     }
     if (request.reason === 'auto' && this.serverStartedAtMs !== undefined && this.serverStartedAtMs > request.changedAtMs) {
       return ok({ kind: 'current' });
+    }
+    const check = await this.checkConfig(server.projectPath);
+    // The server may have stopped, or another start replaced it, while the config was loaded.
+    if (this.server !== server) {
+      return err({ kind: 'no-server' });
+    }
+    if (check.kind === 'fails') {
+      this.pushLog(`\n[stacki] the Astro config does not load, so the preview keeps running as it was: ${check.message}\n`);
+      return err({ kind: 'config-invalid', message: check.message });
+    }
+    if (check.kind === 'unchecked') {
+      this.pushLog(`\n[stacki] the Astro config was not checked before the restart (${check.why}).\n`);
     }
     this.pushLog(
       request.reason === 'auto'
@@ -404,7 +432,19 @@ export class DevServers {
     } catch (error: unknown) {
       this.pushLog(`\n[stacki] the preview did not restart: ${errorMessage(error)}\n`);
       this.host.send('dev:exit', { code: 1, log: this.recentLog() });
-      return err('failed');
+      return err({ kind: 'failed' });
+    }
+  }
+
+  // Loads the project's config in a process of its own, holding `configCheck` while it runs so no second restart starts.
+  private async checkConfig(projectPath: string): Promise<ConfigCheck> {
+    assert(this.configCheck === undefined, 'checkConfig: one check at a time');
+    const check = checkAstroConfig(path.resolve(projectPath), this.previewEnvironment(fs.realpathSync(projectPath)));
+    this.configCheck = check;
+    try {
+      return await check;
+    } finally {
+      this.configCheck = undefined;
     }
   }
 
@@ -430,7 +470,7 @@ export class DevServers {
     } catch {
       /* no server has run yet — read the config instead */
     }
-    for (const file of ASTRO_CONFIG_FILES) {
+    for (const file of ASTRO_CONFIG_SEARCH) {
       let text;
       try {
         text = readSource(path.join(projectPath, file));
@@ -569,7 +609,9 @@ export class DevServers {
       // config's own text is the better answer.
       fs.rmSync(path.join(directory, 'resolved.json'), { force: true });
       fs.rmSync(path.join(directory, 'routes.json'), { force: true });
-      const userConfig = ['astro.config.mjs', 'astro.config.js', 'astro.config.ts'].find((name) => fs.existsSync(path.join(projectPath, name)));
+      // The config Astro itself would load: the same names, in the same order (an `astro.config.mts` was left out once,
+      // and the preview then ran without the project's settings).
+      const userConfig = ASTRO_CONFIG_SEARCH.find((name) => fs.existsSync(path.join(projectPath, name)));
       // Unpacked copies: the dev server is plain Node (see runtimePaths.ts).
       const markersPath = RUNTIME_PATHS.previewMarkers;
       const previewHelperPath = RUNTIME_PATHS.componentPreview;
@@ -668,6 +710,8 @@ export class DevServers {
     this.logBuffer = [];
 
     const localBin = await this.installedBin(projectPath, assertActive);
+    // A failed install on open leaves the packages as it found them, or half replaced: a failure below names it.
+    const installOnOpen = describeInstallOnOpen(dependencyInstalls()?.state(projectPath));
 
     // A lock file means a daemon exists (possibly stale, possibly started
     // without the app's marker config) — pass --force so ours replaces it.
@@ -678,7 +722,7 @@ export class DevServers {
       try {
         // Retry with --force: first-attempt daemon startup can flake (stale
         // daemon state, vite re-optimizing after a config change).
-        const url = await this.spawn(projectPath, localBin, { force, bare: false }, assertActive);
+        const url = await this.spawn(projectPath, localBin, { force, bare: false, installOnOpen }, assertActive);
         this.contentConfigAtStart = { url, present: configPresent };
         return { url };
       } catch (error: unknown) {
@@ -707,7 +751,7 @@ export class DevServers {
     // markers and no live patching — an edit reloads the page, the way it did
     // before any of this — but the canvas is a canvas again.
     try {
-      const url = await this.spawn(projectPath, localBin, { force: true, bare: true }, assertActive);
+      const url = await this.spawn(projectPath, localBin, { force: true, bare: true, installOnOpen }, assertActive);
       this.pushLog(
         "\n[stacki] the preview would not start with this app's config, so it is " +
           "running on the project's own. Outlines and live updates are off; the " +
@@ -724,7 +768,12 @@ export class DevServers {
     }
   }
 
-  private async spawn(projectPath: string, localBin: string, { force, bare }: { readonly force: boolean; readonly bare: boolean }, assertActive: () => void) {
+  private async spawn(
+    projectPath: string,
+    localBin: string,
+    { force, bare, installOnOpen }: { readonly force: boolean; readonly bare: boolean; readonly installOnOpen: string | undefined },
+    assertActive: () => void,
+  ) {
     // A restart asks for the port it left; if that is taken now, the search goes on from it.
     const port = await findFreePort(this.restart?.port ?? previewPort(fs.realpathSync(projectPath)));
     assertActive();
@@ -752,38 +801,68 @@ export class DevServers {
     // exit after readiness should take the renderer's running preview offline.
     let ready = false;
 
-    proc.stdout.on('data', (chunk: Buffer) => this.pushLog(chunk.toString()));
-    proc.stderr.on('data', (chunk: Buffer) => this.pushLog(chunk.toString()));
+    // How it ended, once it has, for the failure message: a server ended by a signal prints nothing of its own.
+    let ending: DevServerEnding | undefined = undefined;
+    let printed: 'nothing' | 'output' = 'nothing';
+    const command = describeStartCommand(proc.spawnargs.length > 0 ? proc.spawnargs : [proc.spawnfile], [projectPath, fs.realpathSync(projectPath)]);
+    const heard = (chunk: Buffer): void => {
+      printed = 'output';
+      this.pushLog(chunk.toString());
+    };
+
+    proc.stdout.on('data', heard);
+    proc.stderr.on('data', heard);
     proc.on('error', (error) => {
       this.pushLog(`\n[spawn error] ${errorMessage(error)}\n`);
       if (this.server?.proc === proc) {
+        ending = { kind: 'spawn-failed', message: errorMessage(error) };
         this.server = undefined;
       }
     });
-    proc.on('exit', (code) => {
-      if (this.server && this.server.proc === proc) {
-        // Astro >= 7 daemonizes: the CLI exits 0 after forking the real server
-        // into a background process. That's a success, not a failure.
-        const running = this.recentLog().match(/Dev server running at (https?:\/\/[^\s"\\)]+)/i);
-        if (code === 0 && running) {
-          this.server = { proc: undefined, url, projectPath, daemon: true, bin: localBin };
-        } else {
-          this.server = undefined;
-          if (ready) {
-            this.host.send('dev:exit', { code, log: this.recentLog() });
-          }
-        }
+    // The verdict on an exit waits for its output (devServerExit.ts): Node can emit `exit` before the last of the
+    // process's stdout and stderr has been read, and both the daemon's "running at" line and a crash's error are in
+    // that last part. `close` comes once the streams have ended; a process that inherited them is not waited for long.
+    const judgeExit = (code: number | undefined, signal: string | undefined): void => {
+      if (this.server === undefined || this.server.proc !== proc) {
+        return; // Stopped or replaced meanwhile: nothing of this process is held.
       }
+      // Astro >= 7 daemonizes: the CLI exits 0 after forking the real server
+      // into a background process. That's a success, not a failure.
+      const running = this.recentLog().match(/Dev server running at (https?:\/\/[^\s"\\)]+)/i);
+      if (code === 0 && running) {
+        this.server = { proc: undefined, url, projectPath, daemon: true, bin: localBin };
+        return;
+      }
+      const ended = devServerEnding(code, signal);
+      ending = ended;
+      this.server = undefined;
+      if (ready) {
+        // The stopped screen's Diagnostics shows this log: it says how the process ended, which a signal never prints.
+        this.host.send('dev:exit', { code, log: `${this.recentLog()}\n\n${describeDevServerEnding(ended)}`.trim() });
+      }
+    };
+    proc.once('exit', (code, signal) => {
+      let judged: 'waiting' | 'judged' = 'waiting';
+      const judgeOnce = (): void => {
+        if (judged === 'waiting') {
+          judged = 'judged';
+          clearTimeout(drainTimer);
+          judgeExit(code ?? undefined, signal ?? undefined);
+        }
+      };
+      const drainTimer = setTimeout(judgeOnce, DEV_SERVER_EXIT_LIMITS.drainMsMax);
+      proc.once('close', judgeOnce);
     });
 
     // The daemon's own failure reasons land in its separate project log.
 
     // Wait for HTTP readiness; a listening socket alone can leave the iframe blank.
+    const howItEnded = (): string => describeStartFailure({ ending, command, printedNothing: ending !== undefined && printed === 'nothing', installOnOpen });
     const deadline = Date.now() + 60000;
     while (Date.now() < deadline) {
       assertActive();
       if (!this.server) {
-        throw new Error('Dev server exited before it was ready.\n\n' + (await this.failureDetail(projectPath, localBin, startedAtMs)));
+        throw new Error('Dev server exited before it was ready.\n\n' + (await this.failureDetail(projectPath, localBin, startedAtMs)) + '\n\n' + howItEnded());
       }
       if (await serverResponds(url)) {
         assertActive();
@@ -794,7 +873,9 @@ export class DevServers {
       }
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
-    throw new Error('Astro dev server did not start within 60 seconds.\n\n' + (await this.failureDetail(projectPath, localBin, startedAtMs)));
+    throw new Error(
+      'Astro dev server did not start within 60 seconds.\n\n' + (await this.failureDetail(projectPath, localBin, startedAtMs)) + '\n\n' + howItEnded(),
+    );
   }
 
   // The project's astro CLI, installing the project's dependencies first when it
@@ -872,7 +953,7 @@ export class DevServers {
     this.host.send('dev:log', chunk);
   }
 
-  /** The end of the dev server's log with colour removed, for a notice that shows why a page failed. */
+  /** The end of the dev server's log with color removed, for a notice that shows why a page failed. */
   logTail(): string {
     return this.recentLog(PREVIEW_HEALTH_LIMITS.logTailCharsMax);
   }

@@ -188,6 +188,27 @@ export interface AcpInitialize {
   readonly close: boolean;
   readonly delete: boolean;
   readonly title: boolean;
+  /** `session/list`: the agent lists the sessions it keeps, including those started outside Stacki. */
+  readonly list: boolean;
+  /** `mcpCapabilities`: the remote MCP kinds a session may be given; stdio is always taken. */
+  readonly mcp: { readonly http: boolean; readonly sse: boolean };
+}
+
+/** One session as `session/list` describes it. */
+export interface AcpSessionInfo {
+  readonly sessionId: string;
+  /** The folder the session ran in. */
+  readonly cwd: string;
+  /** Undefined when the agent has no title for it. */
+  readonly title: string | undefined;
+  /** When the session last changed, in milliseconds since the epoch; undefined when the agent did not say or said it unreadably. */
+  readonly updatedAtMs: number | undefined;
+}
+
+/** One page of `session/list`: `nextCursor` asks for the next one, undefined on the last page. */
+export interface AcpSessionList {
+  readonly sessions: readonly AcpSessionInfo[];
+  readonly nextCursor: string | undefined;
 }
 
 export interface AcpMode {
@@ -200,6 +221,12 @@ export interface AcpSession {
   readonly sessionId: string;
   readonly currentModeId: string | undefined;
   readonly modes: readonly AcpMode[];
+  /**
+   * Session models, the protocol's unstable `models` field (`availableModels`, `currentModelId`), which an agent
+   * without a model config option reports instead (Gemini CLI). Same shape as a mode: an id, a name, a description.
+   */
+  readonly currentModelId: string | undefined;
+  readonly models: readonly AcpMode[];
   readonly options: readonly AcpConfigOption[];
 }
 
@@ -319,6 +346,8 @@ export function parseInitializeResult(input: unknown): Result<AcpInitialize, Acp
       close: toRecord(session['close']) !== undefined,
       delete: toRecord(session['delete']) !== undefined,
       title: toRecord(session['title']) !== undefined,
+      list: toRecord(session['list']) !== undefined,
+      mcp: { http: toRecord(capabilities['mcpCapabilities'])?.['http'] === true, sse: toRecord(capabilities['mcpCapabilities'])?.['sse'] === true },
     };
     assert(parsed.agentName.length > 0, 'initialize: the agent has a name');
     return parsed;
@@ -332,10 +361,14 @@ export function parseSessionResult(input: unknown, sessionId: string | undefined
     const id = sessionId ?? requiredText(value['sessionId'], AI_LIMITS.idCharsMax, 'session.sessionId');
     const modes = toRecord(value['modes']);
     const available = modes === undefined ? [] : bounded(modes['availableModes'], AI_LIMITS.configChoicesMax, 'session.modes');
+    const models = toRecord(value['models']);
+    const availableModels = models === undefined ? [] : bounded(models['availableModels'], AI_LIMITS.configChoicesMax, 'session.models');
     const session: AcpSession = {
       sessionId: id,
       currentModeId: modes === undefined ? undefined : optionalText(modes['currentModeId'], AI_LIMITS.idCharsMax),
       modes: available.map(parseMode),
+      currentModelId: models === undefined ? undefined : optionalText(models['currentModelId'], AI_LIMITS.idCharsMax),
+      models: availableModels.map(parseSessionModel),
       options: parseConfigOptions(value['configOptions']),
     };
     assert(session.sessionId.length > 0, 'session: a session has an id');
@@ -353,6 +386,22 @@ export function parseSteerResult(input: unknown): Result<{ readonly outcome: Ste
     const outcome = oneOf(raw, STEER_OUTCOMES, 'steering.outcome');
     assert(STEER_OUTCOMES.includes(outcome), 'steering: a known outcome');
     return { outcome };
+  });
+}
+
+/**
+ * The answer to `session/list`. A row the agent got wrong is dropped, not the page: the rest are still sessions the
+ * person can open. A page longer than `sessionListPageMax`, or a cursor longer than an id, is refused whole.
+ */
+export function parseSessionListResult(input: unknown): Result<AcpSessionList, AcpWireError> {
+  return guarded(() => {
+    const value = required(input, 'session/list');
+    const rows = bounded(value['sessions'], AI_LIMITS.sessionListPageMax, 'session/list.sessions');
+    const sessions = skipInvalid(rows, AI_LIMITS.sessionListPageMax, parseSessionInfo);
+    const cursor = value['nextCursor'];
+    const nextCursor = cursor === undefined || cursor === null ? undefined : requiredText(cursor, AI_LIMITS.idCharsMax, 'session/list.nextCursor');
+    assert(sessions.length <= rows.length, 'session/list: never more sessions than were sent');
+    return { sessions, nextCursor: nextCursor === '' ? undefined : nextCursor };
   });
 }
 
@@ -445,7 +494,8 @@ function parseUpdate(update: Record<string, unknown>): AcpUpdate {
     case 'agent_thought_chunk':
       return { kind: 'message', role: 'thought', content: parseContent(update['content']), parent: parentOf(update), ...messageOf(update) };
     case 'user_message_chunk':
-      return { kind: 'message', role: 'user', content: parseContent(update['content']), parent: parentOf(update) };
+      // The message id tells one replayed message of the person from the next, so an opened session keeps its turns apart.
+      return { kind: 'message', role: 'user', content: parseContent(update['content']), parent: parentOf(update), ...messageOf(update) };
     case 'tool_call':
       return { kind: 'tool-call', call: parseToolCall(update) };
     case 'tool_call_update':
@@ -623,6 +673,34 @@ function parseCommand(input: unknown): AcpCommand {
     name: requiredText(value['name'], AI_LIMITS.idCharsMax, 'command.name'),
     description: optionalText(value['description'], AI_LIMITS.labelCharsMax) ?? '',
     hint: optionalText(commandInput?.['hint'], AI_LIMITS.labelCharsMax),
+  };
+}
+
+function parseSessionInfo(input: unknown): AcpSessionInfo {
+  const value = required(input, 'session/list.session');
+  const sessionId = requiredText(value['sessionId'], AI_LIMITS.idCharsMax, 'session/list.sessionId');
+  if (sessionId === '') {
+    throw new Error('session/list.sessionId: expected non-empty');
+  }
+  const cwd = requiredText(value['cwd'], AI_LIMITS.labelCharsMax, 'session/list.cwd');
+  const title = optionalText(value['title'], AI_LIMITS.titleCharsMax)?.trim();
+  const updatedAt = optionalText(value['updatedAt'], AI_LIMITS.idCharsMax);
+  const updatedAtMs = updatedAt === undefined ? undefined : Date.parse(updatedAt);
+  return {
+    sessionId,
+    cwd,
+    title: title === undefined || title === '' ? undefined : title,
+    updatedAtMs: updatedAtMs === undefined || !Number.isSafeInteger(updatedAtMs) || updatedAtMs < 0 ? undefined : updatedAtMs,
+  };
+}
+
+/** One of the session's models (`{ modelId, name, description }`), held as a mode is. */
+function parseSessionModel(input: unknown): AcpMode {
+  const value = required(input, 'model');
+  return {
+    id: requiredText(value['modelId'], AI_LIMITS.idCharsMax, 'model.modelId'),
+    name: requiredText(value['name'], AI_LIMITS.labelCharsMax, 'model.name'),
+    description: optionalText(value['description'], AI_LIMITS.labelCharsMax),
   };
 }
 

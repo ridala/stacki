@@ -56,7 +56,8 @@ test('a project with unsupported names and an oversized stylesheet still opens',
       ['src/components/Card.astro'],
     );
     assert.ok(scan.classes.includes('small'));
-    assert.ok(!scan.classes.includes('huge'));
+    // A stylesheet past the editing limit still offers its class names.
+    assert.ok(scan.classes.includes('huge'));
     assert.ok(!scan.classes.includes('odd'));
   });
 });
@@ -94,7 +95,7 @@ test('unsupported names and oversized files stay refused for editing', async () 
 // The scans behind the Variables panel, component usage and Collections read every
 // file, whatever its name or size: one skipped file would make a rename or a usage
 // count silently incomplete. Writing stays limited to the paths Studio can edit.
-const BIG_SCRIPT = `export const colour = 'var(--brand)';\n//${'x'.repeat(MAX_SOURCE)}\n`;
+const BIG_SCRIPT = `export const color = 'var(--brand)';\n//${'x'.repeat(MAX_SOURCE)}\n`;
 const REFERENCES = {
   'src/styles/tokens.css': ':root {\n  --brand: #123456;\n}\n',
   'src/components/Card.astro': '<div></div>\n',

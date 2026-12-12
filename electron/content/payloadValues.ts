@@ -24,23 +24,12 @@
 import { assert } from '../../shared/core/assert';
 import { described } from '../../shared/properties/i18n/messageRef';
 import type { RemoteAsset } from '../../shared/properties/cmsRemote';
-import {
-  REMOTE_SCHEMA_LIMITS,
-  remoteList,
-  remoteObject,
-  type RemoteSchemaField,
-  type RemoteType,
-  type RemoteValue,
-} from '../../shared/properties/cmsRemoteSchema';
+import { remoteList, remoteObject, type RemoteSchemaField, type RemoteType, type RemoteValue } from '../../shared/properties/cmsRemoteSchema';
 import { absoluteUrl, PayloadError } from './payloadClient';
 import type { PayloadField } from './payloadSchema';
 
-/** Strings and node counts the panel's value parser accepts; a larger value is shown read-only, cut. */
 // eslint-disable-next-line stacki/no-null -- Payload clears a field with JSON null: data it stores, not absence.
 const CLEARED: null = null;
-
-const VALUE_CHARS_SAFE = REMOTE_SCHEMA_LIMITS.valueCharsMax - 1_000;
-const VALUE_NODES_SAFE = REMOTE_SCHEMA_LIMITS.valueNodesMax - 500;
 
 export interface ValueContext {
   readonly baseUrl: string;
@@ -81,7 +70,6 @@ export function titleOf(name: string): string {
 
 /** A field as the panel's schema lists it. `depth` 0 is a document's own field, the only place a locale is edited. */
 export function remoteSchemaField(field: PayloadField, locales: readonly string[], depth = 0): RemoteSchemaField {
-  assert(depth <= REMOTE_SCHEMA_LIMITS.typeDepthMax, 'A schema field nests boundedly');
   const nested = hasNestedLocalized(field);
   const base = {
     name: field.name,
@@ -106,16 +94,48 @@ export function remoteSchemaField(field: PayloadField, locales: readonly string[
   return { ...base, type: own };
 }
 
-function hasNestedLocalized(field: PayloadField, depth = 0): boolean {
-  if (depth > REMOTE_SCHEMA_LIMITS.typeDepthMax) {
-    return false;
+function hasNestedLocalized(field: PayloadField): boolean {
+  const pending: PayloadField[] = [...innerFields(field)];
+  // Types that many fields hold are shared, so each field is looked at once.
+  const looked = new Set<PayloadField>();
+  while (pending.length > 0) {
+    const inner = pending.pop();
+    assert(inner !== undefined, 'A pending field is there to take');
+    if (looked.has(inner)) {
+      continue;
+    }
+    looked.add(inner);
+    if (inner.localized) {
+      return true;
+    }
+    for (const next of innerFields(inner)) {
+      pending.push(next);
+    }
   }
+  return false;
+}
+
+// A held type's fields as the panel lists them, made once however many fields hold it. Only a
+// document's own fields are edited by locale, so what is inside reads the same everywhere.
+const innerSchemas = new WeakMap<readonly PayloadField[], readonly RemoteSchemaField[]>();
+
+function innerSchema(fields: readonly PayloadField[], locales: readonly string[], depth: number): readonly RemoteSchemaField[] {
+  const known = innerSchemas.get(fields);
+  if (known !== undefined) {
+    return known;
+  }
+  const made = fields.map((inner) => remoteSchemaField(inner, locales, depth + 1));
+  innerSchemas.set(fields, made);
+  return made;
+}
+
+function innerFields(field: PayloadField): readonly PayloadField[] {
   switch (field.kind) {
     case 'group':
     case 'array':
-      return field.fields.some((inner) => inner.localized || hasNestedLocalized(inner, depth + 1));
+      return field.fields;
     case 'blocks':
-      return field.blocks.some((block) => block.fields.some((inner) => inner.localized || hasNestedLocalized(inner, depth + 1)));
+      return field.blocks.flatMap((block) => block.fields);
     case 'scalar':
     case 'select':
     case 'json':
@@ -123,7 +143,7 @@ function hasNestedLocalized(field: PayloadField, depth = 0): boolean {
     case 'point':
     case 'numbers':
     case 'relation':
-      return false;
+      return [];
     default: {
       const exhaustive: never = field;
       return exhaustive;
@@ -151,16 +171,17 @@ function remoteType(field: PayloadField, locales: readonly string[], depth: numb
       return field.many ? { kind: 'array', of: [one] } : one;
     }
     case 'group':
-      return { kind: 'object', name: field.name, fields: field.fields.map((inner) => remoteSchemaField(inner, locales, depth + 1)) };
+      return { kind: 'object', name: field.name, fields: innerSchema(field.fields, locales, depth) };
     case 'array':
-      return { kind: 'array', of: [{ kind: 'object', name: field.name, fields: field.fields.map((inner) => remoteSchemaField(inner, locales, depth + 1)) }] };
+      return { kind: 'array', of: [{ kind: 'object', name: field.name, fields: innerSchema(field.fields, locales, depth) }] };
     case 'blocks':
       return {
         kind: 'array',
         of: field.blocks.map((block) => ({
           kind: 'object',
           name: block.slug,
-          fields: block.fields.map((inner) => remoteSchemaField(inner, locales, depth + 1)),
+          fields: innerSchema(block.fields, locales, depth),
+          typeTitle: '',
         })),
       };
     default: {
@@ -186,7 +207,6 @@ export function assetKind(slug: string | undefined): 'image' | 'file' {
  * localized field as `{ en, fr }`.
  */
 export function toRemoteValue(field: PayloadField, raw: unknown, context: ValueContext, depth = 0): RemoteValue | undefined {
-  assert(depth <= REMOTE_SCHEMA_LIMITS.typeDepthMax + 2, 'A value nests boundedly');
   if (raw === null || raw === undefined) {
     return undefined;
   }
@@ -312,16 +332,16 @@ function relationOne(field: Extract<PayloadField, { readonly kind: 'relation' }>
   if (field.upload) {
     const kind = assetKind(slug);
     const assetId = `${kind}-${slug}-${id}`;
-    if (typeof target === 'object' && target !== null && assetId.length <= 200) {
+    if (typeof target === 'object' && target !== null) {
       const url: unknown = Reflect.get(target, 'url');
       const filename: unknown = Reflect.get(target, 'filename');
       if (typeof url === 'string') {
         context.assets.set(assetId, { id: assetId, url: absoluteUrl(context.baseUrl, url), filename: typeof filename === 'string' ? filename : String(id) });
       }
     }
-    return { _key: `r${index}-${id}`.slice(0, 120), _type: kind, asset: { _type: 'reference', _ref: assetId } };
+    return { _key: `r${index}-${id}`, _type: kind, asset: { _type: 'reference', _ref: assetId } };
   }
-  return { _key: `r${index}-${id}`.slice(0, 120), _type: 'reference', _ref: composite };
+  return { _key: `r${index}-${id}`, _type: 'reference', _ref: composite };
 }
 
 function idOf(target: unknown): string | number | undefined {
@@ -361,7 +381,7 @@ function rowsValue(raw: unknown, context: ValueContext, depth: number, shape: (r
   }
   const items: unknown[] = raw;
   const out: RemoteValue[] = [];
-  for (const [index, item] of items.slice(0, REMOTE_SCHEMA_LIMITS.valueNodesMax).entries()) {
+  for (const [index, item] of items.entries()) {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) {
       continue;
     }
@@ -370,7 +390,7 @@ function rowsValue(raw: unknown, context: ValueContext, depth: number, shape: (r
     if (found === undefined) {
       continue;
     }
-    const id = typeof row['id'] === 'string' && /^[\w$-]{1,120}$/.test(row['id']) ? row['id'] : `row${index}`;
+    const id = typeof row['id'] === 'string' && /^[\w$-]+$/.test(row['id']) ? row['id'] : `row${index}`;
     const fields = groupValue(found.fields, row, context, depth + 1);
     out.push({ ...(typeof fields === 'object' && !Array.isArray(fields) ? fields : {}), _key: id, _type: found.type });
   }
@@ -560,7 +580,7 @@ export function lexicalText(raw: unknown): LexicalText | undefined {
   }
   const lines: string[] = [];
   let simple = true;
-  for (const node of nodesIn(root).slice(0, REMOTE_SCHEMA_LIMITS.valueNodesMax)) {
+  for (const node of nodesIn(root)) {
     const paragraph = paragraphText(node);
     if (paragraph === undefined) {
       simple = false;
@@ -611,19 +631,28 @@ function paragraphText(node: object): string | undefined {
   return text;
 }
 
-// The words in any node, for a preview of what cannot be edited here.
-function plainOf(node: object, depth = 0): string {
-  assert(depth <= REMOTE_SCHEMA_LIMITS.valueDepthMax, 'A rich text preview reads boundedly');
-  const own: unknown = Reflect.get(node, 'text');
-  if (typeof own === 'string') {
-    return own;
+// The words in any node, in order, for a preview of what cannot be edited here.
+function plainOf(node: object): string {
+  const words: string[] = [];
+  const pending: object[] = [node];
+  // A finite tree, walked with its own stack: each node is read once.
+  while (pending.length > 0) {
+    const next = pending.pop();
+    assert(next !== undefined, 'A pending node is there to take');
+    const own: unknown = Reflect.get(next, 'text');
+    if (typeof own === 'string') {
+      words.push(own);
+      continue;
+    }
+    const children = nodesIn(next);
+    for (let index = children.length - 1; index >= 0; index--) {
+      const child = children[index];
+      if (child !== undefined) {
+        pending.push(child);
+      }
+    }
   }
-  if (depth >= REMOTE_SCHEMA_LIMITS.valueDepthMax) {
-    return '';
-  }
-  return nodesIn(node)
-    .map((child) => plainOf(child, depth + 1))
-    .join('');
+  return words.join('');
 }
 
 /** Whether a stored rich text can be edited as plain paragraphs. */
@@ -672,48 +701,4 @@ function lexicalFrom(name: string, value: RemoteValue, previous: unknown): unkno
       })),
     },
   };
-}
-
-// Bounds.
-
-/** A value cut to what the panel accepts, and whether it was cut (then it is shown but not written). */
-export function boundValue(value: RemoteValue | undefined): { readonly value: RemoteValue | undefined; readonly cut: boolean } {
-  let nodes = 0;
-  let cut = false;
-  const walk = (entry: RemoteValue, depth: number): RemoteValue | undefined => {
-    nodes += 1;
-    if (nodes > VALUE_NODES_SAFE || depth > REMOTE_SCHEMA_LIMITS.valueDepthMax) {
-      cut = true;
-      return undefined;
-    }
-    if (typeof entry === 'string') {
-      if (entry.length > VALUE_CHARS_SAFE) {
-        cut = true;
-        return entry.slice(0, VALUE_CHARS_SAFE);
-      }
-      return entry;
-    }
-    if (typeof entry !== 'object') {
-      return entry;
-    }
-    if (Array.isArray(entry)) {
-      const items: readonly RemoteValue[] = entry;
-      return items.flatMap((item) => {
-        const inner = walk(item, depth + 1);
-        return inner === undefined ? [] : [inner];
-      });
-    }
-    const out: Record<string, RemoteValue> = {};
-    const fields = remoteObject(entry) ?? {};
-    for (const key of Object.keys(fields)) {
-      const inner = fields[key];
-      const kept = inner === undefined ? undefined : walk(inner, depth + 1);
-      if (kept !== undefined) {
-        out[key] = kept;
-      }
-    }
-    return out;
-  };
-  const bounded = value === undefined ? undefined : walk(value, 0);
-  return { value: bounded, cut };
 }

@@ -3,14 +3,7 @@
 // each payload family, then corrupt types, nested fields, and resource bounds.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  IPC_PAYLOADS,
-  parseIpcPayload,
-  CLIPBOARD_BYTES_MAX,
-  TERMINAL_DIMENSION_MAX,
-  parseTerminalAck,
-  parseTerminalInput,
-} from '#dist/shared/ipc/ipcPayloads.js';
+import { IPC_PAYLOADS, parseIpcPayload, TERMINAL_DIMENSION_MAX, parseTerminalAck, parseTerminalInput } from '#dist/shared/ipc/ipcPayloads.js';
 import { BOUNDARY_LIMITS, data, object, text, optional } from '#dist/shared/core/boundary.js';
 import { PLATFORM_LIMITS } from '#dist/shared/core/limits.js';
 import type { IpcContract } from '#dist/shared/ipc/ipcContract.js';
@@ -180,6 +173,7 @@ const metadataSamples: Readonly<Record<string, unknown>> = {
   'ai:chatUpdate': { ...aiChat, title: 'Hero copy' },
   'ai:chatDelete': aiChat,
   'ai:chatRead': aiChat,
+  'ai:chatCatchUp': aiChat,
   'ai:chatImage': { ...aiChat, image: `${'a'.repeat(32)}.png` },
   'ai:prompt': { ...aiChat, text: 'Tighten the hero copy', attachments: [] },
   'ai:steer': { ...aiChat, text: 'Also fix the footer', attachments: [] },
@@ -187,6 +181,8 @@ const metadataSamples: Readonly<Record<string, unknown>> = {
   'ai:pinsRead': { projectPath: '/site' },
   'ai:pinsWrite': { projectPath: '/site', board: { version: 1, pins: [] }, images: [] },
   'ai:chatFork': aiChat,
+  'ai:externalSessions': { projectPath: '/site', agent: 'claude', cursor: 'offset:50' },
+  'ai:chatImport': { projectPath: '/site', agent: 'claude', sessionId: '0d4c1e2a-6f3b-4b1e-9d2a-7c5e8f1a2b3c', title: 'Fix the hero' },
   'ai:chatMove': { ...aiChat, section: `s${'1'.repeat(16)}` },
   'ai:sections': { projectPath: '/site', action: { kind: 'create', name: 'Launch' } },
   'ai:diff': { ...aiChat, turn: `t${'1'.repeat(16)}`, path: 'src/pages/index.astro' },
@@ -194,6 +190,7 @@ const metadataSamples: Readonly<Record<string, unknown>> = {
   'ai:screenshot': { projectPath: '/site', rect: { x: 0, y: 0, width: 320, height: 200 } },
   'ai:record': { projectPath: '/site', action: { kind: 'start', rect: { x: 0, y: 0, width: 320, height: 200 } } },
   'ai:cancel': aiChat,
+  'ai:elicitation': { ...aiChat, request: `e${'1'.repeat(24)}`, answer: { kind: 'submit', values: { layout: 'Grid' } } },
   'ai:permission': { ...aiChat, request: 'p1', answer: { kind: 'cancel' } },
   'ai:setOption': { ...aiChat, option: 'model', value: 'large' },
   'ai:remember': { projectPath: '/site', agent: 'claude', action: { kind: 'reset' } },
@@ -518,6 +515,7 @@ const metadataSamples: Readonly<Record<string, unknown>> = {
     connect: { provider: 'bunny', apiKey: 'account-key', label: 'CDN', storageZone: 'site-zone', publicBaseUrl: 'https://site.b-cdn.net' },
   },
   'mediaHosting:list': { projectPath: '/site', connectionId: '00000000-0000-4000-8000-000000000000', folder: '' },
+  'mediaHosting:videoUpload': { projectPath: '/site', connectionId: '00000000-0000-4000-8000-000000000000', title: 'Showreel' },
   'mediaHosting:pickUpload': { projectPath: '/site', connectionId: '00000000-0000-4000-8000-000000000000', folder: 'images' },
   'mediaHosting:upload': { projectPath: '/site', connectionId: '00000000-0000-4000-8000-000000000000', folder: 'images', filePaths: ['/tmp/a.png'] },
   'mediaHosting:createFolder': { projectPath: '/site', connectionId: '00000000-0000-4000-8000-000000000000', folder: '', name: 'images' },
@@ -549,6 +547,7 @@ const metadataSamples: Readonly<Record<string, unknown>> = {
     projectPath: '/site',
     request: { action: 'start', id: '00000000-0000-4000-8000-000000000000' },
   },
+  'cmsConnections:sanitySite': { projectPath: '/site' },
   'publish:account': {
     projectPath: '/site',
     request: { action: 'start', id: '00000000-0000-4000-8000-000000000000' },
@@ -620,6 +619,24 @@ const metadataSamples: Readonly<Record<string, unknown>> = {
   // The project's formatter (shared/ipc/formatting.ts; its replies are in formatting.test.ts).
   'format:info': { projectPath: '/site' },
   'format:addAstroSupport': { projectPath: '/site' },
+  // The project's own lint audits (shared/ipc/lintAuditsChannels.ts; bad shapes in lintAuditsContract.test.ts).
+  'lintAudits:status': { projectPath: '/site' },
+  'lintAudits:run': { projectPath: '/site', request: { tool: 'eslint', scope: { kind: 'file', file: 'src/pages/index.astro' }, deadlineMs: 60_000 } },
+  'lintAudits:cancel': { projectPath: '/site', request: { tool: 'lighthouse' } },
+  'lintAudits:plan': {
+    projectPath: '/site',
+    request: { revision: 'a'.repeat(64), operation: { kind: 'add-recommended', tool: 'eslint', ids: ['image-alt-text'] } },
+  },
+  'lintAudits:apply': {
+    projectPath: '/site',
+    request: {
+      revision: 'a'.repeat(64),
+      plan: 'b'.repeat(64),
+      wiring: 'approved',
+      operation: { kind: 'set-severity', tool: 'stylelint', ruleId: 'color-no-hex', severity: 'off' },
+    },
+  },
+  'lintAudits:revert': { projectPath: '/site', request: { token: '0f0e2a8c-0000-4000-8000-000000000000', direction: 'undo' } },
   // The Astro copy of a plain website (shared/ipc/astroCopy.ts; its bad shapes are in astroCopyContract.test.ts).
   'project:checkAstroCopy': { sourcePath: '/sites/shop', parentPath: '/sites', name: 'shop-astro' },
   'project:readShadcnSettings': { projectPath: '/site' },
@@ -848,16 +865,8 @@ test('clipboard payloads accept bytes without truncation and reject invalid byte
   for (const bytes of [[256], [-1], [1.5], ['0']]) {
     assert.throws(() => parseIpcPayload('terminal:clipboardImage', { bytes, mime: 'image/png' }));
   }
-  assert.throws(
-    () =>
-      parseIpcPayload('terminal:clipboardImage', {
-        bytes: new Uint8Array(CLIPBOARD_BYTES_MAX + 1),
-        mime: 'image/png',
-        setting: 'sound',
-        enabled: true,
-      }),
-    /byte limit/,
-  );
+  // An image of any size is pasted: past the old 32 MiB.
+  assert.ok(parseIpcPayload('terminal:clipboardImage', { bytes: new Uint8Array(33 * 1024 * 1024), mime: 'image/png' }));
 });
 
 test('terminal send channels accept keystrokes and acks and refuse every malformed shape', () => {
@@ -931,8 +940,8 @@ test('media hosting payloads refuse traversal, unknown entries, unbounded upload
   assert.throws(() => parseIpcPayload('mediaHosting:list', { ...target, connectionId: 'abc' }), /connection id/);
   assert.throws(() => parseIpcPayload('mediaHosting:rename', { ...target, entry: 'bucket', from: 'a', to: 'b' }), /entry kind/);
   assert.throws(() => parseIpcPayload('mediaHosting:rename', { ...target, entry: 'file', from: 'a', to: 'x/y' }), /slash/);
-  assert.throws(() => parseIpcPayload('mediaHosting:upload', { ...target, filePaths: [] }), /files to upload/);
-  assert.throws(() => parseIpcPayload('mediaHosting:upload', { ...target, filePaths: Array.from({ length: 101 }, () => '/a') }), /files to upload/);
+  assert.throws(() => parseIpcPayload('mediaHosting:upload', { ...target, filePaths: [] }), /file to upload/);
+  assert.doesNotThrow(() => parseIpcPayload('mediaHosting:upload', { ...target, filePaths: Array.from({ length: 5000 }, () => '/a') }));
   assert.throws(() => parseIpcPayload('mediaHosting:reorder', { ...target, order: ['a', 'a'] }), /once/);
   assert.throws(
     () =>

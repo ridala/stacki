@@ -168,6 +168,22 @@ test('setup reports broken settings, linked roots and file read limits without w
   assert.equal(fs.readFileSync(outside.file('folders.json'), 'utf8'), '{"version":1}');
 });
 
+test('setup grants cover every site offered by the picker and exclude unlisted siblings', (context) => {
+  const { file } = fixture(context);
+  // Offer more than the former 24-site limit so a truncated grant would leave the last choices unusable.
+  const offered = Array.from({ length: 32 }, (_, index) => file(`site-${index}`));
+  const unlisted = file('unlisted');
+  for (const directory of [...offered, unlisted]) {
+    fs.mkdirSync(directory);
+  }
+  const access = createProjectSetupAccess();
+  access.acceptPickerPaths(access.beginPicker(), offered);
+  for (const directory of offered) {
+    assert.ok(access.authorize(directory, undefined));
+  }
+  assert.equal(access.authorize(unlisted, undefined), undefined);
+});
+
 test('native grants expire, survive legitimate activation, and do not follow a replacement project', (context) => {
   const { projectPath } = fixture(context);
   const other = fixture(context);

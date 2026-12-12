@@ -21,9 +21,6 @@ export const messages = {
     other: 'ここの {count} フレームは異なる値を表示しています。ここで値を設定しても、各フレーム独自の値はそのまま保持されます。',
   },
   'componentCanvas.level.mixedLayout': 'これらのグループはレイアウトが異なります。いずれかを選ぶと、すべて同じレイアウトになります。',
-  'componentCanvas.level.mixedShared': {
-    other: 'ここの{count}個のフレームは値が異なります。ここで設定した値はすべてに適用されます。',
-  },
   'componentCanvas.level.overrides': {
     other: 'ここの {count} フレームは独自の値を保持しています。リセットするとこの値になります。',
   },
@@ -44,7 +41,6 @@ export const messages = {
   'componentCanvas.panel.hug': 'コンテンツに合わせる',
   'componentCanvas.panel.layout': 'レイアウト',
   'componentCanvas.panel.layout.column': '列',
-  'componentCanvas.panel.layout.reset': 'レイアウトはここで選択されています。押すとデフォルトに戻します。',
   'componentCanvas.panel.layout.row': '行',
   'componentCanvas.panel.layout.wrap': '折り返し',
   'componentCanvas.panel.mixed': '混在',

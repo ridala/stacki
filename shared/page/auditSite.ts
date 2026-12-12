@@ -5,7 +5,7 @@
 // titles the scan and the rendered pass read) and returns findings; none
 // reads anything itself.
 import { assert } from '../core/assert';
-import { AUDIT_LIMITS, auditFinding, detailText, type AuditFinding } from './auditFindings';
+import { auditFinding, detailText, type AuditFinding } from './auditFindings';
 import type { AuditFileSummary } from './auditStatic';
 
 export interface SiteFacts {
@@ -46,7 +46,6 @@ export interface SitePage {
 
 /** Every site-level finding. */
 export function auditSite(facts: SiteFacts): readonly AuditFinding[] {
-  assert(facts.pages.length <= AUDIT_LIMITS.filesMax, 'auditSite: the pages are bounded');
   const findings: AuditFinding[] = [];
   const config = facts.astroConfig;
   if (config !== undefined && !facts.sitemap) {
@@ -63,7 +62,11 @@ export function auditSite(facts: SiteFacts): readonly AuditFinding[] {
     findings.push(siteFinding('structured-data', facts.pages[0]?.file ?? config?.file ?? 'src', detailText('audits.detail.noStructuredData')));
   }
   findings.push(...launchFindings(facts.launch));
-  findings.push(...duplicates(facts.pages, 'title'), ...duplicates(facts.pages, 'description'));
+  for (const field of ['title', 'description'] as const) {
+    for (const finding of duplicates(facts.pages, field)) {
+      findings.push(finding);
+    }
+  }
   assert(findings.length <= facts.pages.length * 2 + 6, 'auditSite: at most two per page and three for the site');
   return findings;
 }
@@ -111,38 +114,8 @@ function duplicates(pages: readonly SitePage[], field: 'title' | 'description'):
   return found;
 }
 
-/** Routes a project marks noindex on purpose: the string literals of an exported `NOINDEX_ROUTES`-style array. */
-export function noindexRoutesIn(source: string): readonly string[] {
-  assert(source.length <= AUDIT_LIMITS.renderedHtmlCharsMax, 'noindexRoutesIn: a constants file is bounded');
-  const match = /export\s+const\s+\w*NO_?INDEX\w*\s*(?::[^=]+)?=\s*\[([^\]]*)\]/i.exec(source);
-  if (match === null) {
-    return [];
-  }
-  const routes = [...(match[1] ?? '').matchAll(/['"`]([^'"`]+)['"`]/g)].map((entry) => entry[1] ?? '').filter((route) => route.startsWith('/'));
-  assert(
-    routes.every((route) => route.length > 0),
-    'noindexRoutesIn: every route is a path',
-  );
-  return routes;
-}
-
-/** A string constant a project exports (`export const SITE_TITLE = '…'`), or undefined. */
-export function exportedString(source: string, names: readonly string[]): { readonly name: string; readonly value: string } | undefined {
-  assert(names.length > 0, 'exportedString: asks for at least one name');
-  for (const name of names) {
-    assert(/^[A-Z_][A-Z0-9_]*$/.test(name), 'exportedString: asks for a constant name');
-    const match = new RegExp(`export\\s+const\\s+${name}\\s*(?::\\s*string\\s*)?=\\s*(['"\`])((?:(?!\\1)[^\\\\]|\\\\.)*)\\1`).exec(source);
-    const value = match?.[2];
-    if (value !== undefined && !value.includes('${')) {
-      return { name, value };
-    }
-  }
-  return undefined;
-}
-
 /** Integrations in an Astro config's text that make a sitemap, or a robots.txt. */
 export function configMakes(text: string, file: 'sitemap' | 'robots'): boolean {
-  assert(text.length <= AUDIT_LIMITS.renderedHtmlCharsMax, 'configMakes: a config is bounded');
   return file === 'sitemap' ? /@astrojs\/sitemap|astro-sitemap/.test(text) : /astro-robots-txt|astro-robots\b/.test(text);
 }
 
@@ -178,6 +151,5 @@ function launchFindings(launch: LaunchFacts | undefined): readonly AuditFinding[
 
 /** Analytics integrations an Astro config may install. */
 export function configHasAnalytics(text: string): boolean {
-  assert(text.length <= AUDIT_LIMITS.renderedHtmlCharsMax, 'configHasAnalytics: a config is bounded');
   return /astro-google-analytics|@vercel\/analytics|astro-analytics|plausible|posthog|fathom|umami|astro-gtag/.test(text);
 }

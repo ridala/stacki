@@ -8,13 +8,15 @@
 // Leaving goes back to the file and selection the canvas was opened from, in one step from any depth; navigating
 // anywhere else leaves too. Frame settings are written to `.stacki/component-canvas.json` a moment after the last
 // change, only when the text changes; the canvas page is rewritten whole when its frames change.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { defaultsCanvasRoute } from '../../../shared/properties/defaultsCanvas';
+import { boxOverrides, resolveBox, withBoxSize, withoutBoxOverrides } from '../../../shared/properties/canvasBoxSizes';
 import {
   EMPTY_CANVAS_FILE,
   parseComponentCanvasSource,
   canvasAssetUses,
   withFrameEdit,
+  withScopeEdit,
   withSharedEdit,
   type FrameSetting,
   type SharedEdit,
@@ -32,8 +34,10 @@ import {
   CANVAS_LIMITS,
   keyPairs,
   scopeHolds,
+  sharedOverrides,
   type FrameLength,
   withoutOverrides,
+  type ComponentCanvas,
   type ComponentCanvasFile,
   type FrameEdit,
 } from '../../../shared/properties/componentCanvas';
@@ -47,7 +51,7 @@ import { createDefaultsCanvas, onMetadataWrite, readMetadata, removeDefaultsCanv
 import { assetFileExists, defaultsSnapshot, missingAssetFiles, relativeComponentPath } from '../../features/componentDefaults/defaultsHost';
 import { onAssetEntriesChanged } from '../../ipc/assetBridge';
 import { buildCanvasLayout, type CanvasComponent } from '../../features/preview/componentCanvas/canvasModel';
-import { canvasLevels, groupFrames, type CanvasTreeItem } from '../../features/preview/componentCanvas/canvasGroups';
+import { boxPlaces, canvasLevels, groupFrames, placeOf, startingBoxScope, type CanvasTreeItem } from '../../features/preview/componentCanvas/canvasGroups';
 import { canvasPageSource, canvasTreeOf, frameDefaults, type CanvasPageItem, type CanvasTree } from '../../features/preview/componentCanvas/canvasPage';
 import { CANVAS_MESSAGE, canvasMessage } from '../../features/preview/componentCanvas/canvasChrome';
 import { frameLabel, prettyComponentName } from '../../features/preview/componentCanvas/frameLabel';
@@ -58,6 +62,7 @@ import {
   canvasRootPath,
   canvasPageFile,
   COMPONENT_SCOPE,
+  frameSettingsShown,
   isCanvasRoot,
   noteComponentCanvas,
   PROJECT_SCOPE,
@@ -283,12 +288,13 @@ export function useDesktopComponentCanvas(app: ShellView): ComponentCanvasContro
   useCanvasPageWrites(state, writes, catalog, { project, translate, shell, setState });
   // The frames' drawn sizes, as the page last told them: read when a size turns Fixed, never drawn from.
   const drawn = useRef<ReadonlyMap<string, { readonly width: number; readonly height: number }>>(new Map());
+  const drawnGroups = useRef<ReadonlyMap<string, { readonly width: number; readonly height: number }>>(new Map());
   const commitResize = useCallback(
-    (resize: { readonly frame: string; readonly width: FrameLength | undefined; readonly height: FrameLength | undefined }) =>
+    (resize: { readonly frame: string; readonly kind: 'frame' | 'group'; readonly width: FrameLength | undefined; readonly height: FrameLength | undefined }) =>
       update((current) => (file) => resizeEdit(file, current, resize)),
     [update],
   );
-  useCanvasMessages(state, setState, { cover, drawn, commitResize });
+  useCanvasMessages(state, setState, { cover, drawn, drawnGroups, commitResize });
   useLiveSchema(state, app.scan, setState);
   useRelinkedSettings(state, writes, setState);
   useLeaveWhenAway(state, app, finish);
@@ -321,7 +327,7 @@ export function useDesktopComponentCanvas(app: ShellView): ComponentCanvasContro
         update((current) => {
           return resetChange(current, section, setting);
         }),
-      drawnSize: (frame) => drawn.current.get(frame),
+      drawnSize: (box) => (box.kind === 'frame' ? drawn.current : drawnGroups.current).get(box.key),
       paintBackground: (color, end) => {
         const current = stateRef.current;
         if (current.kind !== 'open') {
@@ -403,12 +409,17 @@ function settingsIo(project: string): CanvasSettingsIo {
 }
 
 /**
- * What a size or background edit from Frame settings writes: the value for every frame its scope reaches and no other
- * (componentCanvas.ts withSharedEdit), so what a narrower setting said for them goes. A frame can be given its own
- * value again afterwards. A background at a root scope goes to the canvas root. Exported for its regression test.
+ * What a size or background edit from Frame settings writes: the value at its scope, which every frame the scope reaches
+ * shows except those with a value of their own (componentCanvas.ts withScopeEdit): a This-frame value under All frames
+ * stays, and the field says so, with a Reset that gives them the scope's value. A background at a root scope goes to
+ * the canvas root. Nothing while the component itself is selected: a frame's size and background are its box's, so
+ * only a selected box edits them. Exported for its regression test.
  */
 export function frameSettingChange(current: CanvasOpen, edit: FrameEdit): CanvasChange | undefined {
   if (edit.kind !== 'field' && edit.kind !== 'background') {
+    return undefined;
+  }
+  if (!frameSettingsShown(current)) {
     return undefined;
   }
   const scope = current.scopes.frame;
@@ -418,8 +429,35 @@ export function frameSettingChange(current: CanvasOpen, edit: FrameEdit): Canvas
     return edit.kind === 'background' ? (file) => withRootEdit(file, target, { kind: 'background', value: edit.value }) : undefined;
   }
   const component = current.component.file;
+  const group = groupSizeTarget(current);
+  if (group !== undefined && edit.kind === 'field') {
+    // A group's size is its own (Hug or Fixed), never the frames' inside it: written for the groups at its depth the
+    // scope reaches, a narrower group's own value left to win (canvasBoxSizes.ts).
+    const target = { depth: group.depth, scope, side: edit.field };
+    return (file) => withBoxSize(file, component, target, edit.value);
+  }
   const frames = current.layout.frames.map((frame) => frame.key);
-  return (file) => withSharedEdit(file, component, scope, edit, frames);
+  return (file) => withScopeEdit(file, component, scope, edit, frames);
+}
+
+/**
+ * Where a size edit goes while a group's box is selected: its depth, and the groups at that depth the scope reaches.
+ * Undefined while a frame's box (or the root) is selected, whose sizes are the frames'. Exported for its test.
+ */
+export function groupSizeTarget(current: CanvasOpen): { readonly depth: number; readonly groups: readonly string[] } | undefined {
+  if (current.subject !== 'frame' || current.picked.kind !== 'group') {
+    return undefined;
+  }
+  const places = boxPlaces(groupFrames(current.layout.frames));
+  const place = placeOf(places, { kind: 'group', key: current.picked.key });
+  assert(place !== undefined, 'A selected group is a box of the canvas');
+  const scope = current.scopes.frame;
+  const groups = places.filter((candidate) => candidate.kind === 'group' && candidate.depth === place.depth && scopeHolds(scope, candidate.key));
+  assert(
+    groups.some((candidate) => candidate.key === place.key),
+    'The scope reaches the selected group',
+  );
+  return { depth: place.depth, groups: groups.map((candidate) => candidate.key) };
 }
 
 /**
@@ -437,6 +475,11 @@ export function resetChange(current: CanvasOpen, section: CanvasSection, setting
   }
   if (setting !== 'width' && setting !== 'height' && setting !== 'background') {
     return undefined;
+  }
+  const group = groupSizeTarget(current);
+  if (group !== undefined && setting !== 'background') {
+    const target = { depth: group.depth, scope, side: setting };
+    return (file) => withoutBoxOverrides(file, component, target, group.groups);
   }
   const frames = current.layout.frames.map((frame) => frame.key);
   return (file) => {
@@ -510,7 +553,7 @@ export function withSettings(current: CanvasOpen, settings: ComponentCanvasFile)
 function keptScopes(current: CanvasOpen, frame: string, layout: CanvasOpen['layout']): CanvasOpen['scopes'] {
   const next = { ...current, frame, layout };
   const keep = (section: CanvasSection, fallback: string): string => (scopeFits(section, current.scopes[section], next) ? current.scopes[section] : fallback);
-  return { props: keep('props', frame), frame: keep('frame', current.subject === 'root' ? current.rootScope : frame) };
+  return { props: keep('props', frame), frame: keep('frame', current.subject === 'root' ? current.rootScope : startingScope(layout, frame, current.picked)) };
 }
 
 // A resize let go of, as one change: each side it changed goes where a typed size goes, to every frame Frame settings'
@@ -518,22 +561,38 @@ function keptScopes(current: CanvasOpen, frame: string, layout: CanvasOpen['layo
 function resizeEdit(
   file: ComponentCanvasFile,
   current: CanvasOpen,
-  resize: { readonly frame: string; readonly width: FrameLength | undefined; readonly height: FrameLength | undefined },
+  resize: { readonly frame: string; readonly kind: 'frame' | 'group'; readonly width: FrameLength | undefined; readonly height: FrameLength | undefined },
 ): ComponentCanvasFile {
+  if (!frameSettingsShown(current)) {
+    return file; // The page draws no resize edges while the component is selected; a late message changes nothing.
+  }
   const component = current.component.file;
   const scope = current.scopes.frame;
-  const frames = current.layout.frames.map((frame) => frame.key);
-  assert(frames.includes(resize.frame), 'A resized frame is a frame of this canvas');
-  assert(scopeHolds(scope, resize.frame), 'A resized frame is in the scope its size goes to');
   const sides = [
     ['width', resize.width],
     ['height', resize.height],
   ] as const;
+  if (resize.kind === 'group') {
+    // A group's edge: its own size, at the groups the scope reaches at its depth, as a typed group size goes.
+    const group = groupSizeTarget(current);
+    if (group === undefined || !group.groups.includes(resize.frame)) {
+      return file; // The selection moved off the group before its last message arrived.
+    }
+    return sides.reduce((next, [side, value]) => {
+      if (value === undefined) {
+        return next;
+      }
+      return withBoxSize(next, component, { depth: group.depth, scope, side }, value === 'hug' && scope === '' ? undefined : value);
+    }, file);
+  }
+  const frames = current.layout.frames.map((frame) => frame.key);
+  assert(frames.includes(resize.frame), 'A resized frame is a frame of this canvas');
+  assert(scopeHolds(scope, resize.frame), 'A resized frame is in the scope its size goes to');
   return sides.reduce((next, [side, value]) => {
     if (value === undefined) {
       return next;
     }
-    return withSharedEdit(next, component, scope, { kind: 'field', field: side, value: value === 'hug' && scope === '' ? undefined : value }, frames);
+    return withScopeEdit(next, component, scope, { kind: 'field', field: side, value: value === 'hug' && scope === '' ? undefined : value }, frames);
   }, file);
 }
 
@@ -545,19 +604,27 @@ function rootTarget(scope: string, current: CanvasOpen): RootTarget | undefined 
   return scope === COMPONENT_SCOPE ? { kind: 'component', file: current.component.file } : undefined;
 }
 
-// The scopes after a frame is selected. Another frame (or one after the canvas root or a group) starts each section at
-// the frame itself, so a wider choice is always made for the frames in front of you. A wider set the person chose for
-// Frame settings holds while the new frame is one of it; the scope a selected group gave does not.
-function scopesAfterSelect(current: CanvasOpen, key: string): CanvasOpen['scopes'] {
+// The scopes after a box is selected afresh (another frame, or one after the canvas root or a group). Its preview values
+// start at the frame itself; Frame settings starts at All frames, every box at the selected box's depth
+// (canvasGroups.ts startingBoxScope), because a frame's size, background and layout are the canvas's look, shared by the
+// boxes at its level, and This frame is the override, chosen on purpose. The level is worked out again for each new box,
+// never carried over from the last, so a choice made at one depth never reaches another.
+function scopesAfterSelect(current: CanvasOpen, key: string, picked: CanvasOpen['picked']): CanvasOpen['scopes'] {
   const fresh = key !== current.frame || current.subject === 'root' || current.picked.kind === 'group';
   if (!fresh) {
     return current.scopes;
   }
-  const scope = current.scopes.frame;
-  const groupGave = current.picked.kind === 'group' && scope === current.picked.key;
-  const chosen = current.subject === 'frame' && !groupGave && scope !== current.frame && scopeHolds(scope, key);
-  const several = current.layout.frames.filter((frame) => scopeHolds(scope, frame.key)).length > 1;
-  return { props: key, frame: chosen && several ? scope : key };
+  return { props: key, frame: startingScope(current.layout, key, picked) };
+}
+
+// Frame settings' starting scope for a box: All frames at its depth where that reaches more than the box, else the box.
+function startingScope(layout: CanvasOpen['layout'], frame: string, picked: CanvasOpen['picked']): string {
+  const box = picked.kind === 'group' ? { kind: 'group' as const, key: picked.key } : { kind: 'frame' as const, key: frame };
+  return startingBoxScope(
+    boxPlaces(groupFrames(layout.frames)),
+    layout.frames.map((candidate) => candidate.key),
+    box,
+  );
 }
 
 // A section's scope reaches the selected frame: the frame, all frames, any set of its split values (one value, or a
@@ -665,7 +732,7 @@ async function openCanvas(
         settings: parsed.value,
         layout,
         frame: first.key,
-        scopes: { props: first.key, frame: first.key },
+        scopes: { props: first.key, frame: startingScope(layout, first.key, { kind: 'component' }) },
         rootScope: COMPONENT_SCOPE,
         scale: 1,
         framePanel: rememberedFramePanel(),
@@ -708,7 +775,7 @@ function pageSourceOf(
     surface: root.background,
     rootClasses: root.classes,
     snapshot,
-    groups: pageItems(tree, { component, translate, arranged }),
+    groups: pageItems(tree, { component, translate, arranged, settings: own }),
     arrange: arranged(CANVAS_LEVEL),
     context,
     frames: layout.frames.map((frame) => ({
@@ -739,22 +806,32 @@ async function withMissingAssets(project: string, snapshot: DefaultsSnapshot, se
 // The frames' boxes with their headers and captions in words, each group with its own layout.
 function pageItems(
   items: readonly CanvasTreeItem[],
-  words: { readonly component: CanvasComponent; readonly translate: Translator; readonly arranged: (level: string) => CanvasArrangement },
+  words: {
+    readonly component: CanvasComponent;
+    readonly translate: Translator;
+    readonly arranged: (level: string) => CanvasArrangement;
+    readonly settings: ComponentCanvas | undefined;
+  },
   depth = 0,
 ): readonly CanvasPageItem[] {
   assert(depth <= CANVAS_LIMITS.splitPropsMax, 'Boxes nest no deeper than the split');
-  const { component, translate, arranged } = words;
-  return items.map((item) =>
-    item.kind === 'frame'
-      ? { kind: 'frame', key: item.key, caption: frameLabel({ parts: item.caption }, component, translate) }
-      : {
-          kind: 'group',
-          key: item.key,
-          header: frameLabel({ parts: item.header }, component, translate),
-          arrange: arranged(item.key),
-          children: pageItems(item.children, words, depth + 1),
-        },
-  );
+  const { component, translate, arranged, settings } = words;
+  return items.map((item) => {
+    if (item.kind === 'frame') {
+      return { kind: 'frame', key: item.key, caption: frameLabel({ parts: item.caption }, component, translate) };
+    }
+    // A group's own size, at its place's depth (canvasGroups.ts boxPlaces counts a top-level box as 1).
+    const size = resolveBox(settings, depth + 1, item.key);
+    return {
+      kind: 'group',
+      key: item.key,
+      header: frameLabel({ parts: item.header }, component, translate),
+      arrange: arranged(item.key),
+      ...(size.width === 'hug' ? {} : { width: size.width }),
+      ...(size.height === 'hug' ? {} : { height: size.height }),
+      children: pageItems(item.children, words, depth + 1),
+    };
+  });
 }
 
 // The insertion catalog from the scan the app already holds, the way the defaults host builds it from a fresh one.
@@ -839,7 +916,7 @@ function frameShows(frame: HTMLIFrameElement, origin: string): boolean {
 // The canvas page follows the frames: rewritten whole, a moment after they change, only when its text changes. The
 // components file is read again each time, so an insertion default changed meanwhile shows in the frames.
 //
-// Paced, not put off: while changes keep coming (a colour dragged through a picker) the page is rewritten every
+// Paced, not put off: while changes keep coming (a color dragged through a picker) the page is rewritten every
 // pageDelayMs with the latest settings, so the canvas follows the drag, rather than once the changes stop. At most one
 // rewrite runs and one waits; the waiting one reads the settings when it starts, so a fast stream never queues up.
 function useCanvasPageWrites(
@@ -993,12 +1070,18 @@ function useCanvasMessages(
   setState: React.Dispatch<React.SetStateAction<CanvasState>>,
   refs: {
     /** Saves a resize let go of on the canvas, once (useDesktopComponentCanvas resizeEdit). */
-    readonly commitResize: (resize: { readonly frame: string; readonly width: FrameLength | undefined; readonly height: FrameLength | undefined }) => void;
+    readonly commitResize: (resize: {
+      readonly frame: string;
+      readonly kind: 'frame' | 'group';
+      readonly width: FrameLength | undefined;
+      readonly height: FrameLength | undefined;
+    }) => void;
     readonly cover: React.MutableRefObject<number>;
     readonly drawn: React.MutableRefObject<ReadonlyMap<string, { readonly width: number; readonly height: number }>>;
+    readonly drawnGroups: React.MutableRefObject<ReadonlyMap<string, { readonly width: number; readonly height: number }>>;
   },
 ): void {
-  const { cover, drawn, commitResize } = refs;
+  const { cover, drawn, drawnGroups, commitResize } = refs;
   const id = state.kind === 'open' ? state.id : undefined;
   const selection = state.kind === 'open' ? JSON.stringify(selectionOf(state)) : undefined;
   useEffect(() => {
@@ -1018,10 +1101,14 @@ function useCanvasMessages(
         setState((current) =>
           current.kind !== 'open'
             ? current
-            : { ...current, resizing: resize.phase === 'live' ? { frame: resize.frame, width: resize.width, height: resize.height } : undefined },
+            : {
+                ...current,
+                resizing: resize.phase === 'live' ? { frame: resize.frame, kind: resize.kind, width: resize.width, height: resize.height } : undefined,
+              },
         );
       } else if (message.event === 'sizes') {
         drawn.current = message.sizes;
+        drawnGroups.current = message.groupSizes ?? new Map();
       } else if (message.event === 'view' && message.scale !== undefined) {
         // The zoom on screen: the canvas's own times the preview frame's (a fixed-width Desktop is drawn smaller).
         const scale = message.scale * previewScale();
@@ -1030,6 +1117,7 @@ function useCanvasMessages(
         setState((current) => {
           if (current.kind === 'open') {
             postToCanvas(current.id, selectionOf(current));
+            postToCanvas(current.id, { command: 'reach', ...resizeReach(current) });
             // A page that loaded after the popover opened has not heard how much of it the popover covers.
             postToCanvas(current.id, { command: 'inset', right: cover.current / previewScale() });
           }
@@ -1039,7 +1127,7 @@ function useCanvasMessages(
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
-  }, [commitResize, cover, drawn, id, setState]);
+  }, [commitResize, cover, drawn, drawnGroups, id, setState]);
   // Escape while a frame is being resized puts it back, wherever the keyboard is.
   const resizing = state.kind === 'open' && state.resizing !== undefined;
   useEffect(() => {
@@ -1065,6 +1153,49 @@ function useCanvasMessages(
     postToCanvas(id, { ...parsed });
     return measureSelectionTag(id);
   }, [id, selection]);
+  // Which other frames follow a resize drag on the canvas, told again as the scope, the selection or the settings change.
+  const reach = state.kind === 'open' ? JSON.stringify(resizeReach(state)) : undefined;
+  useEffect(() => {
+    if (id !== undefined && reach !== undefined) {
+      const parsed: unknown = JSON.parse(reach);
+      assert(typeof parsed === 'object', 'A resize reach is an object');
+      assert(parsed !== null, 'A resize reach is not null');
+      postToCanvas(id, { command: 'reach', ...parsed });
+    }
+  }, [id, reach]);
+}
+
+/**
+ * The frames a resize drag's size reaches on each side, besides the dragged one: every frame Frame settings' scope
+ * reaches that will show the size once it is saved, so not one whose own value wins there (sharedOverrides). The canvas
+ * page sizes them with the dragged frame while the drag lasts (canvasChrome.ts followers), and writes nothing; the one
+ * edit on letting go (resizeEdit) saves it. None while Frame settings speak of the canvas root. Exported for its test.
+ */
+export function resizeReach(current: CanvasOpen): {
+  readonly kind: 'frame' | 'group';
+  readonly width: readonly string[];
+  readonly height: readonly string[];
+} {
+  const scope = current.scopes.frame;
+  if (current.subject === 'root' || scope === PROJECT_SCOPE || scope === COMPONENT_SCOPE) {
+    return { kind: 'frame', width: [], height: [] };
+  }
+  const settings = current.settings.components[current.component.file];
+  const group = groupSizeTarget(current);
+  if (group !== undefined) {
+    // A group's edge: the groups at its depth the scope reaches, less those keeping their own value.
+    const followGroup = (side: 'width' | 'height'): readonly string[] => {
+      const own = new Set(boxOverrides(settings, group.depth, group.groups, scope, side));
+      return group.groups.filter((key) => !own.has(key));
+    };
+    return { kind: 'group', width: followGroup('width'), height: followGroup('height') };
+  }
+  const reached = current.layout.frames.map((frame) => frame.key).filter((key) => scopeHolds(scope, key));
+  const follow = (side: 'width' | 'height'): readonly string[] => {
+    const own = new Set(sharedOverrides(settings, reached, scope, side));
+    return reached.filter((key) => !own.has(key));
+  };
+  return { kind: 'frame', width: follow('width'), height: follow('height') };
 }
 
 // What the canvas page is told is selected: the frame, and whether its component, its box, a group or the root.
@@ -1191,18 +1322,30 @@ export function useFrameFollowsEditor(
   const instances = state.kind === 'open' ? state.instances : undefined;
   const boxes = state.kind === 'open' ? state.boxes : undefined;
   const { model, setSelectedId } = app;
-  // What was last followed: only a moved selection (or a rewritten page) is followed again.
+  // What was last followed: only a moved selection (or a rewritten page) is followed again, during render, for the one
+  // paint. That update is a render-phase one, and React drops it when it later rebases the state over an update still
+  // pending from before (a page message, a settings write): the selected box went back to "the component" and the
+  // canvas root to a frame, so Frame settings showed a frame's fields for the root, no Layout, and a scope kept from an
+  // earlier box. The same follow is therefore also queued as an ordinary update once the render commits, which every
+  // rebase replays; where the render's own update held, it gives back the state unchanged (followedState returns
+  // `current` once it says what is selected) and nothing renders again.
   const done = useRef<{ readonly selection: string; readonly instances: unknown; readonly boxes: unknown } | undefined>(undefined);
-  const selection = `${inside === undefined ? 'page' : 'inside'}|${followed ?? ''}`;
+  const where = inside === undefined ? 'page' : 'inside';
+  const selection = `${where}|${followed ?? ''}`;
   if (!open || followed === undefined) {
     done.current = undefined;
   } else if (done.current?.selection !== selection || done.current.instances !== instances || done.current.boxes !== boxes) {
     done.current = { selection, instances, boxes };
-    const next = followedState(state, followed, inside === undefined ? 'page' : 'inside');
+    const next = followedState(state, followed, where);
     if (next !== state) {
       setState(next);
     }
   }
+  useLayoutEffect(() => {
+    if (open && followed !== undefined) {
+      setState((current) => followedState(current, followed, where));
+    }
+  }, [boxes, followed, instances, open, setState, where]);
   useEffect(() => {
     if (!open || followed === undefined || inside !== undefined || isCanvasRoot(followed) || canvasBoxOf(followed) !== undefined) {
       return;
@@ -1255,7 +1398,7 @@ function withFramePicked(current: CanvasState, key: string, picked: CanvasOpen['
   if (current.frame === key && current.subject === 'frame' && current.picked.kind === picked.kind) {
     return current;
   }
-  return { ...current, frame: key, scopes: scopesAfterSelect(current, key), subject: 'frame', picked };
+  return { ...current, frame: key, scopes: scopesAfterSelect(current, key, picked), subject: 'frame', picked };
 }
 
 // The canvas with a group's box selected: its edits go to every frame in it (the group's key is their shared values),
@@ -1274,8 +1417,10 @@ function withGroupPicked(current: CanvasState, key: string): CanvasState {
   if (current.subject === 'frame' && current.picked.kind === 'group' && current.picked.key === key && current.frame === frame) {
     return current;
   }
-  // Every section edits the group: that is what selecting it says.
-  return { ...current, frame, scopes: { props: key, frame: key }, subject: 'frame', picked: { kind: 'group', key } };
+  // The preview values edit the group: that is what selecting it says. Frame settings starts at All frames at the
+  // group's depth, as for any box (scopesAfterSelect).
+  const picked = { kind: 'group' as const, key };
+  return { ...current, frame, scopes: { props: key, frame: startingScope(current.layout, frame, picked) }, subject: 'frame', picked };
 }
 
 // The breakpoint devices do not apply to the canvas (its toolbar hides them), so their number keys do nothing there:

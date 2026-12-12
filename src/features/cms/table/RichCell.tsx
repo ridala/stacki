@@ -1,6 +1,6 @@
 // A cell whose value is markup (long text, rich text, a string with tags) drawn
 // as it reads, the way the prop panel's list rows draw it: italic as italic, a
-// link in the link colour, a line break as a small mark, a component as a chip.
+// link in the link color, a line break as a small mark, a component as a chip.
 // The shared RichPreview does the drawing from its allowlist, so nothing in a
 // value reaches the DOM as markup. The table's own tips (TableTips.tsx) show its
 // plain words when the cell is cut short, so the preview shows no tip of its own.
@@ -31,6 +31,5 @@ export function RichCellText(props: { readonly source: string }) {
 /** The part of a value a cell reads: its start, up to the table's bound. */
 export function richCellSource(value: string): string {
   const source = value.length > TABLE_LIMITS.previewSourceCharsMax ? value.slice(0, TABLE_LIMITS.previewSourceCharsMax) : value;
-  assert(source.length <= TABLE_LIMITS.previewSourceCharsMax, 'richCellSource: a cell reads a bounded start of its value');
   return source;
 }

@@ -43,11 +43,6 @@ import {
   type PreviewRecipeNode,
 } from './componentPreviewRecipe';
 
-const PREVIEW_LIMITS = {
-  nameCharsMax: 200,
-  rootsMax: 8,
-} as const;
-
 /**
  * What the route puts in the component's slots. `recipe` is the project's insertion recipe
  * (componentPreviewRecipe.ts): the component and everything nested in it, rendered by the recipe
@@ -70,7 +65,6 @@ export interface ComponentPreviewInputs {
 export function componentPreviewInputs(source: unknown, name: unknown, sample?: PreviewSample, recipe?: PreviewRecipe): ComponentPreviewInputs {
   const text = previewString(source, 'Component source');
   const label = previewString(name, 'Component name');
-  assert(label.length <= PREVIEW_LIMITS.nameCharsMax, 'Component name: exceeds length limit');
   const schema = parsePropSchema(text);
   const props: Record<string, PreviewSampleValue> = {};
   for (const field of schema) {
@@ -138,16 +132,10 @@ function escapeHTML(value: string): string {
 }
 
 export function componentPreviewPath(paths: readonly string[], requestedPath: unknown, requestedName: unknown): string | undefined {
-  // This pure function is also emitted into the Astro page. Keep its bounds and
-  // checks self-contained so edge adapters need neither Node nor CommonJS.
-  if (paths.length > 50000) {
-    throw new Error('Preview file count exceeds limit');
-  }
+  // This pure function is also emitted into the Astro page. Keep its checks
+  // self-contained so edge adapters need neither Node nor CommonJS.
   if (typeof requestedPath !== 'string' || typeof requestedName !== 'string') {
     throw new Error('Component path and name: expected string');
-  }
-  if (requestedPath.length > 4096 || requestedName.length > 200) {
-    throw new Error('Component path or name: exceeds length limit');
   }
   const selected = requestedPath;
   const name = requestedName;
@@ -182,7 +170,6 @@ export function componentPreviewLayout(requested: unknown): ComponentPreviewLayo
 
 export function componentPreviewPlugin(projectDirectories: readonly string[], packages: (root: string) => readonly PackagePreviewSource[] = () => []) {
   assert(projectDirectories.length > 0, 'Preview plugin requires a project root');
-  assert(projectDirectories.length <= PREVIEW_LIMITS.rootsMax, 'Preview root count exceeds limit');
   const roots = projectDirectories.map((directory) => path.resolve(directory));
   const root = roots[0];
   assert(root !== undefined, 'Preview plugin requires a project root');
@@ -603,7 +590,7 @@ if (selected) {
     C = (await mods[selected]()).default;
     for (const attempt of attempts) {
       if (attempt.slot.kind !== 'recipe') continue;
-      for (const file of attempt.slot.files.slice(0, 256)) {
+      for (const file of attempt.slot.files) {
         // The owner is already loaded as C; the components it nests load here.
         const load = '/' + file === selected ? null : mods['/' + file];
         if ('/' + file === selected) recipeModules[file] = C;
@@ -1069,7 +1056,7 @@ if (selected) {
         }
 
         // How the card around the component is painted: the component's own background when its root has one (a
-        // section's colour then fills the card, not a box on it), else the page's, else nothing; and the page's
+        // section's color then fills the card, not a box on it), else the page's, else nothing; and the page's
         // color-scheme, which the card's frame must share or the browser paints the frame opaque.
         function opaque(color) {
           return color && color !== 'transparent' && !/^rgba\\([^)]*,\\s*0\\)$/.test(color);
@@ -1082,8 +1069,8 @@ if (selected) {
             root = child;
             break;
           }
-          // Only a root as wide as the page is a band whose colour the card extends: a button's own fill stays the
-          // button's, and the page's colour is around it, as on the page.
+          // Only a root as wide as the page is a band whose color the card extends: a button's own fill stays the
+          // button's, and the page's color is around it, as on the page.
           var band = root && root.getBoundingClientRect().width >= stage.getBoundingClientRect().width * 0.9 ? root : null;
           var candidates = [band, document.body, document.documentElement];
           var fill = 'transparent';

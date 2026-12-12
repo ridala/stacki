@@ -8,35 +8,35 @@
 // does, scrolls to it and flashes it); Fix, AI and ⋯ appear on hover. Line
 // numbers and raw attribute text stay in the row's tooltip. When safe fixes
 // exist, a slim row at the top applies them. Fixes preview their code first.
-// Ignore is one click: it writes the tracked `.stacki/audits.json` with no reason
-// asked, and a toast offers Undo, which puts the file's entries back as they were.
-// The project's own audits (shared/properties/customAudits.ts) list as rules like any other, with their own name, icon and
-// category; ⋯ adds one or opens the list, and a custom rule's ⋯ edits, duplicates, turns off or deletes it. "Add audit" at the
-// end of the list adds one too. Any rule's ⋯ turns its audit off: the row slides out (at once under reduced motion), a toast
-// offers Undo, and the audit waits in the collapsed "Turned off (N)" group at the bottom (TurnedOffGroup.tsx) with its switch.
+// Silence (an occurrence's ⋯) asks how far it reaches, just this spot, the whole file or the check everywhere, with an
+// optional reason (SilenceDialog.tsx); Stacki's own checks keep it in the tracked `.stacki/audits.json`, the project's
+// tools in their own disable comments or config (lint/LintSilenceDialog.tsx). A toast offers Undo. The "Silenced" chip
+// lists everything kept quiet, whoever silenced it, each with Restore (SilencedList.tsx).
+// The project's own ESLint, Stylelint and Lighthouse CI audits list beside Stacki's (lint/, docs/lint-audits.md); "Add audit"
+// at the end of the list offers their recommended audits. Any built-in rule's ⋯ turns its check off: the row slides out (at
+// once under reduced motion), a toast offers Undo, and the check waits in the collapsed "Turned off (N)" group at the bottom
+// (TurnedOffGroup.tsx) with its switch. A project that still holds the retired custom audits is told once that they no
+// longer run (retiredCustomAudits.ts).
 import { assert } from '../../../shared/core/assert';
-import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { PageNode } from '../../../shared/page/pageNode';
 import { nodeAt } from '../../../shared/page/auditTrace';
 import { describeNode } from '../../ui/navigatorLabel';
-import { type AuditCheckId, type AuditFinding, type AuditPriority, type AuditRuleGroup } from '../../../shared/page/auditFindings';
+import { AUDIT_PRIORITIES, type AuditCheckId, type AuditFinding, type AuditPriority, type AuditRuleGroup } from '../../../shared/page/auditFindings';
 import { brokenLink, copyNumbers, ignoresWithout, namedRoutes, nodeWords, placeKind, routesUsing } from './auditPlaces';
 import { auditPrompt, promptBatches, AUDIT_PROMPT_FINDINGS_MAX } from '../../../shared/page/auditPrompt';
 import { linkFix, relinkTarget } from '../../../shared/page/auditRepairs';
 import { agentTask } from '../../../shared/properties/agentTask';
-import { ignoreReasons, ignoredEntryCount, type IgnoredFinding } from '../../../shared/properties/auditIgnoreList';
+import { ignoreReasons, type IgnoredFinding } from '../../../shared/properties/auditIgnoreList';
 import {
   withIgnore,
   withIgnoredPage,
   withoutAnyIgnores,
   withoutIgnore,
   withoutIgnoredPage,
-  withUnitGroup,
   type AuditIgnore,
   type AuditIgnoredPage,
   type AuditIgnores,
-  type AuditTokenSettings,
-  type AuditUnitGroup,
 } from '../../../shared/properties/auditIgnores';
 import { dismissErrorToast, reportActionToast } from '../../ui/errorNotices';
 import { agentTaskMessage, requestAgentTask } from '../../lib/agentTasks';
@@ -45,12 +45,10 @@ import { ErrorToast } from '../../ui/ErrorToast';
 import Dropdown from '../../ui/Dropdown';
 import MoreMenu from '../../ui/MoreMenu';
 import { SearchField } from '../../ui/SearchField';
-import { CheckIcon, ChevronRightIcon, ElementComponentIcon, FileIcon, PagePanelIcon, RefreshIcon, SparkleIcon } from '../../ui/Icons';
+import { CheckIcon, ChevronRightIcon, DropletIcon, ElementComponentIcon, FileIcon, PagePanelIcon, RefreshIcon, SparkleIcon, TextIcon } from '../../ui/Icons';
 import { elementIcon } from '../../ui/ElementIcons';
-import { AUDIT_ICONS, ruleIcon } from './AuditIcons';
-import { CustomAuditDialog, deleteAudit, duplicateAudit, type CustomAuditView } from './CustomAuditDialog';
-import { readLiveFiles, type LiveFiles } from './customAuditLive';
-import type { CustomAudit } from '../../../shared/properties/customAudits';
+import { AUDIT_ICONS, AccessibilityIcon, GaugeIcon, StarIcon } from './AuditIcons';
+import { useRetiredCustomAuditsNotice } from './retiredCustomAudits';
 import { applyFixes, type FixDeps } from './auditFixes';
 import type { AuditScope } from './auditScope';
 import { SegmentedTabs } from '../../ui/SegmentedTabs';
@@ -60,29 +58,34 @@ import { useFormat, useTranslate, useTranslateDescribed } from '../../lib/i18n/u
 import { useAuditText, type AuditText } from './useAuditText';
 import { ENGLISH_TRANSLATE } from '../../../shared/properties/i18n/englishTranslator';
 import type { MessageKey, Translator } from '../../../shared/properties/i18n/messageRef';
-import { IgnoredList } from './IgnoredList';
+import { SilencedList, silencedCount } from './SilencedList';
+import { SilenceDialog, type SilenceScope } from './SilenceDialog';
 import { FindReplace } from './FindReplace';
 import { FixesInfo } from './FixesInfo';
+import { GrowingRows } from './GrowingRows';
 import { PerformanceBar } from './PerformanceBar';
 import { AUDIT_FILTERS, auditView, parseAuditFilter, type AuditFilter, type BuiltinAuditFilter } from './auditView';
-import type { RawValueKit } from './RawValueField';
-import { StyleReview } from './StyleReview';
-import {
-  codeTarget,
-  declarationNote,
-  declarationUnderElement,
-  findingRowKey,
-  flaggedUnitGroups,
-  holdsSizeFindings,
-  unitGroupText,
-  type AuditCodeTarget,
-} from './tokenActions';
+import type { AuditCodeTarget } from './codeTarget';
 import './audits.css';
 import { PanelHeader } from '../../ui/PanelHeader';
 import { prefersReducedMotion } from '../../ui/segmentIndicator';
 import { AddAuditButton } from './AddAuditButton';
 import { TurnedOffGroup } from './TurnedOffGroup';
-import { activeFindings, auditRefKey, ruleRef, turnedOffAudits, withAuditSwitched, type AuditRef, type AuditSwitchState } from './auditSwitches';
+import { activeFindings, turnedOffAudits, withAuditSwitched, type AuditSwitchState } from './auditSwitches';
+import { openExternalURL } from '../../ipc/appBridge';
+import { allLintFindings, allLintSilences, lintAuditsState, useLintAuditsState } from './lint/lintAuditsStore';
+import { LintSilenceDialog, type LintSilenceTarget } from './lint/LintSilenceDialog';
+import { quickLintChange, restoredSeverity, unsilenceOperation } from './lint/lintSilenceActions';
+import { goToLintFinding } from './lint/lintGo';
+import { LintRuleRow, type LintRowActions } from './lint/LintRuleRow';
+import { LintToolsSection } from './lint/LintToolsSection';
+import { rerunLighthouse, useFirstLighthouseRun } from './lint/useLintAuditRunner';
+import { LINT_ONLY_CATEGORIES, LINT_ONLY_FILTERS, lintView, type LintRuleGroup, type LintView } from './lint/lintView';
+import type { LintAudit, LintSilence, LintTool } from '../../../shared/properties/lintAudits/lintAuditsTypes';
+import { RecommendedPicker } from './lint/RecommendedPicker';
+import { useLintChange } from './lint/useLintChange';
+import { pagePath, toolName } from './lint/lintText';
+import './lint/lint.css';
 
 type Toast = (message: string, kind?: 'info' | 'success' | 'error') => void;
 
@@ -110,14 +113,12 @@ export interface AuditsPanelProps {
     readonly current: MeasureTarget | undefined;
     readonly pages: readonly MeasureTarget[];
   };
+  /** Every page of the project, templates (`/blog/[slug]`) included: where a measured address goes. */
+  readonly pages: () => readonly { readonly route: string; readonly file: string }[];
   /** The files Find & replace searches: the open one, and every page and component. */
   readonly sources: () => { readonly current: SearchSource | undefined; readonly all: readonly SearchSource[] };
-  /** Opens Settings on the Audits tab. */
-  readonly onConfigure: () => void;
-  /** The Style panel's value input, for editing a raw value in the review window; absent, values are read-only. */
-  readonly valueKit?: RawValueKit;
-  /** The files the custom audit editor's live count reads; absent, the pages and components of `sources` and the stylesheets. */
-  readonly customAuditFiles?: () => Promise<LiveFiles>;
+  /** Opens Settings on the Audits tab: on `tool`'s tab when a tool's row asks. */
+  readonly onConfigure: (tool?: LintTool) => void;
 }
 
 export interface SearchSource {
@@ -142,12 +143,14 @@ interface ShownRule extends AuditRuleGroup {
  */
 const ActiveRowContext = createContext<{ readonly key: string | undefined; readonly pick: (key: string) => void }>({ key: undefined, pick: () => undefined });
 
+// Oxlint is added from Settings → Audits, where its Vite-only setup is explained; this card offers the tools every project can have.
+const PANEL_PICKER_TOOLS: readonly LintTool[] = ['eslint', 'stylelint', 'lighthouse'];
 export default function AuditsPanel(props: AuditsPanelProps) {
   const translate = useTranslate();
   const translateDescribed = useTranslateDescribed();
   const state = useAuditState();
+  useFirstLighthouseRun(props.project.path);
   const [filter, setFilter] = useState<AuditFilter>(() => storedFilter(props.project.path));
-  const [reviewing, setReviewing] = useState<readonly AuditFinding[] | undefined>(undefined);
   const [search, setSearch] = useState('');
   const [showIgnored, setShowIgnored] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -156,21 +159,31 @@ export default function AuditsPanel(props: AuditsPanelProps) {
   const [activeRow, setActiveRow] = useState<string | undefined>(undefined);
   const reasons = ignoreReasons(allFindings(state), state.ignores.value);
   const ignoredIds: ReadonlySet<string> = new Set(reasons.keys());
-  const [ignoredView, setIgnoredView] = useState(false);
-  const customAudits = state.ignores.value.customAudits;
+  const [silencedView, setSilencedView] = useState(false);
+  // The finding whose Silence dialog is open: one of Stacki's checks, or one of the project's tools.
+  const [silencing, setSilencing] = useState<
+    { readonly kind: 'builtin'; readonly finding: AuditFinding } | { readonly kind: 'lint'; readonly target: LintSilenceTarget } | undefined
+  >(undefined);
   // Rules whose audit is being turned off: they play their leaving animation before the write takes them out.
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
   const view = auditView({
-    // Only active audits: a check or custom audit turned off leaves the list and the header count at once, not after the next run.
+    // Only active audits: a check turned off leaves the list and the header count at once, not after the next run.
     findings: activeFindings(allFindings(state), state.ignores.value),
     ignored: ignoredIds,
     filter,
     search,
     showIgnored,
-    customCategories: customAudits.filter((audit) => audit.enabled).map((audit) => audit.category),
   });
-  const [customView, setCustomView] = useState<CustomAuditView | undefined>(undefined);
-  useCustomAuditNotices(props);
+  useRetiredCustomAuditsNotice(props.project.path, state.ignores.value);
+  // The project's own ESLint, Stylelint and Lighthouse CI findings, beside Stacki's own (docs/lint-audits.md).
+  const lint = useLintAuditsState();
+  const lintTools = lint.status.kind === 'ready' ? lint.status.status.tools : [];
+  const lintShown = lintView({ findings: allLintFindings(lint), tools: lintTools, filter, search });
+  const [picking, setPicking] = useState(false);
+  const lintChange = useLintChange(props.project.path);
+  const lintActions = useLintRowActions(props, lintChange.change, (target) => setSilencing({ kind: 'lint', target }));
+  const lintSilences = allLintSilences(lint);
+  const recommendable = lintTools.some((tool) => tool.recommended.some((entry) => entry.state === 'available'));
   const [findOpen, setFindOpen] = useState(false);
   const rules: readonly ShownRule[] = view.groups.flatMap((group) => group.rules.map((rule) => ({ ...rule, priority: group.priority })));
   const toggle = (check: string): void =>
@@ -215,36 +228,25 @@ export default function AuditsPanel(props: AuditsPanelProps) {
       const rest = targets.length - batch.length;
       props.showToast(rest > 0 ? translate('auditsUi.handOff.partial', { message, count: AUDIT_PROMPT_FINDINGS_MAX }) : message, kind);
     },
-    ignore: (finding) => ignoreFindings(props, translate, [finding], undefined),
-    ignoreAll: (findings, reason) => ignoreFindings(props, translate, findings, reason),
-    ignorePage: async (file) => {
-      const before = auditState().ignores.value.ignoredPages.find((entry) => entry.file === file);
-      if (await writeIgnores(props, translate, (value) => withIgnoredPage(value, { file, reason: undefined }))) {
-        undoToast(translate('audits.ignorePage.toast'), translate, () => writeIgnores(props, translate, (value) => pageRestored(value, file, before)));
-      }
-    },
+    silence: (finding) => setSilencing({ kind: 'builtin', finding }),
+    ignorePage: (file, reason) => silenceFile(props, translate, file, reason),
     unignorePage: async (file) => void (await writeIgnores(props, translate, (value) => withoutIgnoredPage(value, file))),
     unignoreIds: async (ids) => void (await writeIgnores(props, translate, (value) => ids.reduce(withoutIgnore, value))),
     unignoreAll: async () => void (await writeIgnores(props, translate, withoutAnyIgnores)),
     restore: async (finding) => void (await writeIgnores(props, translate, (value) => ignoresWithout(value, finding, allFindings(auditState())))),
     ignoredOf: (finding) => reasons.get(finding.id),
-    changeTokens: (message, change) => changeTokenSettings(props, translate, message, change),
-    customAudit: (id) => customAudits.find((audit) => audit.id === id),
-    editCustom: (id) => setCustomView({ kind: 'edit', id }),
-    saveCustom: (change) => saveCustomAudits(props, translate, change),
-    turnOff: async (ref) => {
-      const key = auditRefKey(ref);
-      setLeaving((current) => new Set([...current, key]));
+    turnOff: async (check) => {
+      setLeaving((current) => new Set([...current, check]));
       await leaveDelay();
-      const saved = await switchAudit(props, translate, ref, 'off');
-      setLeaving((current) => new Set([...current].filter((entry) => entry !== key)));
+      const saved = await switchAudit(props, translate, check, 'off');
+      setLeaving((current) => new Set([...current].filter((entry) => entry !== check)));
       if (saved) {
-        const message = ref.kind === 'builtin' ? translate('auditsUi.off.toast') : translate('customAudits.toast.disabled');
-        undoToast(message, translate, () => switchAudit(props, translate, ref, 'on'));
+        undoToast(translate('auditsUi.off.toast'), translate, () => switchAudit(props, translate, check, 'on'));
       }
     },
   };
   const open = view.shown.filter((finding) => !ignoredIds.has(finding.id));
+  const silenced = silencedCount({ ignores: state.ignores.value, silences: lintSilences, tools: lintTools, checksOff: turnedOffAudits(state.ignores.value) });
   const fixes = view.fixable.length;
   return (
     <div className="panel-section grow audits-panel">
@@ -253,9 +255,11 @@ export default function AuditsPanel(props: AuditsPanelProps) {
         title={
           <>
             {translate('auditsUi.title')}
-            {view.counts.all > 0 && (
+            {view.counts.all + lintShown.counts.all > 0 && (
               <span className="audits-pill" data-tooltip={state.scope === 'page' ? translate('auditsUi.pill.pageTitle') : translate('auditsUi.pill.siteTitle')}>
-                {state.scope === 'page' ? translate('auditsUi.pill.page', { count: view.counts.all }) : view.counts.all}
+                {state.scope === 'page'
+                  ? translate('auditsUi.pill.page', { count: view.counts.all + lintShown.counts.all })
+                  : view.counts.all + lintShown.counts.all}
               </span>
             )}
           </>
@@ -267,7 +271,11 @@ export default function AuditsPanel(props: AuditsPanelProps) {
               aria-label={translate('auditsUi.again')}
               data-tooltip={translate('auditsUi.again')}
               disabled={state.running}
-              onClick={() => updateAuditState((current) => ({ ...current, request: current.request + 1 }))}
+              onClick={() => {
+                // Every audit, Lighthouse CI included; the other bumps of `request` (a fix, a switch) leave it be.
+                updateAuditState((current) => ({ ...current, request: current.request + 1 }));
+                rerunLighthouse(props.project.path, translate);
+              }}
             >
               <RefreshIcon size={14} className={state.running ? 'audits-spin' : undefined} />
             </button>
@@ -280,11 +288,10 @@ export default function AuditsPanel(props: AuditsPanelProps) {
                   onSelect: () => setSearching((value) => !value),
                 },
                 { label: findOpen ? translate('auditsUi.menu.closeFind') : translate('auditsUi.menu.find'), onSelect: () => setFindOpen((value) => !value) },
-                { label: translate('auditsUi.menu.configure'), onSelect: props.onConfigure },
-                { label: translate('customAudits.menu.add'), onSelect: () => setCustomView({ kind: 'new', preset: undefined }) },
-                { label: translate('customAudits.menu.manage'), onSelect: () => setCustomView({ kind: 'list' }) },
+                { label: translate('auditsUi.menu.configure'), onSelect: () => props.onConfigure() },
+                recommendable && { label: translate('auditsUi.lint.addRecommendedMenu'), onSelect: () => setPicking(true) },
                 {
-                  label: showIgnored ? translate('auditsUi.menu.hideIgnored') : translate('auditsUi.menu.showIgnored', { count: view.ignoredCount }),
+                  label: showIgnored ? translate('auditsUi.menu.hideSilenced') : translate('auditsUi.menu.showSilenced', { count: view.ignoredCount }),
                   disabled: view.ignoredCount === 0 && !showIgnored,
                   onSelect: () => setShowIgnored((value) => !value),
                 },
@@ -303,15 +310,11 @@ export default function AuditsPanel(props: AuditsPanelProps) {
           options={[
             ...AUDIT_FILTERS.map((value) => ({
               value,
-              label: `${translate(FILTER_LABELS[value])}${view.counts[value] > 0 ? `  ${view.counts[value]}` : ''}`,
+              label: `${translate(FILTER_LABELS[value])}${view.counts[value] + lintShown.counts[value] > 0 ? `  ${view.counts[value] + lintShown.counts[value]}` : ''}`,
               icon: <FilterIcon filter={value} />,
             })),
-            // The project's own categories, named as its custom audits name them, after the built-in ones.
-            ...view.customCategories.map((entry) => ({
-              value: entry.filter,
-              label: `${entry.name}${entry.count > 0 ? `  ${entry.count}` : ''}`,
-              icon: <FilterIcon filter={entry.filter} />,
-            })),
+            // The project's tools' own categories that no built-in one holds (code, best practices), while they report something.
+            ...lintCategoryOptions(lintShown, filter, translate),
           ]}
           onChange={(value) => {
             setFilter(value);
@@ -331,14 +334,14 @@ export default function AuditsPanel(props: AuditsPanelProps) {
             onPick={(scope) => updateAuditState((current) => ({ ...current, scope }))}
           />
           <button
-            className={`audits-pill-toggle ${ignoredView ? 'on' : ''}`}
+            className={`audits-pill-toggle ${silencedView ? 'on' : ''}`}
             role="switch"
-            aria-checked={ignoredView}
-            onClick={() => setIgnoredView((value) => !value)}
+            aria-checked={silencedView}
+            onClick={() => setSilencedView((value) => !value)}
           >
-            {ignoredView && <CheckIcon size={11} />}
-            {translate('audits.ignored.chip')}
-            {ignoredEntryCount(state.ignores.value) > 0 && <span className="audits-count">{ignoredEntryCount(state.ignores.value)}</span>}
+            {silencedView && <CheckIcon size={11} />}
+            {translate('auditsUi.silenced.chip')}
+            {silenced > 0 && <span className="audits-count">{silenced}</span>}
           </button>
         </div>
         {searching && <SearchField label={translate('auditsUi.searchFindings')} value={search} onChange={setSearch} />}
@@ -351,13 +354,23 @@ export default function AuditsPanel(props: AuditsPanelProps) {
           })}
         </p>
       )}
-      {reviewing !== undefined && (
-        <StyleReview findings={reviewing.filter((item) => !ignoredIds.has(item.id))} actions={actions} panel={props} onClose={() => setReviewing(undefined)} />
-      )}
       <ActiveRowContext.Provider value={{ key: activeRow, pick: setActiveRow }}>
         <div className="audits-list">
-          {ignoredView && <IgnoredList findings={allFindings(state)} ignores={state.ignores.value} actions={actions} />}
-          {!ignoredView && findOpen && (
+          {silencedView && (
+            <SilencedList
+              findings={allFindings(state)}
+              ignores={state.ignores.value}
+              actions={actions}
+              silences={lintSilences}
+              tools={lintTools}
+              checksOff={turnedOffAudits(state.ignores.value)}
+              onGo={(silence) => lintActions.goSilence(silence)}
+              onRestore={(silence, title) => void restoreSilence(props, translate, silence, title)}
+              onRestoreRule={(audit, title) => void restoreRule(props, translate, lintChange.change, audit, title)}
+              onTurnOn={(check) => void switchAudit(props, translate, check, 'on')}
+            />
+          )}
+          {!silencedView && findOpen && (
             <FindReplace
               project={props.project}
               fixDeps={props.fixDeps}
@@ -367,8 +380,8 @@ export default function AuditsPanel(props: AuditsPanelProps) {
               onClose={() => setFindOpen(false)}
             />
           )}
-          {!ignoredView && filter === 'performance' && <PerformanceBar measure={props.measure} />}
-          {!ignoredView && fixes > 0 && (
+          {!silencedView && filter === 'performance' && <PerformanceBar measure={props.measure} />}
+          {!silencedView && fixes > 0 && (
             <div className="audits-ready">
               <span className="audits-ready-lead">
                 <span className="audits-ready-text" data-tooltip={translate('auditsUi.fixesReady', { count: fixes })}>
@@ -381,66 +394,146 @@ export default function AuditsPanel(props: AuditsPanelProps) {
               </button>
             </div>
           )}
-          {(ignoredView ? [] : rules).map((rule) => (
-            <RuleRow
-              onReview={(findings) => setReviewing(findings)}
-              key={rule.key}
-              rule={rule}
-              open={expanded.has(rule.key)}
-              onToggle={() => toggle(rule.key)}
-              leaving={leaving.has(auditRefKey(ruleRef(rule)))}
-              actions={actions}
-              panel={props}
-            />
-          ))}
-          {!ignoredView && rules.length === 0 && filter !== 'performance' && <EmptyState filtered={view.counts.all > 0} />}
-          {!ignoredView && rules.length === 0 && filter === 'performance' && <SpeedClear />}
-          {!ignoredView && (
+          {(silencedView ? [] : byPriority(rules, lintShown)).map((entry) =>
+            entry.kind === 'builtin' ? (
+              <RuleRow
+                key={entry.rule.key}
+                rule={entry.rule}
+                open={expanded.has(entry.rule.key)}
+                onToggle={() => toggle(entry.rule.key)}
+                leaving={leaving.has(entry.rule.check)}
+                actions={actions}
+                panel={props}
+              />
+            ) : (
+              <LintRuleRow
+                key={entry.rule.key}
+                rule={entry.rule}
+                open={expanded.has(entry.rule.key)}
+                onToggle={() => toggle(entry.rule.key)}
+                actions={lintActions}
+              />
+            ),
+          )}
+          {!silencedView && rules.length === 0 && lintShown.shownCount === 0 && filter !== 'performance' && (
+            <EmptyState filtered={view.counts.all + lintShown.counts.all > 0} />
+          )}
+          {!silencedView && rules.length === 0 && lintShown.shownCount === 0 && filter === 'performance' && <SpeedClear />}
+          {!silencedView && (
             <div className="audits-list-end">
-              <AddAuditButton onPick={(preset) => setCustomView({ kind: 'new', preset })} />
+              <LintToolsSection
+                projectPath={props.project.path}
+                emptyCard="card"
+                onConfigureTool={props.onConfigure}
+                onOpenFile={(file) => props.onReveal(file, undefined, undefined, { tag: 'file', line: 1 })}
+              />
+              {recommendable && <AddAuditButton onPick={() => setPicking(true)} />}
               <TurnedOffGroup
                 projectPath={props.project.path}
-                audits={turnedOffAudits(state.ignores.value)}
-                onTurnOn={(ref) => void switchAudit(props, translate, ref, 'on')}
-                onEdit={actions.editCustom}
-                onSave={actions.saveCustom}
-                showToast={props.showToast}
+                checks={turnedOffAudits(state.ignores.value)}
+                onTurnOn={(check) => void switchAudit(props, translate, check, 'on')}
               />
             </div>
           )}
         </div>
       </ActiveRowContext.Provider>
-      {customView !== undefined && (
-        <CustomAuditDialog
-          view={customView}
-          audits={customAudits}
-          loadFiles={
-            props.customAuditFiles ??
-            (() =>
-              readLiveFiles(
-                props.project.path,
-                props.sources().all.map((source) => source.file),
-              ))
-          }
-          onSave={actions.saveCustom}
-          showToast={props.showToast}
-          onClose={() => setCustomView(undefined)}
+      {picking && <RecommendedPicker projectPath={props.project.path} tools={PANEL_PICKER_TOOLS} onClose={() => setPicking(false)} />}
+      {lintChange.dialog}
+      {silencing?.kind === 'builtin' && (
+        <BuiltinSilenceDialog finding={silencing.finding} actions={actions} panel={props} onClose={() => setSilencing(undefined)} />
+      )}
+      {silencing?.kind === 'lint' && (
+        <LintSilenceDialog
+          projectPath={props.project.path}
+          target={silencing.target}
+          onTurnOff={() => {
+            const { finding, title } = silencing.target;
+            lintActions.turnOff({ tool: finding.tool, ruleId: finding.ruleId, title });
+          }}
+          onClose={() => setSilencing(undefined)}
         />
       )}
     </div>
   );
 }
 
+/** One row of the list: a built-in rule, or a rule of the project's own tools. */
+type ListedRule = { readonly kind: 'builtin'; readonly rule: ShownRule } | { readonly kind: 'lint'; readonly rule: LintRuleGroup };
+
+/** Stacki's rules and the tools' rules as one list, High first: under each priority, Stacki's own, then the tools'. */
+function byPriority(rules: readonly ShownRule[], lint: LintView): readonly ListedRule[] {
+  return AUDIT_PRIORITIES.flatMap((priority) => [
+    ...rules.filter((rule) => rule.priority === priority).map((rule) => ({ kind: 'builtin' as const, rule })),
+    ...lint.groups[priority].map((rule) => ({ kind: 'lint' as const, rule })),
+  ]);
+}
+
+/** The dropdown rows of the tools' categories no built-in one holds: listed while they report something, or while chosen. */
+function lintCategoryOptions(lint: LintView, filter: AuditFilter, translate: Translator) {
+  return LINT_ONLY_CATEGORIES.flatMap((category) => {
+    const value = LINT_ONLY_FILTERS[category];
+    const count = lint.lintCategories.find((entry) => entry.category === category)?.count ?? 0;
+    if (count === 0 && filter !== value) {
+      return [];
+    }
+    const name = translate(category === 'code' ? 'auditsUi.lint.category.code' : 'auditsUi.lint.category.bestPractices');
+    return [{ value, label: `${name}${count > 0 ? `  ${count}` : ''}`, icon: <FilterIcon filter={value} /> }];
+  });
+}
+
+/**
+ * What a lint rule's row does: go to a finding (or to a silence's place), silence one, open the tool's docs, turn the
+ * rule off (after its dry run), open Settings.
+ */
+function useLintRowActions(
+  props: AuditsPanelProps,
+  change: ReturnType<typeof useLintChange>['change'],
+  onSilence: (target: LintSilenceTarget) => void,
+): LintRowActions & { readonly goSilence: (silence: LintSilence) => void } {
+  const translate = useTranslate();
+  const go = (finding: Parameters<LintRowActions['go']>[0]): void =>
+    void goToLintFinding(finding, {
+      projectPath: props.project.path,
+      onReveal: (file, path, prop, code) => props.onReveal(file, path, prop, code),
+      pages: props.pages,
+      onPageMissing: (page) => props.showToast(translate('auditsUi.lint.pageMissing', { page: pagePath(page) }), 'info'),
+    });
+  return {
+    go,
+    goSilence: (silence) =>
+      go({
+        tool: silence.tool,
+        ruleId: silence.ruleId ?? silence.tool,
+        severity: 'warning',
+        message: '',
+        file: silence.file,
+        line: silence.fromLine,
+        fixable: false,
+        category: silence.tool === 'stylelint' ? 'css' : 'code',
+        icon: 'braces',
+      }),
+    silence: (finding, title) => onSilence({ finding, title }),
+    openDocs: (url) => void openExternalURL(url).catch((error: unknown) => props.showToast(error instanceof Error ? error.message : String(error), 'error')),
+    turnOff: (rule) =>
+      void change({
+        operation: { kind: 'set-severity', tool: rule.tool, ruleId: rule.ruleId, severity: 'off' },
+        title: translate('auditsUi.lint.off.title', { title: rule.title }),
+        summary: translate('auditsUi.lint.off.summary', { tool: toolName(rule.tool) }),
+        applyLabel: translate('auditsUi.lint.off.apply'),
+        done: translate('auditsUi.lint.off.done', { title: rule.title }),
+      }),
+    configure: () => props.onConfigure(),
+  };
+}
+
 export interface Actions {
   readonly busy: boolean;
   readonly fix: (targets: readonly AuditFinding[], label: string) => Promise<void>;
   readonly handOff: (targets: readonly AuditFinding[]) => Promise<void>;
-  /** One click: no reason asked; a toast offers Undo. */
-  readonly ignore: (finding: AuditFinding) => Promise<void>;
-  /** Several findings ignored in one write, with the reason the caller states (or none); a toast offers Undo. */
-  readonly ignoreAll: (findings: readonly AuditFinding[], reason: string | undefined) => Promise<void>;
-  /** Every finding in `file`, of every check, ignored with one entry; a toast offers Undo. */
-  readonly ignorePage: (file: string) => Promise<void>;
+  /** Opens the Silence dialog for the finding: this spot, its whole file or its check everywhere, with a reason. */
+  readonly silence: (finding: AuditFinding) => void;
+  /** Every finding in `file`, of every check, silenced with one entry; a toast offers Undo. True once saved. */
+  readonly ignorePage: (file: string, reason: string | undefined) => Promise<boolean>;
   /** Removes the whole-page entry; findings ignored one by one stay ignored. */
   readonly unignorePage: (file: string) => Promise<void>;
   readonly unignoreIds: (ids: readonly string[]) => Promise<void>;
@@ -448,16 +541,8 @@ export interface Actions {
   readonly restore: (finding: AuditFinding) => Promise<void>;
   /** Whether the finding is ignored, and the note behind it when someone left one. */
   readonly ignoredOf: (finding: AuditFinding) => IgnoredFinding | undefined;
-  /** Changes the design-token rules in one write, audits again, and offers Undo in a toast that says `message`. */
-  readonly changeTokens: (message: string, change: (tokens: AuditTokenSettings) => AuditTokenSettings) => Promise<void>;
-  /** The project's custom audit `id`, as the file holds it now. */
-  readonly customAudit: (id: string) => CustomAudit | undefined;
-  /** Opens the editor on custom audit `id`. */
-  readonly editCustom: (id: string) => void;
-  /** Changes the custom audit list in one write and audits again; true once saved. */
-  readonly saveCustom: (change: (audits: readonly CustomAudit[]) => readonly CustomAudit[]) => Promise<boolean>;
-  /** Turns an audit off: its row leaves, the write is made, and a toast offers Undo. */
-  readonly turnOff: (ref: AuditRef) => Promise<void>;
+  /** Turns a check off: its row leaves, the write is made, and a toast offers Undo. */
+  readonly turnOff: (check: AuditCheckId) => Promise<void>;
 }
 
 /** How long a rule takes to leave the list when its audit is turned off (audits.css `audits-rule-leave`). */
@@ -471,85 +556,126 @@ function leaveDelay(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, RULE_LEAVE_MS));
 }
 
-// Switches one audit on or off in one write and audits again, so a check turned back on finds its places at once.
-async function switchAudit(props: AuditsPanelProps, translate: Translator, ref: AuditRef, state: AuditSwitchState): Promise<boolean> {
-  const saved = await writeIgnores(props, translate, (value) => withAuditSwitched(value, ref, state));
+// Switches one check on or off in one write and audits again, so a check turned back on finds its places at once.
+async function switchAudit(props: AuditsPanelProps, translate: Translator, check: AuditCheckId, state: AuditSwitchState): Promise<boolean> {
+  const saved = await writeIgnores(props, translate, (value) => withAuditSwitched(value, check, state));
   if (saved) {
     updateAuditState((current) => ({ ...current, request: current.request + 1 }));
   }
   return saved;
-}
-
-// A change to the custom audit list: saved, then audited again so the rows follow at once.
-async function saveCustomAudits(
-  props: AuditsPanelProps,
-  translate: Translator,
-  change: (audits: readonly CustomAudit[]) => readonly CustomAudit[],
-): Promise<boolean> {
-  const saved = await writeIgnores(props, translate, (value) => ({ ...value, customAudits: change(value.customAudits) }));
-  if (saved) {
-    updateAuditState((current) => ({ ...current, request: current.request + 1 }));
-  }
-  return saved;
-}
-
-// A custom audit that did not run (its pattern was refused) or stopped early is said once per report, as a toast.
-function useCustomAuditNotices(props: Pick<AuditsPanelProps, 'showToast'>): void {
-  const translate = useTranslate();
-  const report = useAuditState().report;
-  const told = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    const custom = report?.custom;
-    if (report === undefined || custom === undefined || told.current === report.checkedAt) {
-      return;
-    }
-    told.current = report.checkedAt;
-    for (const skipped of custom.problems) {
-      props.showToast(translate('customAudits.toast.skipped', { name: skipped.name, problem: skipped.problem.message }), 'error');
-    }
-    for (const stopped of custom.stopped) {
-      props.showToast(translate('customAudits.toast.stopped', { name: stopped.name }), 'info');
-    }
-  }, [report, props, translate]);
-}
-
-// A quick token-rule change from a rule's ⋯ ("Allow em values"): saved, audited again, and undone by writing back the rules
-// exactly as they were, so Undo never touches a rule the change did not.
-async function changeTokenSettings(
-  props: AuditsPanelProps,
-  translate: Translator,
-  message: string,
-  change: (tokens: AuditTokenSettings) => AuditTokenSettings,
-): Promise<void> {
-  const before = auditState().ignores.value.tokens;
-  const rerun = (): void => updateAuditState((current) => ({ ...current, request: current.request + 1 }));
-  if (await writeIgnores(props, translate, (value) => ({ ...value, tokens: change(value.tokens) }))) {
-    rerun();
-    undoToast(message, translate, async () => {
-      const restored = await writeIgnores(props, translate, (value) => ({ ...value, tokens: before }));
-      if (restored) {
-        rerun();
-      }
-      return restored;
-    });
-  }
 }
 
 /** How long the Undo toast stays up before it goes by itself. */
 const UNDO_TOAST_MS = 8_000;
 
-// Ignores `findings` in one write and, once it is saved, offers to put back exactly what the
+// Silences `findings` in one write and, once it is saved, offers to put back exactly what the
 // file held for them before: no entry, or the entry (and reason) one of them already had.
-async function ignoreFindings(props: AuditsPanelProps, translate: Translator, findings: readonly AuditFinding[], reason: string | undefined): Promise<void> {
-  assert(findings.length > 0, 'ignoreFindings: something to ignore');
+async function ignoreFindings(props: AuditsPanelProps, translate: Translator, findings: readonly AuditFinding[], reason: string | undefined): Promise<boolean> {
+  assert(findings.length > 0, 'ignoreFindings: something to silence');
   const ids = new Set(findings.map((finding) => finding.id));
   const before = auditState().ignores.value.ignored.filter((entry) => ids.has(entry.id));
   assert(before.length <= ids.size, 'ignoreFindings: at most one entry per id');
   const saved = await writeIgnores(props, translate, (value) => findings.reduce((file, finding) => withIgnore(file, { id: finding.id, reason }), value));
   if (saved) {
-    const message = findings.length === 1 ? translate('auditsUi.ignoredToast') : translate('auditsUi.ignoredManyToast');
+    const message = findings.length === 1 ? translate('auditsUi.silence.doneOne') : translate('auditsUi.silence.doneMany');
     undoToast(message, translate, () => writeIgnores(props, translate, (value) => findingsRestored(value, ids, before)));
   }
+  return saved;
+}
+
+// Silences every finding in `file`, of every check, with one entry; Undo puts back the entry it had, or none.
+async function silenceFile(props: AuditsPanelProps, translate: Translator, file: string, reason: string | undefined): Promise<boolean> {
+  const before = auditState().ignores.value.ignoredPages.find((entry) => entry.file === file);
+  const saved = await writeIgnores(props, translate, (value) => withIgnoredPage(value, { file, reason }));
+  if (saved) {
+    undoToast(translate('auditsUi.silence.doneFile'), translate, () => writeIgnores(props, translate, (value) => pageRestored(value, file, before)));
+  }
+  return saved;
+}
+
+// Takes one disable comment's rule back out of the code, at once, with Undo.
+async function restoreSilence(props: AuditsPanelProps, translate: Translator, silence: LintSilence, title: string): Promise<void> {
+  await quickLintChange(props.project.path, unsilenceOperation(silence), translate('auditsUi.silence.restored', { title }), translate);
+}
+
+// Turns a rule silenced everywhere back on, at its recommended severity or Warning, with Undo. A config that must first
+// read Stacki's file goes through the plan dialog, which asks for that step.
+async function restoreRule(
+  props: AuditsPanelProps,
+  translate: Translator,
+  change: ReturnType<typeof useLintChange>['change'],
+  audit: LintAudit,
+  title: string,
+): Promise<void> {
+  const status = lintAuditsState().status;
+  const tools = status.kind === 'ready' ? status.status.tools : [];
+  const recommended = tools.find((tool) => tool.tool === audit.tool)?.recommended ?? [];
+  const operation = { kind: 'set-severity', tool: audit.tool, ruleId: audit.ruleId, severity: restoredSeverity(audit, recommended) } as const;
+  const done = translate('auditsUi.silence.restored', { title });
+  if ((await quickLintChange(props.project.path, operation, done, translate)) === 'needs-wiring') {
+    await change({ operation, title: translate('auditsUi.silence.restoreTitle', { title }), applyLabel: translate('auditsUi.silence.restore'), done });
+  }
+}
+
+// The Silence dialog for one of Stacki's own checks: this finding, every check in its file, or the check turned off.
+// Kept in `.stacki/audits.json` (a check turned off keeps no reason).
+function BuiltinSilenceDialog(props: {
+  readonly finding: AuditFinding;
+  readonly actions: Actions;
+  readonly panel: AuditsPanelProps;
+  readonly onClose: () => void;
+}) {
+  const translate = useTranslate();
+  const auditText = useAuditText();
+  const { finding } = props;
+  const file = finding.file.split('/').pop() ?? finding.file;
+  const note = <p className="lint-plan-summary">{translate('auditsUi.silence.keptIn', { file: '.stacki/audits.json' })}</p>;
+  return (
+    <SilenceDialog
+      subject={auditText.checkTitle(finding.check)}
+      place={file}
+      choices={[
+        {
+          scope: 'spot',
+          label: translate('auditsUi.silence.scope.spot'),
+          hint: translate('auditsUi.silence.hint.spotBuiltin', { file }),
+          unavailable: undefined,
+          reason: 'kept',
+        },
+        {
+          scope: 'file',
+          label: translate('auditsUi.silence.scope.fileAll'),
+          hint: translate('auditsUi.silence.hint.fileBuiltin', { file }),
+          unavailable: undefined,
+          reason: 'kept',
+        },
+        {
+          scope: 'everywhere',
+          label: translate('auditsUi.silence.scope.everywhere'),
+          hint: translate('auditsUi.silence.hint.everywhereBuiltin'),
+          unavailable: undefined,
+          reason: 'not-kept',
+        },
+      ]}
+      preview={(scope: SilenceScope) => (scope === 'everywhere' ? undefined : note)}
+      onSilence={async (scope, reason) => {
+        switch (scope) {
+          case 'spot':
+            return ignoreFindings(props.panel, translate, [finding], reason);
+          case 'file':
+            return props.actions.ignorePage(finding.file, reason);
+          case 'everywhere':
+            await props.actions.turnOff(finding.check);
+            return true;
+          default: {
+            const exhaustive: never = scope;
+            return exhaustive;
+          }
+        }
+      }}
+      onClose={props.onClose}
+    />
+  );
 }
 
 /** The file with the entries for `ids` back to `before`: removed, then the ones that were there re-added. */
@@ -633,7 +759,7 @@ async function writeIgnores(props: AuditsPanelProps, translate: Translator, chan
     updateAuditState((current) => ({ ...current, ignores: saved.value }));
     return true;
   }
-  props.showToast(translate('auditsUi.ignoreWriteFailed', { error: saved.error }), 'error');
+  props.showToast(translate('auditsUi.silence.writeFailed', { error: saved.error }), 'error');
   return false;
 }
 
@@ -651,19 +777,16 @@ function RuleRow(props: {
   readonly open: boolean;
   readonly leaving: boolean;
   readonly onToggle: () => void;
-  readonly onReview: (findings: readonly AuditFinding[]) => void;
   readonly actions: Actions;
   readonly panel: AuditsPanelProps;
 }) {
-  const translate = useTranslate();
   const { rule } = props;
   const auditText = useAuditText();
-  const Icon = ruleIcon(rule);
-  // A custom audit's declarations are not raw values to swap for variables, so they have no review window.
-  const reviewable = rule.custom === undefined && rule.findings.some((finding) => finding.css !== undefined);
-  const title = auditText.ruleTitle(rule);
+  const Icon = AUDIT_ICONS[rule.check];
+  const title = auditText.checkTitle(rule.check);
   const files = byFile(rule.findings);
-  const trees = useAuditState().report?.trees;
+  const report = useAuditState().report;
+  const trees = report?.trees;
   return (
     <div className={`audits-rule ${props.open ? 'open' : ''} ${props.leaving ? 'leaving' : ''}`} aria-hidden={props.leaving ? true : undefined}>
       <div
@@ -677,95 +800,43 @@ function RuleRow(props: {
         <span className={`icon audits-icon audits-${rule.priority}`}>
           <Icon size={14} />
         </span>
-        <span className="label audits-title" data-tooltip={rule.custom?.message === undefined ? title : `${title}: ${rule.custom.message}`}>
+        <span className="label audits-title" data-tooltip={title}>
           {title}
         </span>
-        {reviewable && (
-          <span className="audits-breakdown" data-tooltip={breakdown(rule.findings, translate)}>
-            {breakdown(rule.findings, translate)}
-          </span>
-        )}
-        {reviewable && props.open && (
-          <button
-            className="audits-review-button"
-            onClick={(event) => {
-              event.stopPropagation();
-              props.onReview(rule.findings);
-            }}
-          >
-            {translate('auditsUi.review.button')}
-          </button>
-        )}
         <span className="audits-count">{rule.findings.length}</span>
-        {rule.custom === undefined ? (
-          <BuiltinRuleMenu check={rule.check} findings={rule.findings} actions={props.actions} />
-        ) : (
-          <CustomRuleMenu id={rule.custom.id} actions={props.actions} panel={props.panel} />
-        )}
+        <BuiltinRuleMenu check={rule.check} actions={props.actions} />
       </div>
       {props.open && (
         <div className="audits-rule-body">
-          {files.map(([file, findings]) => (
-            <FileGroup key={file} file={file} findings={findings} nodes={trees?.get(file)} actions={props.actions} panel={props.panel} />
-          ))}
+          <GrowingRows listKey={rule.key} items={files} batch={GROUP_ROWS_BATCH}>
+            {([file, findings]) => (
+              <FileGroup
+                key={file}
+                file={file}
+                findings={findings}
+                nodes={trees?.get(file)}
+                usage={report?.usage}
+                actions={props.actions}
+                panel={props.panel}
+              />
+            )}
+          </GrowingRows>
         </div>
       )}
     </div>
   );
 }
 
-// A built-in rule's ⋯: for a raw-value rule, allow a unit it flags or stop flagging widths and heights; for every rule, turn
-// its audit off. Each is one click with Undo. A rule with only Turn off shows its ⋯ on hover and focus, so the count keeps the
-// row's end; a raw-value rule's ⋯ stays in view, as it always has.
-function BuiltinRuleMenu(props: { readonly check: AuditCheckId; readonly findings: readonly AuditFinding[]; readonly actions: Actions }) {
+// A built-in rule's ⋯: turn its audit off, one click with Undo. It shows on hover and focus, so the count keeps the row's end.
+function BuiltinRuleMenu(props: { readonly check: AuditCheckId; readonly actions: Actions }) {
   const translate = useTranslate();
-  const tokens = useAuditState().ignores.value.tokens;
-  const groups = flaggedUnitGroups(props.findings, tokens);
-  const sizes = tokens.sizes && holdsSizeFindings(props.findings);
-  const quiet = groups.length === 0 && !sizes;
-  const allow = (group: AuditUnitGroup): void => {
-    const units = unitGroupText(group, 'short');
-    void props.actions.changeTokens(translate('auditsUi.allowUnitToast', { units }), (current) => withUnitGroup(current, group, 'allowed'));
-  };
   return (
-    <span className={quiet ? 'audits-rule-more-quiet' : undefined} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+    <span className="audits-rule-more-quiet" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
       <MoreMenu
         className="audits-icon-button"
         title={translate('auditsUi.more')}
         width={220}
-        items={[
-          ...groups.map((group) => ({ label: translate('auditsUi.allowUnit', { units: unitGroupText(group, 'short') }), onSelect: () => allow(group) })),
-          sizes && {
-            label: translate('auditsUi.untrackSizes'),
-            onSelect: () => void props.actions.changeTokens(translate('auditsUi.untrackSizesToast'), (current) => ({ ...current, sizes: false })),
-          },
-          { label: translate('customAudits.row.disable'), onSelect: () => void props.actions.turnOff({ kind: 'builtin', check: props.check }) },
-        ]}
-      />
-    </span>
-  );
-}
-
-// A custom audit's ⋯: edit it, duplicate it, turn it off (one click with Undo in the toast), or delete it after a confirmation.
-function CustomRuleMenu(props: { readonly id: string; readonly actions: Actions; readonly panel: AuditsPanelProps }) {
-  const translate = useTranslate();
-  const audit = props.actions.customAudit(props.id);
-  if (audit === undefined) {
-    return undefined; // The file no longer holds it; the next run drops the row.
-  }
-  const deps = { onSave: props.actions.saveCustom, showToast: props.panel.showToast };
-  return (
-    <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-      <MoreMenu
-        className="audits-icon-button"
-        title={translate('auditsUi.more')}
-        width={180}
-        items={[
-          { label: translate('customAudits.row.edit'), onSelect: () => props.actions.editCustom(audit.id) },
-          { label: translate('customAudits.row.duplicate'), onSelect: () => void duplicateAudit(audit, deps, translate) },
-          { label: translate('customAudits.row.disable'), onSelect: () => void props.actions.turnOff({ kind: 'custom', id: audit.id }) },
-          { label: translate('customAudits.row.delete'), danger: true, onSelect: () => void deleteAudit(audit, deps, translate) },
-        ]}
+        items={[{ label: translate('auditsUi.off.menu'), onSelect: () => void props.actions.turnOff(props.check) }]}
       />
     </span>
   );
@@ -775,47 +846,20 @@ function CustomRuleMenu(props: { readonly id: string; readonly actions: Actions;
 export function byFile(findings: readonly AuditFinding[]): readonly (readonly [string, readonly AuditFinding[]])[] {
   const groups = new Map<string, AuditFinding[]>();
   for (const finding of findings) {
-    groups.set(finding.file, [...(groups.get(finding.file) ?? []), finding]);
+    const group = groups.get(finding.file);
+    if (group === undefined) {
+      groups.set(finding.file, [finding]);
+    } else {
+      group.push(finding);
+    }
   }
   return [...groups];
 }
 
-/** "12 colours · 9 spacing · 7 radius": what kinds of raw values a rule holds, most first. */
-export function breakdown(findings: readonly AuditFinding[], translate: Translator = ENGLISH_TRANSLATE): string {
-  const counts = new Map<string, number>();
-  for (const finding of findings) {
-    const group = finding.css?.group;
-    if (group !== undefined) {
-      counts.set(group, (counts.get(group) ?? 0) + 1);
-    }
-  }
-  return [...counts]
-    .sort((left, right) => right[1] - left[1])
-    .slice(0, 3)
-    .map(([group, count]) => translate(breakdownKey(group), { count }))
-    .join(' · ');
-}
-
-/** The kind's count phrase, "12 colours": a plural message per known kind. */
-function breakdownKey(group: string): MessageKey {
-  switch (group) {
-    case 'colour':
-      return 'auditsUi.breakdown.colour';
-    case 'spacing':
-      return 'auditsUi.breakdown.spacing';
-    case 'radius':
-      return 'auditsUi.breakdown.radius';
-    case 'type':
-      return 'auditsUi.breakdown.type';
-    case 'size':
-      return 'auditsUi.breakdown.size';
-    default:
-      return 'auditsUi.breakdown.unit';
-  }
-}
-
 /** Groups with at most this many occurrences start open; larger ones start closed. */
 export const GROUP_OPEN_MAX = 5;
+/** Files and occurrences an open group draws at a time; the rest follow as the list is scrolled. */
+const GROUP_ROWS_BATCH = 100;
 
 // A page, component or file under a rule: its icon, name and count behind a chevron, opening to
 // its element rows, indented as the Navigator indents children. The row only opens and closes;
@@ -824,6 +868,7 @@ function FileGroup(props: {
   readonly file: string;
   readonly findings: readonly AuditFinding[];
   readonly nodes: readonly PageNode[] | undefined;
+  readonly usage: ReadonlyMap<string, readonly string[]> | undefined;
   readonly actions: Actions;
   readonly panel: AuditsPanelProps;
 }) {
@@ -831,8 +876,7 @@ function FileGroup(props: {
   const [open, setOpen] = useState(props.findings.length <= GROUP_OPEN_MAX);
   const toggle = (): void => setOpen((value) => !value);
   const [first] = props.findings;
-  const usage = useAuditState().report?.usage;
-  const routes = routesUsing(props.file, props.findings, usage);
+  const routes = routesUsing(props.file, props.findings, props.usage);
   const place = usePlaceLine(props.file, first?.fileKind, routes);
   const auditText = useAuditText();
   // Links that read the same (five "Get started" buttons) are told apart by number, in the order the file holds them.
@@ -861,27 +905,29 @@ function FileGroup(props: {
             className="audits-icon-button"
             title={translate('auditsUi.more')}
             width={200}
-            items={[{ label: translate('audits.ignorePage.submit'), onSelect: () => void props.actions.ignorePage(props.file) }]}
+            items={[{ label: translate('auditsUi.silence.fileMenu'), onSelect: () => void props.actions.ignorePage(props.file, undefined) }]}
           />
         </span>
       </div>
       {open && (
         <div className="audits-file-body">
-          {sameElementRuns(props.findings).map(([only, ...others]) =>
-            only === undefined ? undefined : others.length === 0 && !declarationUnderElement(only) ? (
-              <Occurrence
-                key={only.id}
-                finding={only}
-                nodes={props.nodes}
-                routes={routes}
-                copy={copies.get(only)}
-                actions={props.actions}
-                panel={props.panel}
-              />
-            ) : (
-              <ElementGroup key={only.id} findings={[only, ...others]} nodes={props.nodes} routes={routes} actions={props.actions} panel={props.panel} />
-            ),
-          )}
+          <GrowingRows listKey={props.file} items={sameElementRuns(props.findings)} batch={GROUP_ROWS_BATCH}>
+            {([only, ...others]) =>
+              only === undefined ? undefined : others.length === 0 ? (
+                <Occurrence
+                  key={only.id}
+                  finding={only}
+                  nodes={props.nodes}
+                  routes={routes}
+                  copy={copies.get(only)}
+                  actions={props.actions}
+                  panel={props.panel}
+                />
+              ) : (
+                <ElementGroup key={only.id} findings={[only, ...others]} nodes={props.nodes} routes={routes} actions={props.actions} panel={props.panel} />
+              )
+            }
+          </GrowingRows>
         </div>
       )}
     </div>
@@ -921,14 +967,7 @@ function ElementGroup(props: {
   const auditText = useAuditText();
   const [first] = props.findings;
   assert(first !== undefined, 'An element group has findings');
-  const code = codeTarget(first);
-  // A `<style>` block's row also goes to its code, at its first declaration, each time it is clicked.
-  const toggle = (): void => {
-    if (code !== undefined) {
-      props.panel.onReveal(first.file, first.element?.path, undefined, code, props.routes);
-    }
-    setOpen((value) => !value);
-  };
+  const toggle = (): void => setOpen((value) => !value);
   const view = occurrenceView(first, props.nodes, auditText);
   const element = first.element;
   return (
@@ -954,17 +993,11 @@ function ElementGroup(props: {
       </div>
       {open && (
         <div className="audits-file-body">
-          {props.findings.map((finding) => (
-            <Occurrence
-              key={findingRowKey(finding)}
-              finding={finding}
-              nodes={props.nodes}
-              routes={props.routes}
-              actions={props.actions}
-              panel={props.panel}
-              nested={true}
-            />
-          ))}
+          <GrowingRows listKey={first.id} items={props.findings} batch={GROUP_ROWS_BATCH}>
+            {(finding) => (
+              <Occurrence key={finding.id} finding={finding} nodes={props.nodes} routes={props.routes} actions={props.actions} panel={props.panel} />
+            )}
+          </GrowingRows>
         </div>
       )}
     </div>
@@ -1007,17 +1040,16 @@ const FILTER_LABELS: Readonly<Record<BuiltinAuditFilter, MessageKey>> = {
   all: 'auditsUi.filter.all',
   accessibility: 'auditsUi.filter.accessibility',
   seo: 'auditsUi.filter.seo',
-  content: 'auditsUi.filter.content',
   tokens: 'auditsUi.filter.tokens',
   performance: 'auditsUi.filter.performance',
 };
 
 function FilterIcon({ filter }: { readonly filter: AuditFilter }) {
-  const Icon = filter === 'all' ? AUDIT_ICONS['img-alt'] : filter.startsWith('category:') ? AUDIT_ICONS.custom : CATEGORY_ICONS[builtinFilter(filter)];
+  const Icon = filter === 'all' ? GaugeIcon : filter.startsWith('category:') ? StarIcon : CATEGORY_ICONS[builtinFilter(filter)];
   return <Icon size={14} />;
 }
 
-// A built-in category filter, `all` excluded: the caller has already sent `all` and the project's own categories elsewhere.
+// A built-in category filter, `all` excluded: the caller has already sent `all` and the lint-only categories elsewhere.
 function builtinFilter(filter: AuditFilter): Exclude<BuiltinAuditFilter, 'all'> {
   const found = AUDIT_FILTERS.find((candidate): candidate is Exclude<BuiltinAuditFilter, 'all'> => candidate === filter && candidate !== 'all');
   assert(found !== undefined, 'builtinFilter: a built-in category');
@@ -1025,11 +1057,10 @@ function builtinFilter(filter: AuditFilter): Exclude<BuiltinAuditFilter, 'all'> 
 }
 
 const CATEGORY_ICONS = {
-  accessibility: AUDIT_ICONS['aria-role'],
-  seo: AUDIT_ICONS['title-missing'],
-  content: AUDIT_ICONS['placeholder-text'],
-  tokens: AUDIT_ICONS['token-color'],
-  performance: AUDIT_ICONS['perf-lcp'],
+  accessibility: AccessibilityIcon,
+  seo: TextIcon,
+  tokens: DropletIcon,
+  performance: GaugeIcon,
 } as const;
 
 const FILTER_KEY = 'stacki.audits.category';
@@ -1038,10 +1069,23 @@ const FILTER_KEY = 'stacki.audits.category';
 export function storedFilter(projectPath: string): AuditFilter {
   try {
     const raw = localStorage.getItem(`${FILTER_KEY}:${projectPath}`);
-    return parseAuditFilter(raw ?? undefined) ?? 'all';
+    return listedFilter(parseAuditFilter(raw ?? undefined));
   } catch {
     return 'all'; // Storage blocked: every category.
   }
+}
+
+// A stored filter the dropdown still lists, or every category: a category an earlier Stacki's custom audits named is gone.
+function listedFilter(filter: AuditFilter | undefined): AuditFilter {
+  if (filter === undefined) {
+    return 'all';
+  }
+  const builtin = AUDIT_FILTERS.find((known) => known === filter);
+  if (builtin !== undefined) {
+    return builtin;
+  }
+  const lintOnly = LINT_ONLY_CATEGORIES.map((category) => LINT_ONLY_FILTERS[category]).find((known) => known === filter);
+  return lintOnly ?? 'all';
 }
 
 function storeFilter(projectPath: string, filter: AuditFilter): void {
@@ -1115,23 +1159,14 @@ export function missingRoute(finding: Pick<AuditFinding, 'check' | 'detail'>, ro
   return routes.some((known) => trim(known) === trim(route)) ? undefined : route;
 }
 
-/** A finding under its element's row: a raw CSS value reads as `padding: 12px`; anything else keeps its detail. */
-function nestedLabel(finding: AuditFinding, fallback: string, auditText: AuditText): string {
-  if (finding.css !== undefined) {
-    // A custom audit's text match has no property: it reads as what matched.
-    return finding.css.property.length === 0 ? finding.css.value : `${finding.css.property}: ${finding.css.value}`;
-  }
-  return finding.detail.length > 0 ? auditText.detail(finding) : fallback;
-}
-
-/** The muted second line: the text in the finding's detail (`"Button Text"`, `href="/x"`), or that it is ignored and why, when a note says. */
+/** The muted second line: the text in the finding's detail (`"Button Text"`, `href="/x"`), or that it is silenced and why, when a note says. */
 export function occurrenceNote(
   finding: Pick<AuditFinding, 'detail' | 'excerpt'>,
   ignored: IgnoredFinding | undefined,
   translate: Translator = ENGLISH_TRANSLATE,
 ): string | undefined {
   if (ignored !== undefined) {
-    return ignored.reason === undefined ? translate('audits.ignored.chip') : translate('auditsUi.ignoredNote', { reason: ignored.reason });
+    return ignored.reason === undefined ? translate('auditsUi.silenced.chip') : translate('auditsUi.silence.note', { reason: ignored.reason });
   }
   if (finding.excerpt !== undefined) {
     return finding.excerpt;
@@ -1148,8 +1183,6 @@ function Occurrence(props: {
   readonly copy?: { readonly index: number; readonly count: number } | undefined;
   readonly actions: Actions;
   readonly panel: AuditsPanelProps;
-  /** Under its element's own row (ElementGroup): the row says what is wrong, not which element, which the parent row says. */
-  readonly nested?: boolean;
 }) {
   const translate = useTranslate();
   const { finding, actions, panel } = props;
@@ -1158,11 +1191,11 @@ function Occurrence(props: {
   const ignoredBecause = actions.ignoredOf(finding);
   const fix = ignoredBecause === undefined ? finding.fix : undefined;
   const active = useContext(ActiveRowContext);
-  const rowKey = findingRowKey(finding);
+  const rowKey = finding.id;
   const selected = active.key === rowKey;
   const go = (): void => {
     active.pick(rowKey);
-    panel.onReveal(finding.file, element?.path ?? fixTarget(finding), finding.prop, codeTarget(finding), props.routes);
+    panel.onReveal(finding.file, element?.path ?? fixTarget(finding), finding.prop, undefined, props.routes);
   };
   const href = /href="([^"]*)"/.exec(finding.detail)?.[1];
   const brokenRoute = missingRoute(finding, panel.routes);
@@ -1170,17 +1203,12 @@ function Occurrence(props: {
   const relink =
     finding.check === 'link-broken' && element !== undefined && props.nodes !== undefined ? relinkTarget(props.nodes, element.path, finding.prop) : undefined;
   const auditText = useAuditText();
-  const whole = occurrenceView(finding, props.nodes, auditText);
-  // A raw value reads as its declaration wherever it is listed: under its block's row, or alone for a stylesheet's (no element).
-  const declaration = finding.css !== undefined && (props.nested === true || element === undefined);
-  const view = declaration ? { icon: <span className="audits-occurrence-icon" />, label: nestedLabel(finding, whole.label, auditText) } : whole;
+  const view = occurrenceView(finding, props.nodes, auditText);
   const link = ignoredBecause === undefined ? brokenLink(finding, brokenRoute) : undefined;
   const note =
-    declaration && finding.css !== undefined && ignoredBecause === undefined
-      ? declarationNote(finding.css, translate)
-      : link === undefined
-        ? occurrenceNote(finding, ignoredBecause, translate)
-        : translate(link.missing === 'page' ? 'auditsUi.link.noPage' : 'auditsUi.link.noSection', { url: link.url });
+    link === undefined
+      ? occurrenceNote(finding, ignoredBecause, translate)
+      : translate(link.missing === 'page' ? 'auditsUi.link.noPage' : 'auditsUi.link.noSection', { url: link.url });
   const noteTitle =
     link === undefined ? note : translate(link.missing === 'page' ? 'auditsUi.link.noPageTitle' : 'auditsUi.link.noSectionTitle', { url: link.url });
   const tag =
@@ -1235,27 +1263,12 @@ function Occurrence(props: {
               brokenRoute !== undefined && { label: translate('auditsUi.createPage', { route: brokenRoute }), onSelect: () => panel.onCreatePage(brokenRoute) },
               relink !== undefined && { label: translate('auditsUi.changeLink'), onSelect: () => setMode('relink') },
               ignoredBecause === undefined
-                ? { label: translate('auditsUi.ignoreButton'), onSelect: () => void actions.ignore(finding) }
-                : { label: translate('auditsUi.stopIgnoring'), onSelect: () => void actions.restore(finding) },
+                ? { label: translate('auditsUi.silence.menu'), onSelect: () => actions.silence(finding) }
+                : { label: translate('auditsUi.silence.restore'), onSelect: () => void actions.restore(finding) },
             ]}
           />
         </span>
       </div>
-      {mode === 'preview' && fix !== undefined && finding.choices !== undefined && (
-        <div className="audits-inset">
-          <Dropdown<string>
-            ariaLabel={translate('auditsUi.variableToUse')}
-            value={fix.label}
-            options={finding.choices.map((choice) => ({ value: choice.label, label: choice.label.replace(/^Use /, '') }))}
-            onChange={(label) => {
-              const chosen = finding.choices?.find((choice) => choice.label === label);
-              if (chosen !== undefined) {
-                void actions.fix([{ ...finding, fix: chosen }], chosen.label).then(() => setMode('idle'));
-              }
-            }}
-          />
-        </div>
-      )}
       {mode === 'preview' && fix !== undefined && (
         <div className="audits-inset">
           <CodeBlock text={fix.before} language="astro" className="audits-code audits-before" label={translate('auditsUi.before')} />

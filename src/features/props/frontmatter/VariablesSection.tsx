@@ -1,7 +1,9 @@
 // The Variables section: every top-level `const`, `let` and `var` of the frontmatter, one row each with its type's
 // icon and its name. A simple value is edited on its own row (words, a number, a switch at the row's end; code shows
 // its expression); a list or an object is a disclosure, closed at first with what it holds summed up ("5 items"),
-// open to edit its items. Whether each is open is kept for the session, per page; a variable added here opens. Rename renames every read; Delete asks
+// open to edit its items with the list prop editor (ListField.tsx). A list of records whose fields read a name or hold
+// code (`icon: featureFocus`, `text: lorem.replace(…)`) is still that list, its rows opening on fields that show the name
+// as a chip and the code as code, never a reason to show the whole list as code. Whether each is open is kept for the session, per page; a variable added here opens. Rename renames every read; Delete asks
 // first; a move is refused when a declaration would come before something it reads (reorderStatement.ts). Add
 // variable writes a new `const` of the kind chosen, with a name nothing on the page uses.
 import { useEffect, useRef, useState } from 'react';
@@ -274,6 +276,7 @@ export default function VariablesSection(props: {
             <VariableField
               variable={variable}
               source={valueSource}
+              pageSource={source}
               projectPath={props.projectPath}
               filePath={props.filePath}
               disabled={!editable}
@@ -476,6 +479,12 @@ function VariableIcon({ variable }: { readonly variable: ManagedVariable }) {
       return <KindIcon kind="object" />;
     case 'null': {
       const Icon = CHIP_KIND_ICONS.empty;
+      return <Icon size={12} />;
+    }
+    case 'reference':
+    case 'expression': {
+      // Only a record's field is a cell (staticValue.ts); a variable's own value never is.
+      const Icon = CHIP_KIND_ICONS.expression;
       return <Icon size={12} />;
     }
     default: {

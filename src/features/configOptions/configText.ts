@@ -5,7 +5,7 @@ import type { ConfigOption } from '../../../shared/properties/configOptions/conf
 import type { ConfigErrorCode } from '../../../shared/properties/configOptions/configOptionsContract';
 import { BOOLEAN_CHOICE_LABELS, type ReadOnlyReason } from '../../../shared/properties/configOptions/curatedOption';
 import { typeShape, type ConfigLiteral } from '../../../shared/properties/configOptions/optionTypes';
-import { CONFIG_OPTIONS_LIMITS } from '../../../shared/properties/configOptions/configOptionsLimits';
+import { BOUNDARY_LIMITS } from '../../../shared/core/boundary';
 import type { MessageKey, Translator } from '../../lib/i18n/localeContext';
 
 export const CONFIG_ERROR_KEYS: Readonly<Record<ConfigErrorCode, MessageKey>> = {
@@ -50,7 +50,7 @@ export function optionHelp(translate: Translator, option: ConfigOption): string 
 
 /** A value as code, in the config's usual quoting: `'safari15.4'`, `['en', 'fr']`, `{ prefetchAll: true }`. */
 export function literalText(value: ConfigLiteral, depth = 0): string {
-  if (depth > CONFIG_OPTIONS_LIMITS.depthMax) {
+  if (depth > BOUNDARY_LIMITS.depthMax) {
     return '…';
   }
   if (typeof value === 'string') {
@@ -76,7 +76,7 @@ export function choiceText(translate: Translator, option: ConfigOption, { choice
 }
 
 /**
- * What an empty field shows, in the placeholder colour: Astro's default when it has one, else an example of the
+ * What an empty field shows, in the placeholder color: Astro's default when it has one, else an example of the
  * option's form (`en`), else "Not set". Never "Astro decides", which reads like a value in an empty field.
  */
 export function placeholderText(translate: Translator, option: ConfigOption): string {

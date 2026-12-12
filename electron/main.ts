@@ -23,6 +23,7 @@ import { registerDictationHandlers } from './handlers/dictationHandlers';
 import { registerFileExplorerHandlers } from './handlers/fileExplorerHandlers';
 import { registerCodeIntelHandlers } from './handlers/codeIntelHandlers';
 import { registerFormattingHandlers } from './handlers/formattingHandlers';
+import { registerLintAuditsHandlers } from './handlers/lintAuditsHandlers';
 import { intelligenceProcess } from './lib/codeIntel/utilityChild';
 import { MODEL_SCHEME, MODEL_SCHEME_PRIVILEGES, serveModelRequest } from './app/dictationProtocol';
 import { whisperRoot } from './app/dictationStore';
@@ -111,6 +112,7 @@ import { removeLegacyComponentShots } from './project/legacyComponentShots';
 import { registerAssetHandlers } from './handlers/assetHandlers';
 import { registerCmsHandlers } from './handlers/cmsHandlers';
 import { registerCmsConstantHandlers } from './handlers/cmsConstantHandlers';
+import { registerDynamicComponentHandlers } from './handlers/dynamicComponentHandlers';
 import { registerComponentHandlers } from './handlers/componentHandlers';
 import { registerStyleMoveHandlers } from './handlers/styleMoveHandlers';
 import { StyleMoveJournals } from './content/styleMoveJournals';
@@ -1546,6 +1548,7 @@ const aiServices = registerAiHandlers(host, {
 registerAuditHandlers(host, { openMeasureWindow: (options) => new BrowserWindow(options) });
 registerCmsHandlers(host);
 registerCmsConstantHandlers(host);
+registerDynamicComponentHandlers(host);
 registerComponentHandlers(host);
 registerStyleMoveHandlers(
   host,
@@ -1658,6 +1661,8 @@ const fileExplorer = registerFileExplorerHandlers(host, {
 const codeIntel = registerCodeIntelHandlers(host, { spawn: () => intelligenceProcess(utilityProcess), utility: utilityProcess });
 // The project's formatter and Prettier's Astro support (docs/formatting.md); formatting itself is `code:format`.
 registerFormattingHandlers(host);
+// The audits the project keeps in its own ESLint, Stylelint and Lighthouse CI (docs/lint-audits.md).
+registerLintAuditsHandlers(host);
 registerDictationHandlers(host, { root: () => whisperRoot(app.getPath('userData')), fetch: (url, init) => fetch(url, init) });
 
 // ---------------------------------------------------------------------------

@@ -7,7 +7,10 @@
 // lists its fields in order, as `defineField({ name: "address", … })` or plain
 // `{ name: "address", … }`; each entry's own keys (not a nested object's) give
 // its name, title, description, type and validation. A type that names another
-// (`type: "richText"`) resolves through the named types, to a bounded depth.
+// (`type: "richText"`) resolves through the named types. Types nest as deeply
+// as the schema writes them, and one may hold itself (a menu item holds menu
+// items): each named type is read once, and what is inside an object is read
+// from a queue, never by a deeper call.
 //
 // What code alone cannot settle is left to the value (sanityFields.ts): a type
 // built by a function, or a field whose type cannot be resolved. A field whose
@@ -23,10 +26,9 @@
 
 import fs from 'node:fs';
 import { assert } from '../../shared/core/assert';
-import { CMS_REMOTE_LIMITS, type RemoteFieldGroup } from '../../shared/properties/cmsRemote';
+import { type RemoteFieldGroup } from '../../shared/properties/cmsRemote';
 import { identifierMention, identifierMentionSource } from '../../shared/page/identifierMention';
 import {
-  REMOTE_SCHEMA_LIMITS,
   type RemoteOption,
   type RemoteReadOnly,
   type RemoteRowPreview,
@@ -74,8 +76,6 @@ export interface SanityDocumentSchema {
   readonly fieldGroups: readonly RemoteFieldGroup[] | undefined;
 }
 
-// `defineType` calls one file may hold.
-const TYPES_PER_FILE_MAX = 64;
 const SCALARS: readonly RemoteScalarKind[] = ['string', 'text', 'url', 'email', 'number', 'boolean', 'date', 'datetime', 'slug'];
 
 /** Every type the project's source defines, by name: the body of its `defineType({…})`. */
@@ -121,18 +121,18 @@ export function sanityTypeIcons(projectRoot: string): ReadonlyMap<string, string
   return icons;
 }
 
-const ICON_IMPORT = /import\s*\{([^}]{1,2000})\}\s*from\s*["'](@sanity\/icons(?:\/[A-Za-z]+)?)["']/g;
+const ICON_IMPORT = /import\s*\{([^}]+)\}\s*from\s*["'](@sanity\/icons(?:\/[A-Za-z]+)?)["']/g;
 
 /** The symbol of the `@sanity/icons` icon a type's `icon:` names, if it names one. */
 export function iconSymbol(text: string, body: string): string | undefined {
   const local = ownSource(body, 'icon')?.trim();
-  if (local === undefined || !/^[A-Za-z_$][\w$]{0,63}$/.test(local)) {
+  if (local === undefined || !/^[A-Za-z_$][\w$]*$/.test(local)) {
     return undefined;
   }
   for (const match of text.matchAll(ICON_IMPORT)) {
     for (const specifier of (match[1] ?? '').split(',')) {
       const [imported = '', alias] = specifier.trim().split(/\s+as\s+/);
-      if ((alias ?? imported) === local && /^[A-Z][A-Za-z0-9]{0,60}Icon$/.test(imported)) {
+      if ((alias ?? imported) === local && /^[A-Z][A-Za-z0-9]*Icon$/.test(imported)) {
         const symbol = imported
           .slice(0, -'Icon'.length)
           .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
@@ -156,8 +156,9 @@ export function sanityDocumentSchema(
     return undefined;
   }
   const hidden = new Set<string>();
-  const fields = fieldsOf(body, { named, lists, depth: 0, hidden });
-  assert(fields.length <= REMOTE_SCHEMA_LIMITS.fieldsMax, 'A schema stays within its field bound');
+  const context = resolving(named, lists);
+  const fields = fieldsOf(body, { ...context, top: true, hidden });
+  readQueued(context);
   return { preview: previewOf(body), fields, hidden, fieldGroups: fieldGroupsOf(body, fields) };
 }
 
@@ -167,23 +168,20 @@ function fieldGroupsOf(body: string, fields: readonly SanitySchemaField[]): Remo
   if (list === undefined) {
     return undefined;
   }
-  const declared = entries(list)
-    .slice(0, CMS_REMOTE_LIMITS.fieldGroupsMax)
-    .flatMap((entry): RemoteFieldGroup[] => {
-      const own = entryObject(entry);
-      const name = ownString(own, 'name');
-      if (name === undefined || !GROUP_NAME.test(name) || literalTrue(own, 'hidden')) {
-        return [];
-      }
-      const title = ownString(own, 'title') ?? '';
-      return [{ name, title: title === '' ? name : title }];
-    });
+  const declared = entries(list).flatMap((entry): RemoteFieldGroup[] => {
+    const own = entryObject(entry);
+    const name = ownString(own, 'name');
+    if (name === undefined || !GROUP_NAME.test(name) || literalTrue(own, 'hidden')) {
+      return [];
+    }
+    const title = ownString(own, 'title') ?? '';
+    return [{ name, title: title === '' ? name : title }];
+  });
   const used = new Set(fields.flatMap((field) => field.groups));
   const groups = declared.filter((group, index) => used.has(group.name) && declared.findIndex((other) => other.name === group.name) === index);
   if (groups.length === 0) {
     return undefined;
   }
-  assert(groups.length <= CMS_REMOTE_LIMITS.fieldGroupsMax, 'A type has few field groups');
   assert(
     groups.every((group) => used.has(group.name)),
     'Every tab holds a field',
@@ -191,21 +189,22 @@ function fieldGroupsOf(body: string, fields: readonly SanitySchemaField[]): Remo
   return groups;
 }
 
-const GROUP_NAME = /^[A-Za-z_][\w-]{0,63}$/;
+const GROUP_NAME = /^[A-Za-z_][\w-]*$/;
 
 // `group: "pastor"` or `group: ["pastor", "media"]`.
 function groupsOf(own: string): string[] {
   const one = ownString(own, 'group');
   const many = one === undefined ? ownBracketed(own, 'group', '[') : undefined;
-  const names = one !== undefined ? [one] : many === undefined ? [] : entries(many).map((entry) => /^\s*["'`]([^"'`]{1,64})["'`]\s*$/.exec(entry)?.[1]);
-  return names.filter((name): name is string => name !== undefined && GROUP_NAME.test(name)).slice(0, CMS_REMOTE_LIMITS.fieldGroupsMax);
+  const names = one !== undefined ? [one] : many === undefined ? [] : entries(many).map((entry) => /^\s*["'`]([^"'`]+)["'`]\s*$/.exec(entry)?.[1]);
+  return names.filter((name): name is string => name !== undefined && GROUP_NAME.test(name));
 }
 
 /** Each `defineType({ name: … })` in this source text, as name and body. */
 export function definedTypes(text: string): Array<readonly [string, string]> {
   const out: Array<readonly [string, string]> = [];
   let from = 0;
-  for (let count = 0; count < TYPES_PER_FILE_MAX; count++) {
+  // Each call found moves past the last, so the text's own length bounds the walk (AGENTS.md rule 11).
+  while (from < text.length) {
     const call = text.indexOf('defineType(', from);
     if (call === -1) {
       break;
@@ -223,7 +222,7 @@ export function definedTypes(text: string): Array<readonly [string, string]> {
 }
 
 // A path that is safe to place in a query: up to three field names joined by dots.
-const PREVIEW_PATH = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,2}$/;
+const PREVIEW_PATH = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 const PREVIEW_OTHERS_MAX = 6;
 
 function previewOf(body: string): SanityPreview | undefined {
@@ -290,12 +289,11 @@ function subtitleParts(
 // with its string arguments in place of its parameters, so the fields it makes
 // read as if they had been written by hand. Only helpers whose arguments are
 // all string literals are expanded; anything else is left to the value.
-const HELPERS_MAX = 16;
-const HELPER = new RegExp(String.raw`\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*\(([^()]{0,200})\)` + String.raw`\s*(?::[^=]{0,80})?=>\s*defineField\(\s*\{`, 'g');
+const HELPER = new RegExp(String.raw`\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*\(([^()]*)\)` + String.raw`\s*(?::[^=]*)?=>\s*defineField\(\s*\{`, 'g');
 
 function inlineHelpers(body: string, text: string): string {
   let out = body;
-  const helpers = [...text.matchAll(HELPER)].slice(0, HELPERS_MAX);
+  const helpers = [...text.matchAll(HELPER)];
   for (const helper of helpers) {
     const name = helper[1] ?? '';
     const params = (helper[2] ?? '')
@@ -309,7 +307,7 @@ function inlineHelpers(body: string, text: string): string {
     }
     const keys = text.slice(open + 1, close);
     out = out.replace(
-      new RegExp(`(\\.\\.\\.\\s*)?${identifierMentionSource(name)}\\(([^()]{0,400})\\)`, 'g'),
+      new RegExp(`(\\.\\.\\.\\s*)?${identifierMentionSource(name)}\\(([^()]*)\\)`, 'g'),
       (call: string, spread: string | undefined, args: string) => {
         const values = entries(args).map((arg) => /^\s*(["'`])([^"'`]*)\1\s*$/.exec(arg)?.[2]);
         if (values.length !== params.length || values.some((value) => value === undefined)) {
@@ -340,9 +338,27 @@ interface Resolving {
   readonly named: ReadonlyMap<string, string>;
   /** The project's lists of text by constant name, for `options: { list: [...NAME] }`. */
   readonly lists: ReadonlyMap<string, readonly string[]>;
-  readonly depth: number;
+  /** Named types already read, by name; a name still being resolved holds undefined. */
+  readonly resolved: Map<string, RemoteType | undefined>;
+  /** The objects whose fields are still to be read. */
+  readonly queued: Array<() => void>;
+  /** True for a document's own fields, the only ones its tabs split. */
+  readonly top: boolean;
   /** Where hidden top-level names are collected; nested hidden fields are just dropped. */
   readonly hidden: Set<string> | undefined;
+}
+
+function resolving(named: ReadonlyMap<string, string>, lists: ReadonlyMap<string, readonly string[]>): Resolving {
+  return { named, lists, resolved: new Map(), queued: [], top: false, hidden: undefined };
+}
+
+// Reads every queued object's fields; reading one may queue more. Each literal
+// object and each named type is queued once, so the schema's size bounds it.
+function readQueued(context: Resolving): void {
+  for (let at = 0; at < context.queued.length; at++) {
+    context.queued[at]?.();
+  }
+  context.queued.length = 0;
 }
 
 // The fields of an object-like body (`fields: [ … ]`), in order, hidden ones out.
@@ -352,20 +368,35 @@ function fieldsOf(body: string, context: Resolving): SanitySchemaField[] {
     return [];
   }
   const out: SanitySchemaField[] = [];
-  for (const entry of entries(list).slice(0, REMOTE_SCHEMA_LIMITS.fieldsMax)) {
-    const own = entryObject(entry);
-    // The orderable plugin's `orderRank`, spread into an entry or the entry itself;
-    // the plugin always hides it, so the Studio never shows it.
-    const spreadRank = /\.\.\.\s*orderRankField\(/.test(own) || /^\s*orderRankField\(/.test(entry);
-    const name = ownString(own, 'name') ?? (spreadRank ? 'orderRank' : undefined);
-    if (name === undefined || !/^[A-Za-z_][\w]{0,63}$/.test(name)) {
-      continue;
+  for (const entry of entries(list)) {
+    const read = fieldEntry(entry, context);
+    if (read.kind === 'field') {
+      out.push(read.field);
     }
-    if (literalTrue(own, 'hidden') || spreadRank) {
-      context.hidden?.add(name);
-      continue;
-    }
-    out.push({
+  }
+  return out;
+}
+
+type FieldEntry = { readonly kind: 'field'; readonly field: SanitySchemaField } | { readonly kind: 'hidden' } | { readonly kind: 'unnamed' };
+
+// One entry of a `fields` list: a field, a field the Studio hides, or one whose
+// name only running the code would give (`...seoFields`, `makeField(x)`).
+function fieldEntry(entry: string, context: Resolving): FieldEntry {
+  const own = entryObject(entry);
+  // The orderable plugin's `orderRank`, spread into an entry or the entry itself;
+  // the plugin always hides it, so the Studio never shows it.
+  const spreadRank = /\.\.\.\s*orderRankField\(/.test(own) || /^\s*orderRankField\(/.test(entry);
+  const name = ownString(own, 'name') ?? (spreadRank ? 'orderRank' : undefined);
+  if (name === undefined || !/^[A-Za-z_]\w*$/.test(name)) {
+    return { kind: 'unnamed' };
+  }
+  if (literalTrue(own, 'hidden') || spreadRank) {
+    context.hidden?.add(name);
+    return { kind: 'hidden' };
+  }
+  return {
+    kind: 'field',
+    field: {
       name,
       title: ownString(own, 'title') ?? '',
       description: ownString(own, 'description') ?? '',
@@ -373,20 +404,62 @@ function fieldsOf(body: string, context: Resolving): SanitySchemaField[] {
       rules: rulesOf(ownSource(own, 'validation')),
       type: typeOf(own, { ...context, hidden: undefined }),
       // Only a document's own fields are tabbed; an object's inner groups are not.
-      groups: context.depth === 0 ? groupsOf(own) : [],
+      groups: context.top ? groupsOf(own) : [],
       ...readOnlyOf(own),
-    });
-  }
-  return out;
+    },
+  };
 }
 
-// The type an entry's own object declares, resolved through named types.
-function typeOf(own: string, context: Resolving): RemoteType | undefined {
-  if (context.depth > REMOTE_SCHEMA_LIMITS.typeDepthMax) {
+/** A type's top-level fields as its schema lists them, every one, and what code alone could not read. */
+export interface SanityTypeOutline {
+  readonly fields: readonly SanitySchemaField[];
+  /** Entries whose name only running the code would give. */
+  readonly unnamed: number;
+  /** `fields:` is there but is not a literal list (`fields: sharedFields`). */
+  readonly fieldsInCode: boolean;
+}
+
+/**
+ * The outline of type `type`, for showing a site's collections before it is
+ * connected (sanitySite.ts): unlike `sanityDocumentSchema` it keeps every
+ * field, however many the schema lists (AGENTS.md rule 11), and counts the ones
+ * it could not read instead of dropping them in silence.
+ */
+export function sanityTypeOutline(
+  named: ReadonlyMap<string, string>,
+  type: string,
+  lists: ReadonlyMap<string, readonly string[]> = new Map(),
+): SanityTypeOutline | undefined {
+  const body = named.get(type);
+  if (body === undefined) {
     return undefined;
   }
+  const list = ownBracketed(body, 'fields', '[');
+  if (list === undefined) {
+    return { fields: [], unnamed: 0, fieldsInCode: ownKey(body, 'fields') !== undefined };
+  }
+  const context: Resolving = { ...resolving(named, lists), top: true, hidden: new Set() };
+  const fields: SanitySchemaField[] = [];
+  let unnamed = 0;
+  const listed = entries(list);
+  for (const entry of listed) {
+    const read = fieldEntry(entry, context);
+    if (read.kind === 'field') {
+      fields.push(read.field);
+    } else if (read.kind === 'unnamed') {
+      unnamed += 1;
+    }
+  }
+  readQueued(context);
+  assert(fields.length + unnamed <= listed.length, 'An outline reads each listed entry once');
+  return { fields, unnamed, fieldsInCode: false };
+}
+
+// The type an entry's own object declares, resolved through named types. An
+// object's fields are filled in later (readQueued), so it is returned at once.
+function typeOf(own: string, context: Resolving): RemoteType | undefined {
   const name = ownString(own, 'type');
-  const inner: Resolving = { ...context, depth: context.depth + 1 };
+  const inner: Resolving = { ...context, top: false, hidden: undefined };
   const scalar = SCALARS.find((candidate) => candidate === name);
   if (scalar !== undefined) {
     return { kind: scalar, options: optionsOf(own, context.lists) };
@@ -398,13 +471,14 @@ function typeOf(own: string, context: Resolving): RemoteType | undefined {
     case 'block':
       return { kind: 'richText' };
     case 'image':
-      return { kind: 'image', fields: settled(fieldsOf(own, inner)) };
+      return { kind: 'image', fields: queuedFields(own, inner) };
     case 'object':
     case 'document':
       return {
         kind: 'object',
         name: ownString(own, 'name') ?? 'object',
-        fields: settled(fieldsOf(own, inner)),
+        fields: queuedFields(own, inner),
+        ...typeTitleOf(ownString(own, 'name'), ownString(own, 'title')),
         ...rowPreview(own),
         ...columnsOf(own),
       };
@@ -414,19 +488,64 @@ function typeOf(own: string, context: Resolving): RemoteType | undefined {
       return arrayOf(own, inner);
     case undefined:
       return undefined;
-    default: {
-      const definition = context.named.get(name);
-      return definition === undefined ? undefined : typeOf(definition, inner);
-    }
+    default:
+      return namedType(name, inner);
   }
+}
+
+// An object with a name or a title is a type of its own, which a list row names.
+function typeTitleOf(name: string | undefined, title: string | undefined): { readonly typeTitle?: string } {
+  if (title !== undefined) {
+    return { typeTitle: title };
+  }
+  return name === undefined || name === 'object' ? {} : { typeTitle: '' };
+}
+
+// A list member as its entry declares it: `{ type: "cta", name: "promo", title: "Promo" }`
+// is a `cta` the list stores as `promo` and calls "Promo".
+function memberOf(own: string, context: Resolving): RemoteType | undefined {
+  const type = typeOf(own, context);
+  if (type?.kind !== 'object' || ownString(own, 'type') === 'object') {
+    return type;
+  }
+  const name = ownString(own, 'name');
+  const title = ownString(own, 'title');
+  if (name === undefined && title === undefined) {
+    return type;
+  }
+  return { ...type, ...(name === undefined ? {} : { name }), ...(title === undefined ? {} : typeTitleOf(name, title)) };
+}
+
+function queuedFields(own: string, context: Resolving): RemoteSchemaField[] {
+  const fields: RemoteSchemaField[] = [];
+  context.queued.push(() => {
+    for (const field of settled(fieldsOf(own, context))) {
+      fields.push(field);
+    }
+  });
+  return fields;
+}
+
+// A type by its name, read once. A name met again while it is still being
+// resolved is a type that is only itself (`a` is a list of `a`), which says nothing.
+function namedType(name: string, context: Resolving): RemoteType | undefined {
+  if (context.resolved.has(name)) {
+    return context.resolved.get(name);
+  }
+  const definition = context.named.get(name);
+  if (definition === undefined) {
+    return undefined;
+  }
+  context.resolved.set(name, undefined);
+  const type = typeOf(definition, context);
+  context.resolved.set(name, type);
+  return type;
 }
 
 // An array of block members is rich text; otherwise a list of its member types.
 function arrayOf(own: string, context: Resolving): RemoteType | undefined {
   const list = ownBracketed(own, 'of', '[') ?? '';
-  const members = entries(list)
-    .slice(0, REMOTE_SCHEMA_LIMITS.membersMax)
-    .map((entry) => typeOf(entryObject(entry), context));
+  const members = entries(list).map((entry) => memberOf(entryObject(entry), context));
   if (members.some((member) => member?.kind === 'richText')) {
     return { kind: 'richText' };
   }
@@ -443,8 +562,7 @@ function referenceTargets(own: string): string[] {
   const list = ownBracketed(own, 'to', '[') ?? '';
   return entries(list)
     .map((entry) => ownString(entryObject(entry), 'type'))
-    .filter((target): target is string => target !== undefined)
-    .slice(0, REMOTE_SCHEMA_LIMITS.membersMax);
+    .filter((target): target is string => target !== undefined);
 }
 
 // `options: { list: ["a", …] }` or `[{ title: "A", value: "a" }, …]`.
@@ -463,7 +581,7 @@ function optionsOf(own: string, lists: ReadonlyMap<string, readonly string[]>): 
     if (spread !== undefined) {
       return (lists.get(spread) ?? []).map((value) => ({ title: value, value }));
     }
-    const literal = /^\s*["'`]([^"'`]{0,200})["'`]\s*$/.exec(entry)?.[1];
+    const literal = /^\s*["'`]([^"'`]*)["'`]\s*$/.exec(entry)?.[1];
     if (literal !== undefined) {
       return [{ title: literal, value: literal }];
     }
@@ -471,7 +589,7 @@ function optionsOf(own: string, lists: ReadonlyMap<string, readonly string[]>): 
     const title = ownString(entryObject(entry), 'title') ?? value;
     return value === undefined || title === undefined ? [] : [{ title, value }];
   });
-  return out.slice(0, REMOTE_SCHEMA_LIMITS.optionsMax);
+  return out;
 }
 
 /**
@@ -480,7 +598,7 @@ function optionsOf(own: string, lists: ReadonlyMap<string, readonly string[]>): 
  */
 export function sanityConstantLists(projectRoot: string): ReadonlyMap<string, readonly string[]> {
   const lists = new Map<string, readonly string[]>();
-  const declaration = /\bconst\s+([A-Za-z_$][\w$]*)\s*(?::[^=]{0,80})?=\s*\[/g;
+  const declaration = /\bconst\s+([A-Za-z_$][\w$]*)\s*(?::[^=]*)?=\s*\[/g;
   for (const file of projectSourceFiles(projectRoot, (text) => /\bconst\s+\w+\s*=\s*\[/.test(text))) {
     let text: string;
     try {
@@ -496,27 +614,21 @@ export function sanityConstantLists(projectRoot: string): ReadonlyMap<string, re
       if (values !== undefined && values.length > 0 && !lists.has(name)) {
         lists.set(name, values);
       }
-      if (lists.size >= CONSTANT_LISTS_MAX) {
-        return lists;
-      }
     }
   }
   return lists;
 }
 
-const CONSTANT_LISTS_MAX = 500;
-
 // The array's items when every one is a string literal; otherwise it is not a list of text.
 function stringItems(list: string): string[] | undefined {
   const values: string[] = [];
-  for (const entry of entries(list).slice(0, REMOTE_SCHEMA_LIMITS.optionsMax)) {
-    const literal = /^\s*["'`]([^"'`$]{0,200})["'`]\s*$/.exec(entry)?.[1];
+  for (const entry of entries(list)) {
+    const literal = /^\s*["'`]([^"'`$]*)["'`]\s*$/.exec(entry)?.[1];
     if (literal === undefined) {
       return undefined;
     }
     values.push(literal);
   }
-  assert(values.length <= REMOTE_SCHEMA_LIMITS.optionsMax, 'A constant list fits a dropdown');
   return values;
 }
 

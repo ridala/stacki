@@ -28,6 +28,7 @@ import { parseDeepLinkAnswerRequest, parseProjectOpenLinkRequest } from './deepL
 import { parsePasteImageUse, parsePasteImportImages } from '../properties/pasteImport';
 import { FILE_EXPLORER_PAYLOADS } from './fileExplorer';
 import { FORMATTING_PAYLOADS } from './formattingChannels';
+import { LINT_AUDITS_PAYLOADS } from './lintAuditsChannels';
 import { DESIGN_SESSION_PAYLOADS } from './designSession'; // Design mode (experimental): docs/design-mode/REMOVE.md
 import { parseLocaleSet } from './localeChannel';
 import { parseMergeResolution } from './mergeResolution';
@@ -66,12 +67,12 @@ import { parseAuthProviderId } from '../properties/appAuth';
 import { parseAppNetRequest } from '../properties/appNet';
 import { parseAppStorageKey, parseAppStorageScope, parseAppStorageValue, parseAppStorageWriter } from '../properties/appStorage';
 import {
-  MEDIA_HOSTING_LIMITS,
   parseMediaConnectionDraft,
   parseMediaConnectionId,
   parseMediaFolder,
   parseMediaName,
   parseMediaOrder,
+  parseVideoTitle,
 } from '../properties/mediaHosting';
 import { parseSecretReadIndex, parseSecretsChange, parseSecretsFileName, parseSecretsIgnorableFile, parseSecretsRevision } from '../properties/secrets';
 import { parseMcpChange, parseMcpCodexChange, parseMcpRevision, parseMcpServerName, parseMcpTextInput } from '../properties/mcp';
@@ -303,11 +304,11 @@ function mediaEntry(input: unknown): 'file' | 'folder' {
   }
   throw new Error('Expected a media entry kind');
 }
-// Files dropped from the system onto a hosted folder, a bounded batch.
+// Files dropped from the system onto a hosted folder, however many.
 function uploadPaths(input: unknown): string[] {
   const paths = list(pathText)(input);
-  if (paths.length === 0 || paths.length > MEDIA_HOSTING_LIMITS.uploadFilesMax) {
-    throw new Error('Expected 1 to ' + String(MEDIA_HOSTING_LIMITS.uploadFilesMax) + ' files to upload');
+  if (paths.length === 0) {
+    throw new Error('Expected a file to upload');
   }
   return paths;
 }
@@ -330,14 +331,10 @@ const cssMove = (input: unknown) => {
 
 // A clipboard image can legitimately exceed the general collection limit.
 // Bound bytes separately and reject out-of-range values before Buffer coerces them.
-export const CLIPBOARD_BYTES_MAX = 20 * 1024 * 1024;
 function imageBytes(input: unknown): number[] {
   const values = input instanceof Uint8Array ? input : toArray(input);
   if (!values) {
     throw new Error('Expected image bytes');
-  }
-  if (values.length > CLIPBOARD_BYTES_MAX) {
-    throw new Error('Image exceeds byte limit');
   }
   return Array.from(values, (value) => {
     const byte = count(value);
@@ -366,6 +363,8 @@ export const IPC_PAYLOADS = {
   ...FILE_EXPLORER_PAYLOADS,
   // The project's formatter and Prettier's Astro support (shared/ipc/formatting.ts), beside `code:format`.
   ...FORMATTING_PAYLOADS,
+  // The audits the project keeps in its own ESLint, Stylelint and Lighthouse CI (shared/ipc/lintAuditsChannels.ts).
+  ...LINT_AUDITS_PAYLOADS,
   ...DESIGN_SESSION_PAYLOADS, // Design mode (experimental): docs/design-mode/REMOVE.md
   // The code editor's suggestions, hover and squiggles (shared/ipc/codeIntel.ts).
   'codeIntel:request': parseCodeIntelRequest,
@@ -598,6 +597,7 @@ export const IPC_PAYLOADS = {
   'cmsConnections:remove': object({ ...project, id: parseConnectionId }),
   'cmsConnections:check': object({ ...project, request: parseCmsCheckRequest }),
   'cmsConnections:sanityLogin': object({ ...project, request: parseSanityLoginRequest }),
+  'cmsConnections:sanitySite': object({ ...project }),
   'cmsRemote:collections': object({ ...project, connectionId: parseRemoteConnection }),
   'cmsRemote:documents': object({
     ...project,
@@ -738,6 +738,7 @@ export const IPC_PAYLOADS = {
   'mediaHosting:delete': object({ ...mediaFolder, entry: mediaEntry, name: parseMediaName }),
   'mediaHosting:reorder': object({ ...mediaFolder, order: parseMediaOrder }),
   'mediaHosting:replace': object({ ...mediaFolder, name: parseMediaName }),
+  'mediaHosting:videoUpload': object({ ...project, connectionId: parseMediaConnectionId, title: parseVideoTitle }),
   'git:publish': object({ ...project, repoName: text, isPrivate: boolean }),
   'git:push': object({ ...branch }),
   'git:pull': object({ ...branch }),
@@ -791,6 +792,8 @@ export const IPC_PAYLOADS = {
   'audit:render': object({ ...project, devUrl: loopbackOrigin, route: routePath }),
   'audit:measure': object({ ...project, devUrl: loopbackOrigin, route: routePath }),
   'page:dynamicPaths': object({ ...project, pagePath: pathText, devUrl: maybeText }),
+  // The component each loop item's dynamic tag renders, read from the page's live text (shared/page/dynamicComponents.ts).
+  'page:dynamicComponents': object({ ...project, pagePath: pathText, source: text, astroProps: optional(data) }),
   // What an EmDash project holds, read from its own files and database (read only).
   'emdash:project': object({ ...project }),
   // Adding EmDash to this project: the plan (read only), the run (which names the command the person was shown) and its cancel.

@@ -1,7 +1,7 @@
 // The mutable tree is the existing editor protocol. Keep its mutation local to
 // parser construction and chunk resolution until the planned intent conversion.
 // Kind-specific payloads remain a union so serializers cannot invent a node.
-import type { Attr, AttrSpan } from '../../shared/page/pageNode';
+import type { Attr, AttrSpan, CondGuard } from '../../shared/page/pageNode';
 import type { FrontmatterModel } from '../../shared/page/frontmatterSource';
 import type { CodeKind, ComputedDefault, PropFieldUsage, PropItemKind, PropShapeField, PropValueType } from '../../shared/properties/propSchema';
 import type { SchemaFieldType } from '../../shared/properties/propModelSchema';
@@ -35,7 +35,8 @@ type NodeFields =
       chunkAggregate?: boolean;
     }
   | { kind: 'text' | 'expr' | 'raw-line'; value: string }
-  | { kind: 'comment'; value: string; jsx?: boolean }
+  /** `script`: a JavaScript comment beside a branch's markup, written bare (shared CommentNode.script). */
+  | { kind: 'comment'; value: string; jsx?: boolean; script?: 'block' | 'line' }
   | { kind: 'raw'; name: string; inner: string }
   | {
       kind: 'map';
@@ -51,7 +52,7 @@ type NodeFields =
       tail?: string | undefined;
     }
   | { kind: 'function'; parts: readonly string[]; children: ParserNode[] }
-  | { kind: 'cond'; op: '?' | '&&'; test: string; children: ParserNode[] }
+  | { kind: 'cond'; op: '?' | '&&'; test: string; children: ParserNode[]; guard?: CondGuard }
   | { kind: 'branch'; name: 'then' | 'else'; children: ParserNode[] }
   | { kind: 'chunk-group'; name: string; chunkFile: string; children: ParserNode[] };
 

@@ -8,7 +8,7 @@ import type { WireGitInfo } from '../../../shared/ipc/ipcResults';
 import BranchCreate from './BranchCreate';
 import BranchActions from './BranchActions';
 import type FileBrowser from './FileBrowser';
-import CommitFilePicker, { ChangesList } from './CommitFilePicker';
+import CommitFilePicker, { ChangesList, hasGitChanges, useGitChanges, type ChangesSource } from './CommitFilePicker';
 import { CommitSubjectPreview, CommitTypeDetails, CommitTypeScopeError, CommitTypeSelect, type CommitTypeControl } from './CommitTypePicker';
 import { BranchIcon } from '../../ui/Icons';
 import Tooltip from '../../ui/Tooltip';
@@ -16,8 +16,8 @@ import Tooltip from '../../ui/Tooltip';
 type ChangedFiles = React.ComponentProps<typeof FileBrowser>['files'];
 
 interface GitChipViewProps {
-  /** The list of changes under the commit box (CommitFilePicker.tsx). */
-  readonly changes: React.ComponentProps<typeof ChangesList>;
+  /** The list of changes under the commit box (CommitFilePicker.tsx): where it is read from and what its rows do. */
+  readonly changes: ChangesSource & Pick<React.ComponentProps<typeof ChangesList>, 'onOpenFile' | 'onDiscardFile'>;
   readonly info: WireGitInfo;
   readonly busy: string | undefined;
   readonly error: string | undefined;
@@ -185,11 +185,11 @@ function CommitControls({
             }
           }}
         />
-        {/* The message keeps the full width; the optional type and its scope share the row beneath. */}
+        {/* The message keeps the full width; the optional type takes the row beneath, and its scope and breaking switch the next. */}
         <div className="git-commit-type-row">
           <CommitTypeSelect control={commitType} disabled={working} />
-          <CommitTypeDetails control={commitType} disabled={working} />
         </div>
+        <CommitTypeDetails control={commitType} disabled={working} />
         <CommitTypeScopeError control={commitType} />
         <CommitSubjectPreview subject={subject} convention={commitType.state.kind === 'ready' ? commitType.state.convention : undefined} />
         <div className="git-commit-action-row">
@@ -225,6 +225,9 @@ export default function GitChipView(props: GitChipViewProps) {
   const translate = useTranslate();
   const working = props.busy !== undefined;
   const colors = gitBranchColors(props.info.branches, props.info.trunk ?? 'main');
+  // One read answers both the Commit button and the Changes count, so they never disagree on whether there is anything to commit.
+  const files = useGitChanges(props.changes);
+  const dirty = hasGitChanges(files, props.info);
   return (
     <div className="git-panel-controls" aria-label={translate('git.chip.controls')} aria-busy={working}>
       {props.info.remote && (
@@ -253,7 +256,7 @@ export default function GitChipView(props: GitChipViewProps) {
         color={colors.get(props.info.branch) ?? 0}
         error={props.error}
         onRefreshFiles={props.onRefreshFiles}
-        dirty={props.info.dirty}
+        dirty={dirty}
         working={working}
         busy={props.busy}
         message={props.commitMessage}
@@ -268,7 +271,13 @@ export default function GitChipView(props: GitChipViewProps) {
         onCommit={props.onCommit}
         reminder={props.reminder}
       />
-      <ChangesList key={props.changes.projectPath} {...props.changes} />
+      <ChangesList
+        key={props.changes.projectPath}
+        files={files}
+        info={props.info}
+        onOpenFile={props.changes.onOpenFile}
+        onDiscardFile={props.changes.onDiscardFile}
+      />
     </div>
   );
 }
@@ -294,8 +303,8 @@ export function CommitReminderNote({ reminder }: { readonly reminder: CommitRemi
 
 /**
  * The rail's Git tab dot, in Desktop and in Studio (commitReminderDot.ts): grey and small from the first uncommitted
- * change, the accent colour at the usual size once the reminder to commit is due. The size and the name a screen reader
- * hears change with it, so the state never rests on colour alone. Nothing without changes, or where there is no reminder
+ * change, the accent color at the usual size once the reminder to commit is due. The size and the name a screen reader
+ * hears change with it, so the state never rests on color alone. Nothing without changes, or where there is no reminder
  * (a role without the Git panel).
  */
 export function CommitReminderRailDot({ reminder }: { readonly reminder: CommitReminder | undefined }) {
@@ -311,7 +320,7 @@ export function CommitReminderRailDot({ reminder }: { readonly reminder: CommitR
 
 /**
  * A rail tooltip's words, in Desktop and in Studio: the button's name and key, and for the Git tab, while its dot shows,
- * one more sentence on what the dot's grey or colour means (commitReminderHint).
+ * one more sentence on what the dot's grey or color means (commitReminderHint).
  */
 export function CommitReminderRailTip({ label, reminder }: { readonly label: string; readonly reminder: CommitReminder | undefined }) {
   const translate = useTranslate();

@@ -4,7 +4,7 @@
 // The props panel's own required props pass the same state without a context (PropFieldLabel.tsx).
 //
 // The state is calm by design: the field keeps its normal fill. The label (and its asterisk) take the danger
-// colour, a warning mark sits at the end of the label row with the words as its tooltip, and assistive technology
+// color, a warning mark sits at the end of the label row with the words as its tooltip, and assistive technology
 // reads the same words through `aria-describedby`. Nothing is appended under the field (errors are toasts).
 import { createContext } from 'react';
 import { assert } from '../../shared/core/assert';
@@ -41,8 +41,6 @@ const FIELD_CONTROLS =
 const DESCRIBED_ONLY = 'button.dd-trigger';
 // Marks a control whose attributes this module wrote, so a clean-up never removes attributes a control set itself.
 const OWNED = 'data-field-issue-aria';
-// A label row draws at most a field's worth of controls; a CMS group's nested fields are skipped, not counted.
-const FIELD_CONTROLS_MAX = 64;
 
 /**
  * Gives the controls of one field (those inside `field` but not inside a nested field) `aria-required`, and while
@@ -53,7 +51,6 @@ const FIELD_CONTROLS_MAX = 64;
 export function markFieldControls(field: Element, marks: FieldMarks, descriptionId: string): () => void {
   assert(descriptionId.length > 0, 'markFieldControls: a description id');
   const controls = ownControls(field, `${FIELD_CONTROLS}, ${DESCRIBED_ONLY}`);
-  assert(controls.length <= FIELD_CONTROLS_MAX, 'markFieldControls: a field has a bounded number of controls');
   for (const control of controls) {
     control.setAttribute(OWNED, '');
     const stated = control.matches(FIELD_CONTROLS);
@@ -105,9 +102,9 @@ export function focusFirstFieldIssue(container: Element): boolean {
   return true;
 }
 
+// A CMS group's nested fields are skipped: their controls belong to their own label rows.
 function ownControls(field: Element, selector: string): readonly Element[] {
-  const all = Array.from(field.querySelectorAll(selector)).slice(0, FIELD_CONTROLS_MAX * 4);
-  return all.filter((control) => control.closest('.props-field') === field).slice(0, FIELD_CONTROLS_MAX);
+  return Array.from(field.querySelectorAll(selector)).filter((control) => control.closest('.props-field') === field);
 }
 
 function withToken(list: string | undefined, token: string): string {

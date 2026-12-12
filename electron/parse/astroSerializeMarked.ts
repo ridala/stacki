@@ -11,6 +11,7 @@ import { serializeAttrs } from './astroAttrs';
 import { blockHead } from './astroScan';
 import { isInlineRun, loopBodyWrapper, tagInlineRun, serializeNode } from './astroSerialize';
 import { serializeCodeWithMarkup, serializeMapCallback } from './astroMapSerialize';
+import { asMarkupComment, isScriptComment } from './astroCommentSerialize';
 import { iterationMarkerExpression } from '../../shared/page/previewIteration';
 
 // Where one node sits for the marked writer: its path, whether it is slot content (which decides
@@ -310,7 +311,9 @@ function markedSiblings(
   if (gaps !== undefined) {
     const lead = layout.edges === 'markup' ? gaps.lead : '';
     const trail = layout.edges === 'markup' ? gaps.trail : '';
-    return lead + printed.map(({ text }, index) => (index === 0 ? text : (gaps.between[index - 1] ?? '') + text)).join('') + trail;
+    // Whitespace beside a branch's bare comment is JavaScript in the file, so copying it would add a space to the page.
+    const gapBefore = (index: number) => (printed.slice(index - 1, index + 1).some(({ node }) => isScriptComment(node)) ? '' : (gaps.between[index - 1] ?? ''));
+    return lead + printed.map(({ text }, index) => (index === 0 ? text : gapBefore(index) + text)).join('') + trail;
   }
   const lead = layout.edges === 'markup' ? `\n${layout.indent}` : '';
   const trail = layout.edges === 'markup' ? `\n${layout.outerIndent}` : '';
@@ -334,7 +337,10 @@ function markedMapCall(node: MapNode, indent: string, place: MarkedPlace): strin
     const text = serializeMapCallback(node, (child, index) => {
       const marked =
         child.kind === 'chunk-group' ? '' : markedText(child, '', { path: `${path}.${index}`, inSlot: true, atRoot, depth: depth + 1, stamp, source });
-      return '<Fragment>' + marked + '</Fragment>';
+      // A guard (`if (!Block) return null; return <Block />`) stands where statements are: in the preview it is the
+      // one return of the same condition as an expression, which renders the same and carries the branch markers.
+      const guard = child.kind === 'cond' && child.guard !== undefined;
+      return (guard ? 'return ' : '') + '<Fragment>' + marked + '</Fragment>';
     });
     assert(text.startsWith('{'), 'markedMap: a callback loop is written in braces');
     return text;
@@ -548,7 +554,8 @@ function markedLeaf(base: ParserNode, indent: string, { path, atRoot, depth, sou
     }
     return printed({ ...base, source: undefined, children: tagged }, indent, depth);
   }
-  return printed(base, indent, depth);
+  // The marked copy puts a branch's comments inside a Fragment, where only `{/* */}` is a comment.
+  return printed(asMarkupComment(base), indent, depth);
 }
 
 // The kinds whose range of the file is exactly what the marked copy writes:

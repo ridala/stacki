@@ -14,6 +14,8 @@ import type {
   AgentAvailability,
   AiFailure,
   DiffReply,
+  ExternalSession,
+  ExternalSessionPage,
   PromptAttachment,
   ReviewAction,
   ReviewOutcome,
@@ -24,6 +26,7 @@ import type {
 } from '../../../shared/ipc/aiChat';
 import { AGENT_IDS, type AgentId } from '../../../shared/properties/ai/agentIds';
 import { AI_LIMITS } from '../../../shared/properties/ai/aiLimits';
+import type { ElicitationAnswer, ElicitationId } from '../../../shared/properties/ai/elicitation';
 import { PIN_LIMITS, type PinBrief } from '../../../shared/properties/ai/commentPinBrief';
 import { applyRemember, NO_REMEMBERED_SETTINGS, type RememberedSettings } from '../../../shared/properties/ai/rememberedSettings';
 import type {
@@ -56,9 +59,12 @@ import {
   acknowledgeAiEvents,
   aiAgents,
   aiCancel,
+  aiChatCatchUp,
   aiChatCreate,
   aiChatDelete,
   aiChatFork,
+  aiChatImport,
+  aiExternalSessions,
   aiChatMove,
   aiChatRead,
   aiChats,
@@ -66,6 +72,7 @@ import {
   aiCompact,
   aiChatImage,
   aiDiff,
+  aiElicitation,
   aiInstallAgent,
   aiMentions,
   aiPermission,
@@ -243,6 +250,8 @@ export interface AiState {
   readonly queue: ReadonlyMap<ChatId, readonly QueuedPrompt[]>;
   /** Chats whose queue is held because their last turn did not end normally; shown as "Paused". */
   readonly queuePaused: ReadonlySet<ChatId>;
+  /** Chats whose catch-up with their session has run past `SYNCING_SHOW_MS`; shown as a syncing line. */
+  readonly syncing: ReadonlySet<ChatId>;
   readonly error: string | undefined;
   /** The same sentence as a reference, so the panel shows it in the person's language; `error` stays for logs and old readers. */
   readonly errorRef: MessageRef | undefined;
@@ -285,6 +294,7 @@ const INITIAL: AiState = {
   drafts: new Map(),
   queue: new Map(),
   queuePaused: new Set(),
+  syncing: new Set(),
   error: undefined,
   errorRef: undefined,
   composerFocusRequests: 0,
@@ -477,7 +487,11 @@ export async function openChat(chat: ChatId | undefined): Promise<void> {
       void markRead(chat);
     }
   }
-  if (chat === undefined || state.views.has(chat)) {
+  if (chat === undefined) {
+    return;
+  }
+  if (state.views.has(chat)) {
+    catchUpChat(chat);
     return;
   }
   const projectPath = requireProject();
@@ -487,6 +501,39 @@ export async function openChat(chat: ChatId | undefined): Promise<void> {
     return;
   }
   update((current) => ({ ...current, views: withView(current.views, chat, reduceChat(EMPTY_CHAT, reply.value.events)) }));
+  // After the view exists, so the turns the catch-up adds land in it.
+  catchUpChat(chat);
+}
+
+/**
+ * How long a catch-up runs before the chat says it is syncing. A look that finds nothing new (a session listing) ends
+ * well within it, so opening a chat does not flash the line; reloading a long session takes seconds, and the line
+ * tells the person why the newest turns are not there yet.
+ */
+const SYNCING_SHOW_MS = 600;
+
+/**
+ * Asks main to bring `chat` up to date with its session as it was continued outside Stacki (the Claude app, a
+ * terminal). What it adds arrives as `ai:events`; past `SYNCING_SHOW_MS` the chat shows a syncing line until the
+ * answer. A chat that cannot catch up (no session, Design mode, an agent that cannot replay) stays as it is, without
+ * a word, since the person asked for nothing.
+ */
+export function catchUpChat(chat: ChatId): void {
+  const projectPath = state.projectPath;
+  if (projectPath === undefined) {
+    return;
+  }
+  const shown = setTimeout(() => {
+    if (state.projectPath === projectPath) {
+      update((current) => ({ ...current, syncing: new Set([...current.syncing, chat]) }));
+    }
+  }, SYNCING_SHOW_MS);
+  void aiChatCatchUp({ projectPath, chat }).finally(() => {
+    clearTimeout(shown);
+    if (state.syncing.has(chat)) {
+      update((current) => ({ ...current, syncing: withoutChat(current.syncing, chat) }));
+    }
+  });
 }
 
 /**
@@ -534,6 +581,41 @@ export async function markRead(chat: ChatId): Promise<void> {
 export async function forkChat(chat: ChatId): Promise<ChatId | undefined> {
   const projectPath = requireProject();
   const reply = await aiChatFork({ projectPath, chat });
+  if (!reply.ok) {
+    fail(reply.error);
+    return undefined;
+  }
+  await refreshChatList();
+  await openChat(reply.value.id);
+  return reply.value.id;
+}
+
+/**
+ * One page of `agent`'s sessions in this project that no chat holds (`cursor` undefined: the first). Undefined when
+ * they could not be listed: the reason is the panel's error toast.
+ */
+export async function listExternalSessions(agent: AgentId, cursor: string | undefined): Promise<ExternalSessionPage | undefined> {
+  const reply = await aiExternalSessions({ projectPath: requireProject(), agent, ...(cursor === undefined ? {} : { cursor }) });
+  if (!reply.ok) {
+    fail(reply.error);
+    return undefined;
+  }
+  return reply.value;
+}
+
+/**
+ * Opens `session`, one the agent keeps that started outside Stacki, as a new chat, and shows it. Main answers once the
+ * session's history is the chat's transcript, so the chat opens whole. Undefined when it could not: the reason is the
+ * panel's error toast, and main left no chat behind.
+ */
+export async function importSession(agent: AgentId, session: ExternalSession): Promise<ChatId | undefined> {
+  const projectPath = requireProject();
+  const reply = await aiChatImport({
+    projectPath,
+    agent,
+    sessionId: session.sessionId,
+    ...(session.title === undefined ? {} : { title: session.title }),
+  });
   if (!reply.ok) {
     fail(reply.error);
     return undefined;
@@ -1012,6 +1094,13 @@ export async function stopChat(chat: ChatId): Promise<boolean> {
     fail(reply.error);
   }
   return reply.ok;
+}
+
+export async function answerElicitation(chat: ChatId, request: ElicitationId, answer: ElicitationAnswer): Promise<void> {
+  const reply = await aiElicitation({ projectPath: requireProject(), chat, request, answer });
+  if (!reply.ok) {
+    fail(reply.error);
+  }
 }
 
 // Requests whose answer is on its way to the main process. The card's buttons, its number keys (a held

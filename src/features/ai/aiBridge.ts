@@ -17,6 +17,7 @@ import {
   parseChatTranscript,
   parseCompactStarted,
   parseDiffReply,
+  parseExternalSessionPage,
   parseMentionReply,
   parsePinsSaved,
   parsePromptTurn,
@@ -36,6 +37,7 @@ import {
   type ChatImageReply,
   type ChatTranscript,
   type DiffReply,
+  type ExternalSessionPage,
   type ReviewOutcome,
   type ScreenshotReply,
   type RecordReply,
@@ -182,6 +184,18 @@ export function aiChatFork(input: IpcPayloads['ai:chatFork']): Promise<AiReply<C
   return callResult(() => window.avb.aiChatFork(payload), parseChatSummary);
 }
 
+/** One page of the agent's sessions in this project that no chat holds yet. */
+export function aiExternalSessions(input: IpcPayloads['ai:externalSessions']): Promise<AiReply<ExternalSessionPage>> {
+  const payload = parseIpcPayload('ai:externalSessions', input);
+  return callResult(() => window.avb.aiExternalSessions(payload), parseExternalSessionPage);
+}
+
+/** Opens one of those sessions as a new chat; answers once its history is in the chat's transcript. */
+export function aiChatImport(input: IpcPayloads['ai:chatImport']): Promise<AiReply<ChatSummary>> {
+  const payload = parseIpcPayload('ai:chatImport', input);
+  return callResult(() => window.avb.aiChatImport(payload), parseChatSummary);
+}
+
 /** Moves a chat; the reply is the whole list, which replaces the renderer's copy. */
 export function aiChatMove(input: IpcPayloads['ai:chatMove']): Promise<AiReply<ChatList>> {
   const payload = parseIpcPayload('ai:chatMove', input);
@@ -225,6 +239,22 @@ export function aiCancel(input: IpcPayloads['ai:cancel']): Promise<AiReply<true>
   const payload = parseIpcPayload('ai:cancel', input);
   return call(
     () => window.avb.aiCancel(payload),
+    () => true as const,
+  );
+}
+
+export function aiElicitation(input: IpcPayloads['ai:elicitation']): Promise<AiReply<unknown>> {
+  const payload = parseIpcPayload('ai:elicitation', input);
+  return callResult(
+    () => window.avb.aiElicitation(payload),
+    () => true,
+  );
+}
+
+export function aiChatCatchUp(input: IpcPayloads['ai:chatCatchUp']): Promise<AiReply<true>> {
+  const payload = parseIpcPayload('ai:chatCatchUp', input);
+  return call(
+    () => window.avb.aiChatCatchUp(payload),
     () => true as const,
   );
 }

@@ -1,3 +1,4 @@
+import type { RemoteWireDocument } from '../properties/cmsRemoteTypeWire';
 import type { FontInspection, FontPlan, FontsChanged, FontsResult, FontsState } from '../properties/fonts/fontsContract';
 import type { FontCatalog } from '../properties/fonts/fontCatalog';
 import type { PackageFonts } from '../properties/fonts/fontProviderRequests';
@@ -22,6 +23,7 @@ import type { AgentResults } from './projectAgentChannels';
 import type { CodeFormatReply, CodeIntelReply } from './codeIntel';
 import type { FileExplorerResults, FileGitState } from './fileExplorer';
 import type { FormattingResults } from './formattingChannels';
+import type { LintAuditsResults } from './lintAuditsChannels';
 import type { DesignSessionResults } from './designSession'; // Design mode (experimental): docs/design-mode/REMOVE.md
 import type { AppFileAnswer } from '../properties/appFiles';
 import type { AppAccessToken, AppAuthStatus } from '../properties/appAuth';
@@ -35,11 +37,11 @@ import type { CloneRepositoryResult } from './githubRepository';
 import type { FolderOpenChoice } from './folderOpen';
 import type { DeepLinkMessage, DeepLinkOutcome, ProjectOpenLink } from './deepLinkChannel';
 import type { CmsCheckResult, CmsConnectionList, CmsSaveResult, SanityLoginState } from '../properties/cmsConnections';
+import type { SanitySite } from '../properties/sanitySite';
 import type { ConstantEditReply, ConstantListingReply } from '../properties/cmsConstants';
 import type {
   RemoteCollection,
   RemoteAsset,
-  RemoteDocument,
   RemoteReferenceOption,
   RemoteRevision,
   RemoteDocumentList,
@@ -53,6 +55,7 @@ import type { AppFolderBroken } from '../properties/appFolders';
 import type { MarketplaceIndex } from '../properties/appMarketplace';
 import type { AppRepositoryPlaceReply } from '../properties/appPlace';
 import type { MediaConnectionList, MediaListing, MediaResult, MediaSaveResult } from '../properties/mediaHosting';
+import type { VideoUploadTicket } from '../properties/mediaHosting';
 import type { DataSample, PageTemplatePlan } from '../properties/pageTemplate';
 import type { EmDashProject } from '../properties/emdash';
 import type { EmDashInstallPlan, EmDashInstallResult } from '../properties/emdashInstall';
@@ -98,6 +101,7 @@ import type { Digest } from '../core/brand';
 import type { Data } from '../core/boundary';
 import type { GitHubStartInspection, GitHubStartProblem, GitHubStartRepository } from './githubStart';
 import type { DependencyInstallState } from './dependencyInstall';
+import type { DynamicComponentsReply } from '../page/dynamicComponents';
 import {
   type WireAssetEntry,
   type WireCmsFile,
@@ -182,7 +186,7 @@ export type WirePageEdit =
   | { readonly ok: false; readonly error: WirePageEditError };
 
 // DesignSessionResults: Design mode (experimental), docs/design-mode/REMOVE.md.
-export interface IpcResults extends AiResults, AgentResults, FileExplorerResults, FormattingResults, DesignSessionResults {
+export interface IpcResults extends AiResults, AgentResults, FileExplorerResults, FormattingResults, LintAuditsResults, DesignSessionResults {
   readonly 'ai:billing': ClaudeBillingReply;
   readonly 'codeIntel:request': CodeIntelReply;
   readonly 'code:format': CodeFormatReply;
@@ -639,17 +643,18 @@ export interface IpcResults extends AiResults, AgentResults, FileExplorerResults
   readonly 'cmsConnections:remove': CmsConnectionList;
   readonly 'cmsConnections:check': CmsCheckResult;
   readonly 'cmsConnections:sanityLogin': SanityLoginState;
+  readonly 'cmsConnections:sanitySite': SanitySite;
   readonly 'cmsRemote:collections': RemoteResult<readonly RemoteCollection[]>;
   readonly 'cmsRemote:documents': RemoteResult<RemoteDocumentList>;
   readonly 'cmsRemote:create': RemoteResult<RemoteDocumentSummary>;
   readonly 'cmsRemote:delete': RemoteResult<number>;
   readonly 'cmsRemote:move': RemoteResult<RemoteDocumentList>;
-  readonly 'cmsRemote:document': RemoteResult<RemoteDocument>;
-  readonly 'cmsRemote:template': RemoteResult<RemoteDocument>;
-  readonly 'cmsRemote:write': RemoteResult<RemoteDocument>;
-  readonly 'cmsRemote:act': RemoteResult<RemoteDocument | undefined>;
+  readonly 'cmsRemote:document': RemoteResult<RemoteWireDocument>;
+  readonly 'cmsRemote:template': RemoteResult<RemoteWireDocument>;
+  readonly 'cmsRemote:write': RemoteResult<RemoteWireDocument>;
+  readonly 'cmsRemote:act': RemoteResult<RemoteWireDocument | undefined>;
   readonly 'cmsRemote:history': RemoteResult<readonly RemoteRevision[]>;
-  readonly 'cmsRemote:restore': RemoteResult<RemoteDocument>;
+  readonly 'cmsRemote:restore': RemoteResult<RemoteWireDocument>;
   readonly 'cmsRemote:references': RemoteResult<readonly RemoteReferenceOption[]>;
   readonly 'cmsRemote:upload': RemoteResult<RemoteAsset | undefined>;
   readonly 'cmsRemote:linkPreview': RemoteResult<LinkPreview | undefined>;
@@ -702,6 +707,7 @@ export interface IpcResults extends AiResults, AgentResults, FileExplorerResults
   readonly 'mediaHosting:discover': MediaResult<MediaAccountChoices>;
   readonly 'mediaHosting:connectAccount': MediaSaveResult;
   readonly 'mediaHosting:list': MediaResult<MediaListing>;
+  readonly 'mediaHosting:videoUpload': MediaResult<VideoUploadTicket>;
   readonly 'mediaHosting:pickUpload': MediaResult<MediaListing | undefined>;
   readonly 'mediaHosting:upload': MediaResult<MediaListing>;
   readonly 'mediaHosting:createFolder': MediaResult<MediaListing>;
@@ -860,6 +866,7 @@ export interface IpcResults extends AiResults, AgentResults, FileExplorerResults
   readonly 'emdash:install': EmDashInstallResult;
   readonly 'emdash:installCancel': { readonly ok: true };
   readonly 'emdash:adminUrl': { readonly url: string | undefined };
+  readonly 'page:dynamicComponents': DynamicComponentsReply;
   readonly 'page:dynamicPaths':
     | {
         readonly entries: ReadonlyArray<never>;

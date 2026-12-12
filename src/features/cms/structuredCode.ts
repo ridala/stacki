@@ -11,7 +11,6 @@ import {
   parseRemoteValue,
   remoteList,
   remoteObject,
-  REMOTE_SCHEMA_LIMITS,
   type RemoteSchemaField,
   type RemoteType,
   type RemoteValue,
@@ -25,8 +24,6 @@ export type StructuredFormat = 'yaml' | 'json';
 export type StructuredRefusal =
   { readonly kind: 'syntax' } | { readonly kind: 'shape'; readonly path: string } | { readonly kind: 'rule'; readonly message: string };
 
-/** The most text the view reads back; a field's value is far smaller than this. */
-const CODE_CHARS_MAX = REMOTE_SCHEMA_LIMITS.valueCharsMax * 2;
 const YAML_OPTIONS = { uniqueKeys: true, version: '1.2', prettyErrors: false } as const;
 
 /** The entry's format, from its file: JSON for a `.json` entry, YAML for every other (frontmatter, `.yaml`). */
@@ -52,9 +49,6 @@ export function parseStructuredCode(
   if (text.trim() === '') {
     return ok(undefined);
   }
-  if (text.length > CODE_CHARS_MAX) {
-    return err({ kind: 'syntax' });
-  }
   let value: RemoteValue | undefined;
   try {
     // Read as unknown and checked at once (parseRemoteValue), never trusted as a value.
@@ -63,7 +57,7 @@ export function parseStructuredCode(
   } catch {
     return err({ kind: 'syntax' });
   }
-  const mismatch = mismatchOf(value, field.type, field.name, 0);
+  const mismatch = mismatchOf(value, field.type, field.name);
   if (mismatch !== undefined) {
     return err({ kind: 'shape', path: mismatch });
   }
@@ -74,13 +68,40 @@ export function parseStructuredCode(
   return ok(value);
 }
 
+/** One value to hold against one type, at a path. */
+interface Check {
+  readonly value: RemoteValue | undefined;
+  readonly type: RemoteType;
+  readonly path: string;
+}
+
+// A check yields each check inside it and is told what that one found.
+type Checking = Generator<Check, string | undefined, string | undefined>;
+
 /** Where a value first fails to fit its type, as a path (`hours[1].day`); undefined when it fits. */
-export function mismatchOf(value: RemoteValue | undefined, type: RemoteType, path: string, depth: number): string | undefined {
+export function mismatchOf(value: RemoteValue | undefined, type: RemoteType, path: string): string | undefined {
+  // The checks in progress, innermost last: a stack of their own, so any depth fits.
+  const open: Checking[] = [checking({ value, type, path })];
+  let found: string | undefined;
+  // Each check goes one level into the value, which is finite, so the stack empties.
+  while (open.length > 0) {
+    const step = open[open.length - 1]?.next(found);
+    assert(step !== undefined, 'mismatchOf: an open check can be resumed');
+    if (step.done === true) {
+      open.pop();
+      found = step.value;
+    } else {
+      open.push(checking(step.value));
+      found = undefined;
+    }
+  }
+  return found;
+}
+
+function* checking({ value, type, path }: Check): Checking {
   if (value === undefined) {
     return undefined;
   }
-  // A value that exists is no deeper than parseRemoteValue allows, so neither is the walk over it.
-  assert(depth <= REMOTE_SCHEMA_LIMITS.valueDepthMax, 'mismatchOf: the walk stays within the value depth bound');
   switch (type.kind) {
     case 'string':
     case 'text':
@@ -117,7 +138,7 @@ export function mismatchOf(value: RemoteValue | undefined, type: RemoteType, pat
         if (field === undefined) {
           return `${path}.${key}`;
         }
-        const deeper = mismatchOf(inner, field.type, `${path}.${key}`, depth + 1);
+        const deeper = yield { value: inner, type: field.type, path: `${path}.${key}` };
         if (deeper !== undefined) {
           return deeper;
         }
@@ -130,11 +151,23 @@ export function mismatchOf(value: RemoteValue | undefined, type: RemoteType, pat
         return path;
       }
       for (const [index, item] of items.entries()) {
-        const at = `${path}[${index}]`;
-        if (type.of.length > 0 && type.of.every((kind) => mismatchOf(item, kind, at, depth + 1) !== undefined)) {
-          // The closest reason: the first kind's own.
-          const first = type.of[0];
-          return first === undefined ? at : (mismatchOf(item, first, at, depth + 1) ?? at);
+        // The closest reason: the first kind's own.
+        let first: string | undefined;
+        let fits = type.of.length === 0;
+        // An item that names its kind is held against that kind alone: trying every kind at every level of a
+        // nested list would take exponentially long.
+        const named = remoteObject(item)?.['_type'];
+        const own = type.of.filter((member) => member.kind === 'object' && member.name === named);
+        for (const member of own.length > 0 ? own : type.of) {
+          const deeper = yield { value: item, type: member, path: `${path}[${index}]` };
+          if (deeper === undefined) {
+            fits = true;
+            break;
+          }
+          first ??= deeper;
+        }
+        if (!fits) {
+          return first;
         }
       }
       return undefined;

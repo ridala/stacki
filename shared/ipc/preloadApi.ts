@@ -169,6 +169,7 @@ interface InvokeChannels {
   readonly pendingStyleMove: 'styleMove:pending';
   readonly resolveStyleMove: 'styleMove:resolve';
   readonly dynamicPaths: 'page:dynamicPaths';
+  readonly dynamicComponents: 'page:dynamicComponents';
   readonly emDashProject: 'emdash:project';
   readonly readSeo: 'seo:read';
   readonly changeSeo: 'seo:change';
@@ -293,6 +294,7 @@ interface InvokeChannels {
   readonly removeCmsConnection: 'cmsConnections:remove';
   readonly checkCmsConnection: 'cmsConnections:check';
   readonly sanityLogin: 'cmsConnections:sanityLogin';
+  readonly sanitySite: 'cmsConnections:sanitySite';
   readonly remoteCollections: 'cmsRemote:collections';
   readonly remoteDocuments: 'cmsRemote:documents';
   readonly remoteDocument: 'cmsRemote:document';
@@ -354,6 +356,7 @@ interface InvokeChannels {
   readonly discoverMediaAccounts: 'mediaHosting:discover';
   readonly connectMediaAccount: 'mediaHosting:connectAccount';
   readonly listHostedMedia: 'mediaHosting:list';
+  readonly startVideoUpload: 'mediaHosting:videoUpload';
   readonly pickUploadHostedMedia: 'mediaHosting:pickUpload';
   readonly uploadHostedMedia: 'mediaHosting:upload';
   readonly createHostedFolder: 'mediaHosting:createFolder';
@@ -384,6 +387,8 @@ interface InvokeChannels {
   readonly aiAutoCompactGet: 'ai:autoCompactGet';
   readonly aiAutoCompactSet: 'ai:autoCompactSet';
   readonly aiChatFork: 'ai:chatFork';
+  readonly aiExternalSessions: 'ai:externalSessions';
+  readonly aiChatImport: 'ai:chatImport';
   readonly aiChatMove: 'ai:chatMove';
   readonly aiSections: 'ai:sections';
   readonly aiDiff: 'ai:diff';
@@ -391,6 +396,8 @@ interface InvokeChannels {
   readonly aiScreenshot: 'ai:screenshot';
   readonly aiRecord: 'ai:record';
   readonly aiCancel: 'ai:cancel';
+  readonly aiElicitation: 'ai:elicitation';
+  readonly aiChatCatchUp: 'ai:chatCatchUp';
   readonly aiPermission: 'ai:permission';
   readonly aiSetOption: 'ai:setOption';
   readonly aiRemember: 'ai:remember';
@@ -437,6 +444,12 @@ interface InvokeChannels {
   readonly allowFilesClose: 'files:allowClose';
   readonly formatInfo: 'format:info';
   readonly addAstroSupport: 'format:addAstroSupport';
+  readonly lintAuditsStatus: 'lintAudits:status';
+  readonly runLintAudits: 'lintAudits:run';
+  readonly cancelLintAudits: 'lintAudits:cancel';
+  readonly planLintAudits: 'lintAudits:plan';
+  readonly applyLintAudits: 'lintAudits:apply';
+  readonly revertLintAudits: 'lintAudits:revert';
 }
 
 type InvokeSurface = {

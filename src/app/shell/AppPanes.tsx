@@ -8,6 +8,7 @@ import { InspectorTabButton } from './InspectorTabButton';
 import { assetScopeOf, shownAssetSource } from '../../editor/richAssetImports';
 import { innerSourceOf } from '../../features/props/richTextContent';
 import { sourceRangeForSelection } from '../../features/code/codePanelModel';
+import { useRawBlockDraft } from '../../features/code/rawBlockDraft';
 import { templateCodeSelectionOf } from '../../editor/templateCodeRow';
 import { FilesCover, useOpenInFiles } from './DesktopFiles';
 import { useFormat, useTranslate, useTranslateRich } from '../../lib/i18n/useTranslate';
@@ -44,8 +45,10 @@ import { canvasClickAction } from '../../editor/canvasClick';
 import { leftTabAfterCanvasSelection } from '../model/canvasSelectionTab';
 import { canvasLandingFor, dynamicEntryIndexOf } from '../model/previewPage';
 import PreviewPane from '../../features/preview/PreviewPane';
+import { wordHolderPaths } from '../../features/preview/wordHolders';
 import SaveConflictNotice from '../SaveConflictNotice';
 import { nodeAtPath } from '../../editor/editorTree';
+import type { CanvasCopy } from '../appTypes';
 import type { AssetReference, PickedAsset } from '../../ui/AssetField';
 import type { InlineNode } from '../../features/props/RichContent';
 import type { TextPiece } from '../../features/props/textConnect';
@@ -64,6 +67,8 @@ import CmsFileFields from '../../features/cms/CmsFileFields';
 import { selectInstruction, useInstructionSelection } from '../../features/instructions/instructionSelection';
 import { holdsInlineText, commentAbove, schemaFor, trailOf, withClassField } from '../model/pageGestures';
 import type { ShellView } from '../App';
+import { openDynamicCopy, useRenderedPick } from './dynamicBlocks';
+import { useDynamicSettings, type DynamicSettings } from './dynamicSettings';
 import { editLoopProperty, type LoopPropertyEdit } from '../state/loopPropertyEdit';
 import { assert } from '../../../shared/core/assert';
 import { useListProps } from '../state/useListProps';
@@ -85,6 +90,7 @@ import { pressWasForEditor, type CanvasPress } from '../../features/preview/canv
 import {
   canvasBoxOf,
   canvasInstanceAt,
+  canvasInstancePaths,
   canvasRootPath,
   isComponentCanvasPage,
   useComponentCanvas,
@@ -119,14 +125,26 @@ export function CanvasPane({ app }: { readonly app: ShellView }) {
   // Comment pins (DesktopPins.tsx): the elements pins sit on are measured too, and their markers drawn over the canvas.
   const pins = usePinCanvas(app);
   const pinPaths = pins.trackPaths;
-  const trackPaths = useMemo(() => [...appOverlayPaths, ...pinPaths, ...(dropKey === '' ? [] : dropKey.split('\n'))], [appOverlayPaths, pinPaths, dropKey]);
+  // A component the selection draws from data, offered on the canvas by name (dynamicBlocks.ts).
+  const rendered = useRenderedPick(app);
+  const renderedPath = rendered?.path;
+  const trackPaths = useMemo(
+    () => [...appOverlayPaths, ...pinPaths, ...(dropKey === '' ? [] : dropKey.split('\n')), ...(renderedPath === undefined ? [] : [renderedPath])],
+    [appOverlayPaths, pinPaths, dropKey, renderedPath],
+  );
   const appOverlays = appOverlayLayer(app);
   const guideSubject = useGuideSubject(app);
+  // The Fragments and loops whose own words select them on the canvas (wordHolders.ts), in the frame's paths.
+  const holderNodes = app.model?.nodes;
+  const holderScope = app.editedRel ? `${app.editedRel}|` : '';
+  const holderPaths = useMemo(() => wordHolderPaths(holderNodes, holderScope), [holderNodes, holderScope]);
   return (
     <>
       <PreviewPane
         guideSubject={guideSubject}
         extraTrackPaths={trackPaths}
+        rendered={rendered}
+        wordHolderPaths={holderPaths}
         overlayLayer={(frame) => (
           <>
             <NavigatorDropLine rects={frame.rects} scale={frame.scale} pathOf={(id) => app.pathFor(id)} />
@@ -156,6 +174,7 @@ export function CanvasPane({ app }: { readonly app: ShellView }) {
         pathScope={app.editedRel ? `${app.editedRel}|` : ''}
         selPath={app.pathFor(app.selectedId)}
         navigatorSelectionTick={app.navigatorSelectionTick}
+        navigatorOccurrence={app.canvasCopy !== undefined && app.canvasCopy.nodeId === app.selectedId ? app.canvasCopy.occurrence : undefined}
         unhidePath={app.revealedId !== undefined && app.revealedId === app.selectedId ? app.pathFor(app.selectedId) : undefined}
         navHoverPath={app.pathFor(hoverNodeId)}
         navHoverPseudo={hoverPseudo}
@@ -176,7 +195,7 @@ export function CanvasPane({ app }: { readonly app: ShellView }) {
         onPreviewReload={app.onPreviewReload}
         onContextPath={context.open}
         onSelectPath={(path, info) => selectCanvasPath(app, path ?? undefined, info)}
-        {...(atCanvasPage(app) ? { canvasPathOf: canvasPageNodePath, canvasWholePath: canvasRootPath() } : {})}
+        {...(atCanvasPage(app) ? { canvasPathOf: canvasPageNodePath, canvasWholePath: canvasRootPath(), closedPaths: canvasInstancePaths() } : {})}
         onSelectedClasses={app.receiveClasses}
         onRenderedPaths={app.setRenderedPaths}
         onNodeStates={app.setNodeStates}
@@ -310,6 +329,7 @@ export function selectCanvasPath(
         readonly copies?: number | undefined;
         readonly iterations?: readonly { readonly path: string; readonly index: number }[] | undefined;
         readonly press?: CanvasPress | undefined;
+        readonly components?: CanvasCopy['components'];
       }
     | undefined,
 ): void {
@@ -320,7 +340,15 @@ export function selectCanvasPath(
     app.setSelectedId(node.id);
     // The copy clicked, for the data picker's loop items (editor/loopSelection.ts).
     app.setCanvasCopy(
-      info?.occurrence === undefined ? undefined : { nodeId: node.id, occurrence: info.occurrence, copies: info.copies, iterations: info.iterations },
+      info?.occurrence === undefined
+        ? undefined
+        : {
+            nodeId: node.id,
+            occurrence: info.occurrence,
+            copies: info.copies,
+            iterations: info.iterations,
+            ...(info.components === undefined ? {} : { components: info.components }),
+          },
     );
     // A click on a ::before or ::after picks it as its navigator row does; a
     // click on the element itself puts down whatever pseudo-element was held.
@@ -420,6 +448,10 @@ export function openCanvasPath(app: ShellView, path: string | undefined, occurre
   }
   const node = app.model && nodeAtPath(app.model.nodes, trailOf(path));
   if (!node) {
+    return;
+  }
+  // A loop item's `<Block>` opens the component its item resolves to, as that copy (dynamicBlocks.ts).
+  if (openDynamicCopy(app, path, occurrence)) {
     return;
   }
   // Astro built-ins have no project component file to open.
@@ -597,12 +629,23 @@ export function RightPanel({ app }: { readonly app: ShellView }) {
   const scanComponent =
     canvasComponent === undefined ? undefined : app.scan.components.find((entry) => entry.path.replaceAll('\\', '/').endsWith('/' + canvasComponent));
   const canvasListProps = useListProps(app.project.path, scanComponent?.path);
+  // A loop item's `<Block>` shows the fields of the component its item resolves to (dynamicSettings.ts).
+  const dynamic = useDynamicSettings(app, translate);
+  const dynamicListProps = useListProps(app.project.path, dynamic?.component.path);
   // The save's reply parses to the same selected node with new offsets, which the fields do not read: they keep theirs.
   const shownNode = useSameValue(app.selectedNode, sameShownTree);
   const settingsApp: ShellView =
     canvasInstance?.kind === 'instance' && app.selectedNode?.id !== canvasInstance.node.id && scanComponent !== undefined
       ? { ...app, selectedNode: canvasInstance.node, selectedComponent: scanComponent, selectedSchema: schemaFor(scanComponent), listProps: canvasListProps }
-      : { ...app, selectedNode: shownNode };
+      : dynamic !== undefined
+        ? {
+            ...app,
+            selectedNode: dynamic.node,
+            selectedComponent: dynamic.component,
+            selectedSchema: schemaFor(dynamic.component),
+            listProps: dynamicListProps,
+          }
+        : { ...app, selectedNode: shownNode };
   useEffect(() => {
     if (fallback !== undefined) {
       setRightTab(fallback);
@@ -633,10 +676,10 @@ export function RightPanel({ app }: { readonly app: ShellView }) {
           </div>
         )}
         <PropPreviewContext.Provider value={propPreview}>
-          <PropFieldExtrasContext.Provider value={canvasInstance === undefined ? undefined : canvasInstance.extras}>
+          <PropFieldExtrasContext.Provider value={canvasInstance === undefined ? dynamic?.extras : canvasInstance.extras}>
             <RenderProbe name="SettingsPanel">
               <PanelBoundary name="The Settings panel" label={translate('shell.rightTabs.settingsPanel')} resetKey={app.selectedId}>
-                <MemoPropsPanel {...settingsOf(settingsApp, translate, canvasInstance)} />
+                <MemoPropsPanel {...settingsOf(settingsApp, translate, canvasInstance, dynamic)} />
               </PanelBoundary>
             </RenderProbe>
           </PropFieldExtrasContext.Provider>
@@ -713,7 +756,7 @@ export function StyleTab({ app }: { readonly app: ShellView }) {
   const { selectedId } = app;
   const pageFile = app.editStack[app.editStack.length - 1]?.path || app.currentPage?.path || undefined;
   // Each component the page uses, read as it loads (StylePanel): the first instance
-  // picked is then drawn in its settled chip colours rather than blue, then green.
+  // picked is then drawn in its settled chip colors rather than blue, then green.
   const renderedClassesKnown = useRenderedClassesKnown(selectedId, { reported: app.classesForRef.current === selectedId });
   // The save's reply parses to the same tree with new offsets, which the Style panel does not read: it keeps its tree.
   const shownModel = useSameValue(app.model, sameShownTree);
@@ -836,11 +879,44 @@ function shownContentSource(app: ShellView): string | undefined {
 // preview values (canvasFrameSettings.tsx): its values, its fields' defaults and every writer are the frame's. Its tag,
 // free attributes and comment are the generated canvas page's, which is never edited, so they are not offered; nothing
 // on that page is in scope, so there is no data to connect to.
-function settingsOf(app: ShellView, translate: Translator, canvasInstance: CanvasInstanceSettings | undefined): PropsPanelProps {
+function settingsOf(
+  app: ShellView,
+  translate: Translator,
+  canvasInstance: CanvasInstanceSettings | undefined,
+  dynamic: DynamicSettings | undefined,
+): PropsPanelProps {
   const values = settingsValues(app);
   const handlers = settingsHandlers(app, translate);
   const { onChangeTag, onSetComment, ...kept } = handlers;
   const node = values.node;
+  if (canvasInstance === undefined && dynamic !== undefined) {
+    // A loop item's component: its values are the item's data, so every writer of the page's own markup is off and the
+    // props write to the data file (dynamicSettings.ts).
+    return {
+      ...values,
+      ...withoutPageWriters(kept),
+      onSetProp: dynamic.onSetProp,
+      onSetProps: dynamic.onSetProps,
+      onReplaceProps: (nodeId: string, props: Readonly<Record<string, Attr>>) => dynamic.onSetProps(nodeId, props),
+      // A data file holds a path, not an import: a file from public/ is written as its URL; a src/ file cannot be.
+      onSetAssetProp: (nodeId: string, name: string, picked: PickedAsset, _reference: AssetReference, also?: PropValues) => {
+        if (picked.root !== 'public') {
+          app.showToast(translate('props.dynamic.notData', { name }), 'error');
+          return;
+        }
+        dynamic.onSetProps(nodeId, { ...also, [name]: { type: 'string', value: `/${picked.rel.replace(/^\/+/, '')}` } });
+      },
+      allowAttrs: false,
+      comment: '',
+      onRenameProp: () => undefined,
+      onSetContent: () => undefined,
+      onSetText: () => undefined,
+      onSetInline: () => undefined,
+      onSetTextPieces: undefined,
+      onRenameVariable: undefined,
+      onCommitLoopHead: undefined,
+    };
+  }
   if (canvasInstance?.kind === 'root' && node?.kind === 'element') {
     // The canvas root: its class list is the canvas's own setting, the one field the root has.
     return {
@@ -1081,16 +1157,35 @@ export function CodeWindowHost({ app }: { readonly app: ShellView }) {
     }
     return language === 'css' ? snippetTarget('css', 'css') : snippetTarget('script', 'typescript');
   });
+  const translate = useTranslate();
+  const targetId = codeWin?.targetId;
+  const inBlock = codeWin !== undefined && !isFileWin && targetId !== 'frontmatter';
+  const draft = useRawBlockDraft(
+    {
+      tag: inBlock ? (language === 'css' ? 'style' : 'script') : undefined,
+      key: `${app.currentPage?.path}:${targetId}`,
+      saved: codeWinValue ?? '',
+    },
+    (value) => {
+      if (isFileWin) {
+        app.setAssetFileText(value);
+      } else if (targetId === 'frontmatter') {
+        app.setFrontmatter(value);
+      } else if (targetId) {
+        app.setNodeText(targetId, value);
+      }
+    },
+    (tag) => app.showToast(translate('shell.codeWindow.closingTag', { tag: `</${tag}>` }), 'error'),
+  );
   if (!codeWin || codeWinValue === undefined || !canCode) {
     return undefined;
   }
-  const targetId = codeWin.targetId;
   return (
     <CodeWindow
       title={codeWin.title}
       language={codeWin.language}
       indentation={codeWin.indentation}
-      value={codeWinValue}
+      value={draft.value}
       editorKey={isFileWin ? `file:${codeWin.rel}` : targetId}
       revealLine={codeWin.revealLine}
       revealLineLast={codeWin.revealLineLast}
@@ -1099,16 +1194,11 @@ export function CodeWindowHost({ app }: { readonly app: ShellView }) {
       revealSerial={codeWin.revealSerial}
       extensions={wholeFile === undefined ? [codeChips.extension ?? [], formatExtension] : [codeChips.extension ?? [], intelligence, formatExtension]}
       overlay={codeChips.overlay}
-      onChange={(value) => {
-        if (isFileWin) {
-          app.setAssetFileText(value);
-        } else if (targetId === 'frontmatter') {
-          app.setFrontmatter(value);
-        } else if (targetId) {
-          app.setNodeText(targetId, value);
-        }
+      onChange={draft.change}
+      onClose={() => {
+        draft.drop();
+        app.setCodeWin(undefined);
       }}
-      onClose={() => app.setCodeWin(undefined)}
     />
   );
 }
