@@ -59,15 +59,6 @@ function setModeOf(projectKey: string | undefined, mode: FollowMode): void {
   }
 }
 
-/** Forgets every hold, as a fresh launch does (a test's fresh start). */
-export function forgetFollowModes(): void {
-  modes.clear();
-  projectSeen = false;
-  for (const listener of listeners) {
-    listener();
-  }
-}
-
 const subscribeModes = (listener: () => void): (() => void) => {
   listeners.add(listener);
   return () => {

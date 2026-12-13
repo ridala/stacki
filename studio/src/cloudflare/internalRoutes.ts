@@ -6,6 +6,7 @@ import { authorizeConnection } from '../features/auth/connectionAuthorization';
 import { storageInventory, storageBaseline, removeStoredAsset } from './storageRoutes';
 import { GitHubRepository } from '../features/github/github';
 import { sourcePath, filePath, record, string } from '../shared/validation';
+import { draftBytesMax } from '../shared/dataFileLimit';
 import type { Environment } from './environment';
 import { activeAuthRuntime } from './activeAuthRuntime';
 import { discardBody } from './requestBody';
@@ -181,8 +182,14 @@ async function internalState(request: Request, environment: Environment, url: UR
       return object ? new Response(object.body) : new Response(null, { status: 404 });
     }
     if (request.method === 'PUT') {
+      // A data file's draft holds up to the data-file limit; every other file's keeps its bound (dataFileLimit.ts).
+      const bytesMax = draftBytesMax(file);
+      if (Number(request.headers.get('content-length') ?? 0) > bytesMax) {
+        await discardBody(request);
+        return new Response('Too large', { status: 413 });
+      }
       const bytes = await request.arrayBuffer();
-      if (bytes.byteLength > 8_000_000) {
+      if (bytes.byteLength > bytesMax) {
         return new Response('Too large', { status: 413 });
       }
       await environment.DRAFTS.put(key, bytes);
@@ -241,10 +248,8 @@ async function internalAssetState(request: Request, environment: Environment): P
     return Response.json(object ? parseAssetState(await object.json()) : emptyAssetState);
   }
   if (request.method === 'PUT') {
+    // One path per asset the draft changed, as many as there are; Workers bound the request body itself.
     const body = await request.text();
-    if (body.length > 1_600_000) {
-      return new Response('Too large', { status: 413 });
-    }
     await environment.DRAFTS.put(key, JSON.stringify(parseAssetState(JSON.parse(body))));
     return new Response(null, { status: 204 });
   }

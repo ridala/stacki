@@ -7,7 +7,6 @@
 // shows plain CSS in each open editor at once, with no remount. Studio and the demo have no app
 // settings file and keep the default.
 
-import { useSyncExternalStore } from 'react';
 import { parseIpcPayload } from '../../../../shared/ipc/ipcPayloads';
 import { parsePreferences } from '../../../../shared/ipc/preferences';
 
@@ -45,10 +44,6 @@ export function subscribeCodeChipsMode(listener: () => void): () => void {
   return () => {
     listeners.delete(listener);
   };
-}
-
-export function useCodeChipsMode(): CodeChipsMode {
-  return useSyncExternalStore(subscribeCodeChipsMode, currentCodeChipsMode, currentCodeChipsMode);
 }
 
 // Reads the saved choice the first time anything listens. Only Desktop has the settings channel; a

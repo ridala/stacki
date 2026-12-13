@@ -54,11 +54,6 @@ export function handleAppDetailsRequest(request: AppDetailsRequest): void {
   assert(pending?.serial !== request.serial, 'A handled request is no longer pending');
 }
 
-/** The request waiting, for tests and hosts that read it without React. */
-export function pendingAppDetailsRequest(): AppDetailsRequest | undefined {
-  return pending;
-}
-
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

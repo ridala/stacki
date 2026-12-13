@@ -58,6 +58,9 @@ export const messages = {
   'variables.panel.allFiles': 'Todos os arquivos',
   'variables.panel.cssVariables': 'variáveis CSS',
   'variables.panel.empty': 'Nenhuma propriedade personalizada de CSS encontrada nas folhas de estilo ou nas tags {tag} deste projeto.',
+  'variables.panel.view': 'Visualização de arquivos',
+  'variables.panel.viewList': 'Lista',
+  'variables.panel.viewTree': 'Árvore',
   'variables.saved': 'Salvo',
   'variables.scope.page': 'Esta página',
   'variables.scope.pageDetail': 'Declarada em um {tag} desta página, então vale somente nesta página.',
@@ -87,4 +90,10 @@ export const messages = {
   'variables.undo.variable': 'a variável', // review
   'variables.visibility.blocked': 'As sugestões de variáveis não estão sendo filtradas: {detail} Ocultar está pausado para não sobrescrever esse arquivo.',
   'variables.visibility.saveFailed': 'Não foi possível salvar quais variáveis estão ocultas: {detail}',
+  'variables.error.libraryReadOnly': 'Os estilos padrão da biblioteca são somente leitura. Edite um valor para salvar uma substituição local.',
+  'variables.source.library': 'Padrões',
+  'variables.source.libraryDetail':
+    'Valores padrão desta biblioteca. Editar um valor salva uma substituição local na sua folha de estilos sem alterar node_modules.',
+  'variables.source.workspace': 'Compartilhado',
+  'variables.source.workspaceDetail': 'Importado de um pacote compartilhado do workspace.',
 } as const satisfies CatalogOf<MessageKey>;

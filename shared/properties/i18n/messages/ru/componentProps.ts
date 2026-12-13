@@ -44,7 +44,6 @@ export const messages = {
   'componentProps.default.writeExpression': 'Написать выражение по умолчанию',
   'componentProps.defaults.badCode': 'Значение по умолчанию для {value} не является корректным кодом.',
   'componentProps.defaults.computed': 'Вычисляется',
-  'componentProps.defaults.conditional': 'Задаётся условиями',
   'componentProps.defaults.discard': 'Отменить изменения',
   'componentProps.defaults.entryRead': 'Код читает {value} из {name} напрямую. Измените это в исходнике.',
   'componentProps.defaults.insertedWithoutAsset':
@@ -117,8 +116,6 @@ export const messages = {
   'componentProps.problem.minAboveMax': 'Минимум больше максимума.',
   'componentProps.problem.nameShape': 'Используйте имя вроде title, imageUrl или isVisible.',
   'componentProps.problem.typeMissing': 'Задайте тип свойства.',
-  'componentProps.reorder.hint': 'Перетащите, чтобы изменить порядок (или используйте стрелки)',
-  'componentProps.reorder.label': 'Изменить порядок: {name}',
   'componentProps.settings.auto': 'Авто',
   'componentProps.settings.decimals': 'Знаки после запятой',
   'componentProps.settings.decimalsHint': 'Сколько знаков после запятой хранит число: 0 — целое, не больше {max}.',

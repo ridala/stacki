@@ -240,7 +240,7 @@ function StyleSegments({ shown, busy, pick }: { shown: string; busy: boolean; pi
       aria-checked={shown === seg.value}
       className={`embed-editor_display-seg ${shown === seg.value ? 'is-selected' : ''}`}
       disabled={busy}
-      title={seg.ariaLabel}
+      data-tooltip={seg.ariaLabel}
       aria-label={seg.ariaLabel}
       onClick={() => pick(seg.value)}
     >
@@ -251,7 +251,7 @@ function StyleSegments({ shown, busy, pick }: { shown: string; busy: boolean; pi
 
 // Focus the custom field once its `unset` write settles (the input is disabled
 // mid-save). Returns the request to make when entering custom mode.
-function useFocusOnceReady({ customMode, busy, inputRef }: { customMode: boolean; busy: boolean; inputRef: React.RefObject<HTMLInputElement> }) {
+export function useFocusOnceReady({ customMode, busy, inputRef }: { customMode: boolean; busy: boolean; inputRef: React.RefObject<HTMLInputElement> }) {
   const wantFocus = useRef(false);
   useEffect(() => {
     if (customMode && wantFocus.current && !busy) {
@@ -407,7 +407,7 @@ export function ColorVariableInput({
   // A live drag writes to the canvas, not to the model this field reads — so the
   // value it emitted is what both show until the model catches up.
   const [shown, noteLive] = useLiveColor(value);
-  // The swatch picks a colour, not the flag: a colour written `!important`
+  // The swatch picks a color, not the flag: a color written `!important`
   // stays so, and the field beside it keeps showing it through the drag.
   const { important } = parseImportant(value);
   return (

@@ -418,7 +418,6 @@ export function MembersEditor(props: { readonly draft: SettingsField; readonly o
     count: members.length,
     onMove: (from, to) => set(moved(members, from, to)),
   });
-  const full = members.length >= COLLECTION_SETTINGS_LIMITS.membersMax;
   const kinds = memberKinds(depth);
   return (
     <div className="list-items-fields">
@@ -439,7 +438,6 @@ export function MembersEditor(props: { readonly draft: SettingsField; readonly o
       <button
         type="button"
         className="remote-cms-settings-add"
-        disabled={full}
         onClick={() => set([...members, { name: '', kind: 'text', required: false, from: undefined, editable: true }])}
       >
         <PlusIcon size={12} /> {translate('cmsRemote.settings.addField')}
@@ -521,13 +519,19 @@ function MemberRow(props: {
           className="ghost remote-cms-settings-tool"
           aria-expanded={open}
           aria-label={translate('cmsRemote.items.fieldSettings')}
-          title={translate('cmsRemote.items.fieldSettings')}
+          data-tooltip={translate('cmsRemote.items.fieldSettings')}
           disabled={!configurable}
           onClick={() => setOpen(!open)}
         >
           {open ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
         </button>
-        <button type="button" className="ghost remote-cms-settings-tool" title={translate('cmsRemote.items.removeField')} onClick={props.onRemove}>
+        <button
+          type="button"
+          className="ghost remote-cms-settings-tool"
+          data-tooltip={translate('cmsRemote.items.removeField')}
+          aria-label={translate('cmsRemote.items.removeField')}
+          onClick={props.onRemove}
+        >
           <TrashIcon size={13} />
         </button>
       </div>

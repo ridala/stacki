@@ -1,6 +1,7 @@
 import { SerialQueue } from '../../shared/serialQueue';
 import { request } from '../project/projectClient';
 import { record, sourcePath, string } from '../../shared/validation';
+import { cmsSaveRefusal } from './cmsSaveLimit';
 const requests = new SerialQueue();
 const entryVersions = new Map<string, Readonly<Record<string, string>>>();
 const versions = new Map<string, Readonly<Record<string, string>>>();
@@ -34,22 +35,25 @@ export function cmsRequest(operation: string, payload: unknown, expectedData?: u
 }
 async function performRequest(operation: string, payload: unknown, expectedData?: unknown) {
   const key = keyOf(operation, payload);
+  const body = JSON.stringify({
+    operation,
+    payload,
+    versions: (operation === 'content:writeEntry' ? entryVersions : versions).get(key) ?? {},
+    ...(expectedData === undefined ? {} : { expectedData }),
+  });
+  // A save certain to be over the data-file limit is refused here, with the server's own sentence, before it is uploaded.
+  const refusal = cmsSaveRefusal(operation, payload, body);
+  if (refusal !== undefined) {
+    throw new Error(refusal);
+  }
   const result = record(
     await request('/studio/api/cms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        operation,
-        payload,
-        versions: (operation === 'content:writeEntry' ? entryVersions : versions).get(key) ?? {},
-        ...(expectedData === undefined ? {} : { expectedData }),
-      }),
+      body,
     }),
   );
   const incoming = record(result['versions']);
-  if (Object.keys(incoming).length > 2000) {
-    throw new Error('CMS version limit exceeded');
-  }
   const revision = Object.fromEntries(Object.entries(incoming).map(([file, hash]) => [sourcePath(file), string(hash, 64)]));
   if (operation === 'content:writeEntry') {
     const hash = revision[key];
@@ -67,7 +71,7 @@ async function performRequest(operation: string, payload: unknown, expectedData?
   }
   if (operation === 'content:entries') {
     const entries: unknown = record(result['value'])['entries'];
-    if (Array.isArray(entries) && entries.length <= 10000) {
+    if (Array.isArray(entries)) {
       for (const entry of entries) {
         const file = sourcePath(record(entry)['file']);
         const hash = revision[file];
@@ -76,9 +80,6 @@ async function performRequest(operation: string, payload: unknown, expectedData?
         }
       }
     }
-  }
-  for (const file of [...entryVersions.keys()].slice(0, Math.max(0, entryVersions.size - 2000))) {
-    entryVersions.delete(file);
   }
   if (mutations.has(operation)) {
     window.dispatchEvent(new Event('studio:source-updated'));

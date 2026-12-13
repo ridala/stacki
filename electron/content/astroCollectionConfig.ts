@@ -14,6 +14,7 @@ import { CODE_INDENT_UNIT, indentUnitOf, withIndentUnit } from '../../shared/cor
 import { err, type Result } from '../../shared/core/result';
 import { DescribedError } from '../../shared/properties/describedError';
 import { described, type Described } from '../../shared/properties/i18n/messageRef';
+import { identifierMention, identifierMentionSource } from '../../shared/page/identifierMention';
 import { createProjectText, writeProjectText } from '../documents/documentWrites';
 import { cmsSourcePath } from '../lib/contentPaths';
 import { configPathOf } from './contentConfig';
@@ -23,7 +24,6 @@ export const CONTENT_CONFIG_PATH = 'src/content.config.ts';
 
 const COLLECTIONS_EXPORT = /export\s+const\s+collections\s*(?::[^=]+)?=\s*\{/;
 // A config is a page of code; past this it is not one Stacki should patch.
-const CONFIG_CHARS_MAX = 200_000;
 
 export interface CollectionPatch {
   readonly text: string;
@@ -40,9 +40,6 @@ export function addCollectionToConfig(source: string | undefined, name: string):
   const folder = `src/content/${kebab(name)}`;
   if (source === undefined) {
     return { ok: true, value: { text: newConfig(name, folder), folder } };
-  }
-  if (source.length > CONFIG_CHARS_MAX) {
-    return err(described('cmsBackend.config.tooLarge'));
   }
   const opening = COLLECTIONS_EXPORT.exec(source);
   if (opening === null) {
@@ -150,13 +147,13 @@ function withImports(source: string): string {
 }
 
 function importNamed(source: string, name: string): boolean {
-  return new RegExp(`import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from`).test(source);
+  return new RegExp(`import\\s*\\{[^}]*${identifierMentionSource(name)}[^}]*\\}\\s*from`).test(source);
 }
 
 // The name itself, or `<name>Collection` when the config already uses the name.
 function freeIdentifier(source: string, name: string): string | undefined {
   for (const candidate of [name, `${name}Collection`]) {
-    if (!new RegExp(`\\b${candidate}\\b`).test(source)) {
+    if (!identifierMention(candidate).test(source)) {
       return candidate;
     }
   }

@@ -12,6 +12,7 @@ import { err, ok, type Result } from '../core/result';
 import { toArray } from '../core/record';
 import { parseAgentId, type AgentId } from '../properties/ai/agentIds';
 import { AI_LIMITS } from '../properties/ai/aiLimits';
+import { parseElicitationAnswer, toElicitationId } from '../properties/ai/elicitation';
 import {
   parseChatEvent,
   parseChatList,
@@ -19,6 +20,7 @@ import {
   parseChatSummary,
   parseSectionName,
   toChatId,
+  toChatImageId,
   toPermissionRequestId,
   toSectionId,
   toTurnId,
@@ -63,6 +65,15 @@ function bounded(max: number, name: string) {
   };
 }
 
+/** An agent's own session id, as `session/list` named it: opaque to Stacki, never empty. */
+function sessionId(input: unknown): string {
+  const value = bounded(AI_LIMITS.idCharsMax, 'sessionId')(input);
+  if (value.length === 0) {
+    throw new Error('sessionId: expected non-empty text');
+  }
+  return value;
+}
+
 function title(input: unknown): string {
   const value = bounded(AI_LIMITS.titleCharsMax, 'title')(input).trim();
   if (value.length === 0) {
@@ -83,6 +94,30 @@ export type PromptAttachment =
   | { readonly kind: 'file'; readonly path: string };
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
+
+/** The success value of `ai:chatImage`: the full copy of a sent image. */
+export interface ChatImageReply {
+  readonly mimeType: (typeof IMAGE_TYPES)[number];
+  readonly data: string;
+}
+
+export function parseChatImageReply(input: unknown): ChatImageReply {
+  const value = record(input);
+  const mimeType = IMAGE_TYPES.find((type) => type === value['mimeType']);
+  if (mimeType === undefined) {
+    throw new Error('chatImage.mimeType: unsupported image type');
+  }
+  return { mimeType, data: imageData(value['data'], 'chatImage.data') };
+}
+
+function imageData(input: unknown, name: string): string {
+  const data = bounded(AI_LIMITS.imageBase64CharsMax, name)(input);
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) {
+    throw new Error(`${name}: expected base64`);
+  }
+  assert(data.length <= AI_LIMITS.imageBase64CharsMax, 'Image data stays within its bound');
+  return data;
+}
 
 /** A screenshot note's characters: one short line (`Screenshot 1: region, 768px breakpoint`). */
 export const SCREENSHOT_NOTE_CHARS_MAX = 500;
@@ -106,10 +141,7 @@ export function parsePromptAttachment(input: unknown): PromptAttachment {
     if (mimeType === undefined) {
       throw new Error('attachment.mimeType: unsupported image type');
     }
-    const data = bounded(AI_LIMITS.imageBase64CharsMax, 'attachment.data')(value['data']);
-    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) {
-      throw new Error('attachment.data: expected base64');
-    }
+    const data = imageData(value['data'], 'attachment.data');
     const name = bounded(AI_LIMITS.labelCharsMax, 'attachment.name')(value['name']);
     const note = value['note'] === undefined ? undefined : screenshotNote(value['note']);
     return note === undefined ? { kind: 'image', name, mimeType, data } : { kind: 'image', name, mimeType, data, note };
@@ -370,6 +402,8 @@ export const AI_PAYLOADS = {
   }),
   'ai:chatDelete': object({ projectPath, chat }),
   'ai:chatRead': object({ projectPath, chat }),
+  /** The full copy of an image a message of the chat was sent with (electron/handlers/ai/chatImageStore.ts). */
+  'ai:chatImage': object({ projectPath, chat, image: (input: unknown) => toChatImageId(text(input)) }),
   'ai:prompt': promptPayload,
   'ai:steer': object({ projectPath, chat, text: prompt, attachments, parts: optional(parsePromptParts) }),
   'ai:compact': object({ projectPath, chat }),
@@ -382,12 +416,22 @@ export const AI_PAYLOADS = {
   /** `percent` undefined: the agent's own default. */
   'ai:autoCompactSet': object({ percent: optional(parseAutoCompactPercent) }),
   'ai:chatFork': object({ projectPath, chat }),
+  /**
+   * One page of the agent's sessions in this project that no chat holds yet (sessions started in a terminal, an editor
+   * or another app). `cursor` undefined: the first page; otherwise the `nextCursor` of the page before.
+   */
+  'ai:externalSessions': object({ projectPath, agent: parseAgentId, cursor: optional(bounded(AI_LIMITS.idCharsMax, 'cursor')) }),
+  /** Opens one of those sessions as a new chat whose transcript is the session's history. `title`: the one the list showed. */
+  'ai:chatImport': object({ projectPath, agent: parseAgentId, sessionId, title: optional(title) }),
   /** `section` undefined: the implicit first section. `before` undefined: after the section's last chat. */
   'ai:chatMove': object({ projectPath, chat, section: optional(section), before: optional(chat) }),
   'ai:sections': object({ projectPath, action: parseSectionAction }),
   'ai:diff': object({ projectPath, chat, turn: (input: unknown) => toTurnId(text(input)), path: pathText }),
   'ai:mentions': object({ projectPath, query: parseMentionQuery, kinds: parseMentionKinds }),
   'ai:cancel': object({ projectPath, chat }),
+  'ai:elicitation': object({ projectPath, chat, request: (input: unknown) => toElicitationId(text(input)), answer: parseElicitationAnswer }),
+  /** Brings a shown chat up to date with its session as it was continued outside Stacki; what it adds arrives as `ai:events`, and the answer comes once it is over. */
+  'ai:chatCatchUp': object({ projectPath, chat }),
   'ai:permission': object({ projectPath, chat, request: (input: unknown) => toPermissionRequestId(text(input)), answer: permissionAnswer }),
   'ai:setOption': object({ projectPath, chat, option: bounded(AI_LIMITS.idCharsMax, 'option'), value: bounded(AI_LIMITS.idCharsMax, 'value') }),
   /** Remember one composer choice for the agent's next new chats, or forget the agent's whole remembered set. */
@@ -411,7 +455,9 @@ export type AgentAvailability =
   | { readonly agent: AgentId; readonly state: 'missing-cli' }
   | { readonly agent: AgentId; readonly state: 'needs-install'; readonly adapterVersion: string; readonly downloadMegabytes: number }
   | { readonly agent: AgentId; readonly state: 'installing' }
-  | { readonly agent: AgentId; readonly state: 'ready'; readonly adapterVersion: string; readonly running: boolean }
+  /** `outdatedCli`: the installed CLI's version, only when it is too old to list today's models. */
+  /** `adapterVersion`: the pinned adapter's; undefined for an agent whose own CLI speaks ACP (agentRegistry.ts, `native`). */
+  | { readonly agent: AgentId; readonly state: 'ready'; readonly adapterVersion: string | undefined; readonly running: boolean; readonly outdatedCli?: string }
   | { readonly agent: AgentId; readonly state: 'sign-in' }
   | { readonly agent: AgentId; readonly state: 'failed'; readonly message: string; readonly messageRef?: MessageRef | undefined };
 
@@ -463,6 +509,21 @@ export interface SteerReply {
 export interface DiffReply {
   readonly oldText: string | undefined;
   readonly newText: string | undefined;
+}
+
+/** A session the agent keeps that no chat of this project holds yet. */
+export interface ExternalSession {
+  readonly sessionId: string;
+  /** Undefined when the agent has no title for it. */
+  readonly title: string | undefined;
+  /** When it last changed, in milliseconds since the epoch; undefined when the agent did not say. */
+  readonly updatedAt: number | undefined;
+}
+
+/** One page of `ai:externalSessions`, newest first. `nextCursor` asks for the next page; undefined on the last one. */
+export interface ExternalSessionPage {
+  readonly sessions: readonly ExternalSession[];
+  readonly nextCursor: string | undefined;
 }
 
 export interface ChatTranscript {
@@ -543,6 +604,7 @@ export interface AiResults {
   readonly 'ai:chatUpdate': Result<ChatSummary, AiFailure>;
   readonly 'ai:chatDelete': { readonly ok: true };
   readonly 'ai:chatRead': Result<ChatTranscript, AiFailure>;
+  readonly 'ai:chatImage': Result<ChatImageReply, AiFailure>;
   readonly 'ai:prompt': Result<{ readonly turn: TurnId }, AiFailure>;
   readonly 'ai:steer': Result<SteerReply, AiFailure>;
   readonly 'ai:compact': Result<{ readonly started: true }, AiFailure>;
@@ -551,11 +613,15 @@ export interface AiResults {
   readonly 'ai:autoCompactGet': AutoCompactReply;
   readonly 'ai:autoCompactSet': AutoCompactReply;
   readonly 'ai:chatFork': Result<ChatSummary, AiFailure>;
+  readonly 'ai:externalSessions': Result<ExternalSessionPage, AiFailure>;
+  readonly 'ai:chatImport': Result<ChatSummary, AiFailure>;
   readonly 'ai:chatMove': Result<ChatList, AiFailure>;
   readonly 'ai:sections': Result<ChatList, AiFailure>;
   readonly 'ai:diff': Result<DiffReply, AiFailure>;
   readonly 'ai:mentions': Result<readonly MentionCandidate[], AiFailure>;
   readonly 'ai:cancel': { readonly ok: true };
+  readonly 'ai:elicitation': Result<{ readonly answered: true }, AiFailure>;
+  readonly 'ai:chatCatchUp': { readonly ok: true };
   readonly 'ai:permission': Result<{ readonly answered: true }, AiFailure>;
   readonly 'ai:setOption': Result<{ readonly set: true }, AiFailure>;
   readonly 'ai:remember': Result<RememberedSettings, AiFailure>;
@@ -601,7 +667,13 @@ export function parseAgentAvailability(input: unknown): AgentAvailability {
         downloadMegabytes: count(value['downloadMegabytes']),
       };
     case 'ready':
-      return { agent, state, adapterVersion: bounded(AI_LIMITS.idCharsMax, 'adapterVersion')(value['adapterVersion']), running: boolean(value['running']) };
+      return {
+        agent,
+        state,
+        adapterVersion: optional(bounded(AI_LIMITS.idCharsMax, 'adapterVersion'))(value['adapterVersion']),
+        running: boolean(value['running']),
+        ...(value['outdatedCli'] === undefined ? {} : { outdatedCli: bounded(AI_LIMITS.idCharsMax, 'outdatedCli')(value['outdatedCli']) }),
+      };
     case 'failed':
       return { agent, state, message: bounded(AI_LIMITS.labelCharsMax, 'message')(value['message']), ...parsedRef(value['messageRef']) };
     case undefined:
@@ -655,6 +727,27 @@ export function parseAiResult<T>(input: unknown, parse: (value: unknown) => T): 
 
 /** The reply of `ai:chats`, `ai:chatMove` and `ai:sections`: the whole list, so the renderer replaces its copy in one update. */
 export { parseChatList };
+
+/** The success value of `ai:externalSessions`. Main already dropped the rows it could not read, so a bad row here is a bad reply. */
+export function parseExternalSessionPage(input: unknown): ExternalSessionPage {
+  const value = record(input);
+  const rows = toArray(value['sessions']);
+  if (rows === undefined) {
+    throw new Error('externalSessions.sessions: expected array');
+  }
+  if (rows.length > AI_LIMITS.sessionListPageMax) {
+    throw new Error('externalSessions.sessions: exceeds limit');
+  }
+  const sessions = rows.map((row): ExternalSession => {
+    const item = record(row);
+    return {
+      sessionId: sessionId(item['sessionId']),
+      title: item['title'] === undefined ? undefined : title(item['title']),
+      updatedAt: item['updatedAt'] === undefined ? undefined : count(item['updatedAt']),
+    };
+  });
+  return { sessions, nextCursor: optional(bounded(AI_LIMITS.idCharsMax, 'nextCursor'))(value['nextCursor']) };
+}
 
 export function parseChatTranscript(input: unknown): ChatTranscript {
   const value = record(input);
@@ -895,7 +988,9 @@ export type SetupAction =
   | { readonly kind: 'signIn' }
   | { readonly kind: 'code'; readonly code: string }
   | { readonly kind: 'cancel' }
-  | { readonly kind: 'signOut' };
+  | { readonly kind: 'signOut' }
+  /** Updates the installed CLI with its own update command (Claude only). */
+  | { readonly kind: 'update' };
 
 /** The longest code a CLI's paste-back prompt takes. */
 export const SETUP_CODE_CHARS_MAX = 4_096;
@@ -920,6 +1015,7 @@ export function parseSetupAction(input: unknown): SetupAction {
     case 'signIn':
     case 'cancel':
     case 'signOut':
+    case 'update':
       return { kind: value['kind'] };
     case 'code': {
       const code = bounded(SETUP_CODE_CHARS_MAX, 'code')(value['code']).trim();

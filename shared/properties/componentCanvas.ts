@@ -21,6 +21,7 @@
 import { assert } from '../core/assert';
 import { err, ok, type Result } from '../core/result';
 import { record } from '../core/boundary';
+import { LIMITS, PLATFORM_LIMITS } from '../core/limits';
 import {
   defaultAssetUses,
   heldDefaults,
@@ -39,26 +40,30 @@ import type { PropField, PropUnion } from './propSchema';
 export const COMPONENT_CANVAS_FILE = '.stacki/component-canvas.json';
 
 export const CANVAS_LIMITS = {
-  /** The file's text: the metadata transport's own bound. */
-  sourceCharsMax: 256 * 1024,
-  componentsMax: 500,
+  // The file is the user's own project data, so none of its counts or lengths is capped (AGENTS.md rule 11): each
+  // bound below this line is the platform's ceiling for a string or an array.
+  /** The file's text. */
+  sourceCharsMax: PLATFORM_LIMITS.stringUnitsMax,
+  componentsMax: PLATFORM_LIMITS.arrayLengthMax,
+  /** Stored entries per component: every frame, every variant scope and the all-frames scope together. */
+  entriesMax: PLATFORM_LIMITS.arrayLengthMax,
+  /** Preview values one entry holds. */
+  valuesMax: PLATFORM_LIMITS.arrayLengthMax,
+  valueCharsMax: PLATFORM_LIMITS.stringUnitsMax,
+  contentCharsMax: PLATFORM_LIMITS.stringUnitsMax,
+  propNameCharsMax: PLATFORM_LIMITS.stringUnitsMax,
+  keyCharsMax: PLATFORM_LIMITS.stringUnitsMax,
+  backgroundCharsMax: PLATFORM_LIMITS.stringUnitsMax,
+  /** Classes the canvas root (its page's <html>) carries. */
+  rootClassesMax: PLATFORM_LIMITS.arrayLengthMax,
+  classNameCharsMax: PLATFORM_LIMITS.stringUnitsMax,
+  // What follows bounds what the canvas DRAWS, never what the file holds: frames are the combinations of the split
+  // props' values, which multiply, and every frame is one more render of the component on the one canvas page.
   /** Props one component may split its frames by. Four props of four values is already 256 combinations. */
   splitPropsMax: 4,
-  /** Stored entries per component: every frame, every variant scope and the all-frames scope together. */
-  entriesMax: 256,
-  /** Preview values one entry holds. */
-  valuesMax: 64,
-  valueCharsMax: 16_384,
-  contentCharsMax: 16_384,
-  propNameCharsMax: 100,
-  keyCharsMax: 1_024,
-  backgroundCharsMax: 256,
-  /** Classes the canvas root (its page's <html>) carries: a theme class or two, never a stylesheet's worth. */
-  rootClassesMax: 32,
-  classNameCharsMax: 128,
   sizePxMin: 1,
   sizePxMax: 10_000,
-  /** Frames drawn at once. Every frame is one more render of the component on the one canvas page. */
+  /** Frames drawn at once. */
   framesMax: 64,
   /** Combinations weighed before pruning to the frames that differ. */
   combinationsMax: 4_096,
@@ -81,7 +86,7 @@ export interface FrameEntry {
   readonly content?: string;
   readonly width?: FrameLength;
   readonly height?: FrameLength;
-  /** A CSS colour or `var(--…)`; absent: transparent, or what a wider scope sets. */
+  /** A CSS color or `var(--…)`; absent: transparent, or what a wider scope sets. */
   readonly background?: string;
 }
 
@@ -91,7 +96,7 @@ export interface FrameEntry {
  * component's own replaces it, setting by setting (classes as a whole list, not merged).
  */
 export interface CanvasRoot {
-  /** A CSS colour, `transparent`, or `var(--name)`; absent: what the project sets, else the app's own grey. */
+  /** A CSS color, `transparent`, or `var(--name)`; absent: what the project sets, else the app's own grey. */
   readonly background?: string;
   /** Class names, in order, after the classes the site's layout puts on <html>. */
   readonly classes?: readonly string[];
@@ -134,13 +139,27 @@ export interface ComponentCanvas {
    * Empty only beside `arrange`: every level is then at its default, whatever `arrange` says.
    */
   readonly layouts?: Readonly<Record<string, CanvasArrangement>>;
+  /**
+   * The group boxes' own sizes (a box that holds other boxes: Hug around them, or Fixed), by depth (`1` for a top-level
+   * box, BoxPlaces' depth) and then by scope key: a group's own key is This frame, a wider key every group at that depth
+   * it holds (canvasBoxSizes.ts resolveBox). A frame's own size stays in `frames`. In the file this is the top-level
+   * `boxSizes` entry of the component, as `layouts` is, so versions before it keep the file (they refuse a whole file
+   * over an unknown key of a component's).
+   */
+  readonly boxes?: Readonly<Record<string, Readonly<Record<string, BoxSize>>>>;
+}
+
+/** A group box's own size: each side `hug` (around what it holds) or CSS pixels; absent: what a wider scope says, else hug. */
+export interface BoxSize {
+  readonly width?: FrameLength;
+  readonly height?: FrameLength;
 }
 
 export interface ComponentCanvasFile {
   readonly version: 1;
   /**
    * The project's canvas background: the surface every component canvas draws on, and what a frame shows where neither
-   * the frame nor its component sets a background. A CSS colour, `transparent`, or `var(--name)`, which follows the
+   * the frame nor its component sets a background. A CSS color, `transparent`, or `var(--name)`, which follows the
    * variable. Absent: the app's own canvas grey. Versions before this key ignore it, and drop it on their next save.
    */
   readonly background?: string;
@@ -153,7 +172,7 @@ export interface ComponentCanvasFile {
 
 // `levelLayouts` is a top-level key so that a version without it keeps the file: 1.4.20 refuses a whole file over an
 // unknown key of a component's, and keeps an unknown top-level key as read (ComponentCanvasFile.later).
-const FILE_FIELDS: ReadonlySet<string> = new Set(['version', 'background', 'classes', 'components', 'levelLayouts']);
+const FILE_FIELDS: ReadonlySet<string> = new Set(['version', 'background', 'classes', 'components', 'levelLayouts', 'boxSizes']);
 
 export const EMPTY_CANVAS_FILE: ComponentCanvasFile = { version: 1, components: {} };
 
@@ -168,9 +187,6 @@ const ROOT_FIELDS = new Set(['background', 'classes']);
 const CLASS_NAME = /^-?[A-Za-z_][\w-]*$/;
 
 export function parseComponentCanvasSource(source: string): Result<ComponentCanvasFile> {
-  if (source.length > CANVAS_LIMITS.sourceCharsMax) {
-    return err({ code: 'invalid-canvas', message: 'Component canvas settings exceed 256 KiB.' });
-  }
   try {
     const input: unknown = JSON.parse(source);
     return ok(parseComponentCanvasFile(input));
@@ -193,7 +209,7 @@ export function parseComponentCanvasFile(input: unknown): ComponentCanvasFile {
     components[canvasComponentFile(file)] = parseComponentSettings(settings, file);
   }
   assert(Object.keys(components).length === entries.length, 'Component canvas: every component is kept');
-  const laidOut = withLevelLayouts(components, value['levelLayouts']);
+  const laidOut = withBoxSizes(withLevelLayouts(components, value['levelLayouts']), value['boxSizes']);
   const background = value['background'] === undefined ? undefined : canvasBackground(value['background']);
   assert((background?.length ?? 0) <= CANVAS_LIMITS.backgroundCharsMax, 'Component canvas: the project background is bounded');
   const classes = value['classes'] === undefined ? undefined : canvasRootClasses(value['classes']);
@@ -254,8 +270,8 @@ function parseCanvasRoot(input: unknown, file: string): CanvasRoot {
 
 /** A project-relative component path, as `.stacki/components.json` keys them. */
 export function canvasComponentFile(input: unknown): string {
-  if (typeof input !== 'string' || input.length === 0 || input.length > 500) {
-    throw new Error('Component canvas: a component is a path of 1 to 500 characters');
+  if (typeof input !== 'string' || input.length === 0 || input.length > LIMITS.ipcPathCharsMax) {
+    throw new Error('Component canvas: a component is a path');
   }
   if (!COMPONENT_FILE.test(input) || input.includes('\\') || input.split('/').includes('..')) {
     throw new Error(`Component canvas: ${input} is not a project .astro component`);
@@ -300,9 +316,16 @@ function withLevelLayouts(components: Readonly<Record<string, ComponentCanvas>>,
   if (entries.length > CANVAS_LIMITS.componentsMax) {
     throw new Error(`Component canvas: more than ${CANVAS_LIMITS.componentsMax} components have layouts`);
   }
-  const laidOut = entries.map(([name, layouts]): readonly [string, ComponentCanvas] => {
+  const laidOut = entries.flatMap(([name, layouts]): readonly (readonly [string, ComponentCanvas])[] => {
     const file = canvasComponentFile(name);
-    return [file, { ...components[file], layouts: parseLayouts(layouts, file) }];
+    const parsed = parseLayouts(layouts, file);
+    const own = components[file];
+    // Layouts of no level are kept only beside an `arrange`, where they say every level is at its default; with every
+    // value unknown and no `arrange`, the component is as if it had none.
+    if (Object.keys(parsed).length === 0 && own?.arrange === undefined) {
+      return own === undefined ? [] : [[file, own]];
+    }
+    return [[file, { ...own, layouts: parsed }]];
   });
   const merged = { ...components, ...Object.fromEntries(laidOut) };
   assert(
@@ -315,32 +338,89 @@ function withLevelLayouts(components: Readonly<Record<string, ComponentCanvas>>,
   return merged;
 }
 
+// Each component's `boxes`, from the top-level `boxSizes` key: depth, then scope key, then a side's length. A side whose
+// value is no length (a later version's) is read as not set, as an unknown layout is; a malformed depth or key refuses
+// the file, as a malformed level key does.
+function withBoxSizes(components: Readonly<Record<string, ComponentCanvas>>, input: unknown): Readonly<Record<string, ComponentCanvas>> {
+  if (input === undefined) {
+    return components;
+  }
+  const sized = Object.entries(record(input)).flatMap(([name, depths]): readonly (readonly [string, ComponentCanvas])[] => {
+    const file = canvasComponentFile(name);
+    const boxes = parseBoxDepths(depths, file);
+    const own = components[file];
+    if (Object.keys(boxes).length === 0) {
+      return own === undefined ? [] : [[file, own]];
+    }
+    return [[file, { ...own, boxes }]];
+  });
+  const merged = { ...components, ...Object.fromEntries(sized) };
+  assert(
+    Object.keys(components).every((file) => Object.hasOwn(merged, file)),
+    'Component canvas: reading the box sizes drops no component',
+  );
+  return merged;
+}
+
+function parseBoxDepths(input: unknown, file: string): Readonly<Record<string, Readonly<Record<string, BoxSize>>>> {
+  const depths: Record<string, Readonly<Record<string, BoxSize>>> = {};
+  for (const [depth, scopes] of Object.entries(record(input))) {
+    if (!/^[1-9]\d{0,2}$/.test(depth)) {
+      throw new Error(`Component canvas: ${file}'s box sizes are keyed by depth, not ${depth}`);
+    }
+    const sizes: Record<string, BoxSize> = {};
+    for (const [scope, size] of Object.entries(record(scopes))) {
+      const sides = record(size);
+      const side = (value: unknown): FrameLength | undefined => {
+        try {
+          return value === undefined ? undefined : frameLength(value);
+        } catch {
+          return undefined; // A later version's value: not set here.
+        }
+      };
+      const width = side(sides['width']);
+      const height = side(sides['height']);
+      if (width !== undefined || height !== undefined) {
+        sizes[parseFrameKey(scope)] = { ...(width === undefined ? {} : { width }), ...(height === undefined ? {} : { height }) };
+      }
+    }
+    if (Object.keys(sizes).length > 0) {
+      depths[depth] = sizes;
+    }
+  }
+  return depths;
+}
+
+// A level whose stored value is none of the choices (a hand edit, a later version's new layout) is read as no choice:
+// that level draws its default and the rest of the file stands. Refusing the value refused the whole file, so the
+// canvas would not open at all, every other setting lost with it, over one layout. A malformed level key, or too many,
+// is still refused: those are not a layout but a broken file.
 function parseLayouts(input: unknown, file: string): Readonly<Record<string, CanvasArrangement>> {
   const entries = Object.entries(record(input));
   if (entries.length > CANVAS_LIMITS.entriesMax) {
     throw new Error(`Component canvas: ${file} lays out more than ${CANVAS_LIMITS.entriesMax} levels`);
   }
-  return Object.fromEntries(
-    entries.map(([level, value]) => {
-      const arrangement = CANVAS_ARRANGEMENTS.find((candidate) => candidate === value);
-      if (arrangement === undefined) {
-        throw new Error(`Component canvas: ${file} arranges its frames as row, column or wrap`);
-      }
-      return [parseLevel(level), arrangement];
-    }),
+  const known = entries.flatMap(([level, value]): readonly (readonly [string, CanvasArrangement])[] => {
+    const name = parseLevel(level);
+    const arrangement = CANVAS_ARRANGEMENTS.find((candidate) => candidate === value);
+    return arrangement === undefined ? [] : [[name, arrangement]];
+  });
+  assert(known.length <= entries.length, 'Reading the layouts adds no level');
+  assert(
+    known.every(([, value]) => CANVAS_ARRANGEMENTS.includes(value)),
+    'Every level read is laid out one of the canvas’s ways',
   );
+  return Object.fromEntries(known);
 }
 
 // A stored arrangement: one of the choices. The default is written as no key at all, and read as none if a person
-// wrote it by hand, so the file still says one thing one way.
+// wrote it by hand, so the file still says one thing one way. Any other value is no choice either (parseLayouts).
 function parseArrangement(input: unknown, file: string): ComponentCanvas['arrange'] {
+  assert(file.length > 0, 'An arrangement is read for a component');
   if (input === 'column' || input === 'wrap') {
     return input;
   }
-  if (input === DEFAULT_ARRANGEMENT) {
-    return undefined;
-  }
-  throw new Error(`Component canvas: ${file} arranges its frames as row, column or wrap`);
+  return undefined;
 }
 
 function parseLevel(level: string): string {
@@ -473,14 +553,14 @@ export function frameLength(input: unknown): FrameLength {
   return input;
 }
 
-// A colour goes into a style attribute of the generated canvas page, so anything that could end the declaration or
+// A color goes into a style attribute of the generated canvas page, so anything that could end the declaration or
 // the attribute is refused here rather than escaped there: the canvas never writes a value this did not accept.
 export function canvasBackground(input: unknown): string {
   if (typeof input !== 'string' || input.trim().length === 0 || input.length > CANVAS_LIMITS.backgroundCharsMax) {
-    throw new Error(`Component canvas: a background is a CSS colour of at most ${CANVAS_LIMITS.backgroundCharsMax} characters`);
+    throw new Error(`Component canvas: a background is a CSS color of at most ${CANVAS_LIMITS.backgroundCharsMax} characters`);
   }
   if (/[;{}<>"'\\]|\/\*/.test(input)) {
-    throw new Error('Component canvas: a background is one CSS colour value');
+    throw new Error('Component canvas: a background is one CSS color value');
   }
   return input.trim();
 }
@@ -530,25 +610,39 @@ export function serializeComponentCanvas(file: ComponentCanvasFile): string {
   const names = Object.keys(file.components).sort();
   const components: Record<string, ComponentCanvas> = {};
   const levelLayouts: Record<string, Readonly<Record<string, CanvasArrangement>>> = {};
+  const boxSizes: Record<string, Readonly<Record<string, Readonly<Record<string, BoxSize>>>>> = {};
   for (const name of names) {
-    const { layouts, ...settings } = file.components[name] ?? {};
+    const { layouts, boxes, ...settings } = file.components[name] ?? {};
     if (layouts !== undefined) {
       levelLayouts[name] = Object.fromEntries(Object.entries(layouts).sort(([left], [right]) => (left < right ? -1 : 1)));
     }
-    // A component whose only settings are its layouts is named there alone.
-    if (layouts === undefined || Object.keys(settings).length > 0) {
+    if (boxes !== undefined && Object.keys(boxes).length > 0) {
+      boxSizes[name] = sortedBoxes(boxes);
+    }
+    // A component whose only settings are its layouts or box sizes is named there alone.
+    if ((layouts === undefined && boxes === undefined) || Object.keys(settings).length > 0) {
       components[name] = sortedSettings(settings);
     }
   }
   assert(
-    names.every((name) => Object.hasOwn(components, name) || Object.hasOwn(levelLayouts, name)),
-    'Component canvas: every component is written, with its settings or its layouts',
+    names.every((name) => Object.hasOwn(components, name) || Object.hasOwn(levelLayouts, name) || Object.hasOwn(boxSizes, name)),
+    'Component canvas: every component is written, with its settings, its layouts or its box sizes',
   );
   const { later, ...known } = canvasFileOf({ background: file.background, classes: file.classes, later: file.later }, components);
   const layoutsKey = Object.keys(levelLayouts).length === 0 ? {} : { levelLayouts };
-  const text = JSON.stringify({ ...known, ...layoutsKey, ...later }, undefined, 2) + '\n';
+  const boxesKey = Object.keys(boxSizes).length === 0 ? {} : { boxSizes };
+  const text = JSON.stringify({ ...known, ...layoutsKey, ...boxesKey, ...later }, undefined, 2) + '\n';
   assert(parseComponentCanvasSource(text).ok, 'A serialised canvas file parses');
   return text;
+}
+
+// Depths in number order, scope keys sorted, each side as it is.
+function sortedBoxes(boxes: Readonly<Record<string, Readonly<Record<string, BoxSize>>>>): Readonly<Record<string, Readonly<Record<string, BoxSize>>>> {
+  return Object.fromEntries(
+    Object.keys(boxes)
+      .sort((left, right) => Number(left) - Number(right))
+      .map((depth) => [depth, byName(boxes[depth] ?? {})]),
+  );
 }
 
 function sortedSettings(settings: ComponentCanvas): ComponentCanvas {
@@ -794,10 +888,6 @@ export function unionAllows(unions: readonly PropUnion[], prop: string, held: (n
   return true;
 }
 
-// ----- What a frame shows -----
-
-export type FrameField = 'width' | 'height' | 'background';
-
 export interface ResolvedFrame {
   readonly props: Readonly<Record<string, CanvasValue>>;
   readonly unset: ReadonlySet<string>;
@@ -892,15 +982,6 @@ function layEntry(values: HeldMaps, entry: FrameEntry): readonly string[] {
     values.unset.add(name);
   }
   return [...names, ...(entry.unset ?? [])];
-}
-
-/** Whether the entry itself says anything about the prop. */
-export function entryHolds(entry: FrameEntry | undefined, name: string): boolean {
-  if (entry === undefined) {
-    return false;
-  }
-  const valued = Object.hasOwn(entry.props ?? {}, name) || Object.hasOwn(entry.assets ?? {}, name) || Object.hasOwn(entry.literals ?? {}, name);
-  return valued || entry.unset?.includes(name) === true;
 }
 
 /** One setting of a frame: a prop's preview value (`prop:name`), the slot content or a frame field. */
@@ -1115,6 +1196,40 @@ export function withSharedEdit(file: ComponentCanvasFile, component: string, sco
   return result;
 }
 
+/**
+ * The file with one setting given at `scope`, as Frame settings writes it: the frames the scope reaches show the value,
+ * except those an entry narrower than the scope gives a value of their own (a This-frame value under All frames, a
+ * frame's own under its group's). Those keep it, and are the scope's overrides (overridesIn): the field says so and its
+ * Reset gives them the scope's value (withSharedEdit). Why not withSharedEdit for every edit: an All-frames edit took
+ * away each frame's own value, so a frame could never keep one while the rest changed. A frame won by an entry of
+ * another axis (`reverse=true` over `variant=columns`), which is no narrower and also reaches frames outside the scope,
+ * is made to show the value where the two meet, as withSharedEdit does, since that entry is no choice for this frame.
+ */
+export function withScopeEdit(file: ComponentCanvasFile, component: string, scope: string, edit: SharedEdit, frames: readonly string[]): ComponentCanvasFile {
+  assert(frames.length <= CANVAS_LIMITS.framesMax, 'A canvas has a bounded number of frames');
+  const setting: SharedSetting = edit.kind === 'field' ? edit.field : 'background';
+  const written = withFrameEdit(file, component, scope, edit);
+  if (edit.value === undefined) {
+    return written;
+  }
+  const value = written.components[component]?.frames?.[scope]?.[setting];
+  assert(value !== undefined, 'The scope holds the value it was given');
+  const narrower = (frame: string, settings: ComponentCanvas | undefined): boolean => {
+    const from = resolveFrame(settings, frame).origins.get(setting);
+    return from !== undefined && from !== scope && scopeHolds(scope, from);
+  };
+  const reached = frames.filter((frame) => scopeHolds(scope, frame) && !narrower(frame, written.components[component]));
+  const result = reached.reduce((next, frame) => withValueOn(next, component, { scope, frame, edit, value }), written);
+  const settled = result.components[component];
+  for (const frame of frames.filter((key) => scopeHolds(scope, key))) {
+    if (narrower(frame, settled)) {
+      continue; // An override: the frame's own value, kept.
+    }
+    assert(resolveFrame(settled, frame)[setting] === value, 'Every frame in scope without its own value shows the value');
+  }
+  return result;
+}
+
 // One frame in scope made to show the value: while another entry wins on it, the value is written at the scope's pairs
 // and that entry's together. Each round's key holds more pairs than the winner, so the frame's pairs bound the rounds.
 function withValueOn(
@@ -1264,8 +1379,9 @@ export function withLevelArrangement(
 }
 
 // The file with one component's settings replaced. `settings` is everything the component keeps: a writer starts from
-// what is stored and changes only its own key. Only an empty `frames` or `root` is left out.
-function withComponentSettings(
+// what is stored and changes only its own key. Only an empty `frames`, `root` or `boxes` is left out. Exported for
+// canvasBoxSizes.ts.
+export function withComponentSettings(
   file: ComponentCanvasFile,
   component: string,
   settings: { readonly [K in keyof ComponentCanvas]: ComponentCanvas[K] | undefined },
@@ -1294,11 +1410,6 @@ function keepsSetting(key: string, value: unknown): boolean {
     return true;
   }
   return Object.values(value as object).some((held) => held !== undefined);
-}
-
-/** The file with the project's canvas background set, or cleared with `undefined` (the app's own grey again). */
-export function withProjectBackground(file: ComponentCanvasFile, background: string | undefined): ComponentCanvasFile {
-  return withRootEdit(file, PROJECT_ROOT, { kind: 'background', value: background });
 }
 
 /** Where a canvas root setting is written: the project's default, or one component's own. */

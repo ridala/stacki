@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import type { Translator } from '../../lib/i18n/localeContext';
-import { IMAGE_BATCH_MAX } from '../../../shared/ipc/assetConversion';
 import { canConvertAssets } from '../../ipc/editorEnvironment';
 import AssetThumb from '../../ui/AssetThumb';
 import { CompressIcon, TrashIcon } from '../../ui/Icons';
@@ -32,7 +31,7 @@ export function AssetSelectionToolbar({ batch, files }: { readonly batch: AssetB
         {canConvertAssets && (
           <button
             className="ghost"
-            title={compressTitle(selected.length, compressible.length, skipped, translate)}
+            data-tooltip={compressTitle(selected.length, compressible.length, skipped, translate)}
             aria-label={translate('assets.selection.compressAria')}
             disabled={busy || compressible.length === 0}
             onClick={() => batch.setCompression(compressible)}
@@ -42,7 +41,7 @@ export function AssetSelectionToolbar({ batch, files }: { readonly batch: AssetB
         )}
         <button
           className="ghost"
-          title={translate('assets.selection.delete')}
+          data-tooltip={translate('assets.selection.delete')}
           aria-label={translate('assets.selection.delete')}
           disabled={busy || selected.length === 0}
           onClick={() => void batch.run(selected, 'delete')}
@@ -78,8 +77,8 @@ function SelectAllAssets({ batch, files, count }: { readonly batch: AssetBatch; 
       className="asset-select-all"
       aria-label={translate('assets.selection.selectAll')}
       checked={count > 0 && count === files.length}
-      disabled={batch.progress !== undefined || files.length === 0 || files.length > IMAGE_BATCH_MAX}
-      title={files.length > IMAGE_BATCH_MAX ? translate('assets.selection.limit', { count: IMAGE_BATCH_MAX }) : translate('assets.selection.selectAllTitle')}
+      disabled={batch.progress !== undefined || files.length === 0}
+      data-tooltip={translate('assets.selection.selectAllTitle')}
       onChange={() => batch.setSelected(new Set(count === files.length ? [] : files.map((file) => file.rel)))}
     />
   );
@@ -112,7 +111,7 @@ export function SelectableAssetTile({
   readonly view: AssetView;
   readonly slot: ItemSlot;
   readonly dimensions: DimensionCache;
-  /** A search result in a list view names its folder under its name. */
+  /** A file from across folders (All assets, a search) names its folder under its name. */
   readonly showPath: boolean;
 }) {
   const translate = useTranslate();
@@ -123,7 +122,7 @@ export function SelectableAssetTile({
     <label
       {...slot}
       className={`asset-tile asset-tile-${view} asset-selectable ${checked ? 'selected' : ''} ${busy ? 'is-disabled' : ''}`}
-      title={busy ? translate('assets.selection.wait') : file.name}
+      data-tooltip={busy ? translate('assets.selection.wait') : file.name}
     >
       <input
         type="checkbox"
@@ -137,7 +136,7 @@ export function SelectableAssetTile({
       <AssetThumb file={file} onImageLoad={videoSizeRecorder(file, dimensions)} downscale={{ key: thumbnailKey(file) }} />
       <div className="asset-tile-text">
         <AssetName name={file.name} tailChars={VIEW_METRICS[view].nameTailChars} />
-        {showPath && view !== 'grid' && <AssetPath file={file} />}
+        {showPath && <AssetPath file={file} />}
         {view === 'list' && <AssetDetail file={file} cache={dimensions} />}
       </div>
     </label>

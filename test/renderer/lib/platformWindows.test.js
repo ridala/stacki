@@ -126,6 +126,8 @@ test('shortcut labels match the host operating system', () => {
   assert.equal(shortcutLabel('A', 'primary-shift', 'win32'), 'Ctrl+Shift+A');
   assert.equal(shortcutLabel('J', 'primary', 'darwin'), '⌘J');
   assert.equal(shortcutLabel('A', 'primary-shift', 'darwin'), '⌘⇧A');
+  assert.equal(shortcutLabel('G', 'primary-alt', 'win32'), 'Ctrl+Alt+G');
+  assert.equal(shortcutLabel('G', 'primary-alt', 'darwin'), '⌘⌥G');
 });
 
 test('a missing native terminal binding does not prevent app startup', async () => {
@@ -151,7 +153,7 @@ test('a missing native terminal binding does not prevent app startup', async () 
   try {
     const terminal = require(terminalPath);
     assert.equal(nativeLoadCount, 0, 'node-pty must remain unloaded while the app starts');
-    terminal.registerTerminalHandlers({ send: () => {}, projectRoot: () => process.cwd() });
+    terminal.registerTerminalHandlers({ ipcMain, send: () => {}, projectRoot: () => process.cwd() });
     const start = handlers.get('terminal:start');
     assert.equal(typeof start, 'function');
     const result = await start({}, { id: 'test', cwd: process.cwd(), cols: 92, rows: 18 });
@@ -198,7 +200,7 @@ test('native terminal starts with the measured grid before its first output', as
   let terminal;
   try {
     terminal = require(terminalPath);
-    terminal.registerTerminalHandlers({ send: () => {}, projectRoot: () => process.cwd() });
+    terminal.registerTerminalHandlers({ ipcMain, send: () => {}, projectRoot: () => process.cwd() });
     const result = await handlers.get('terminal:start')(
       {},
       {

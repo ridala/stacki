@@ -10,6 +10,7 @@ import { assert } from '../../shared/core/assert';
 import { tooltipAnchor, tooltipHost, useDelayedPlacement, type TooltipAnchor } from './delayedTooltip';
 import FittedTooltip from './FittedTooltip';
 import './infoHint.css';
+import { keyboardFocus } from './HelpTip';
 
 interface TipAnchorProps {
   // Undefined when there is nothing to explain right now: the wrapper stays in place, so the control inside is never remounted.
@@ -28,12 +29,17 @@ export default function TipAnchor({ text, className, children }: TipAnchorProps)
       ref={wrapper}
       className={className === undefined ? 'tip-anchor' : `tip-anchor ${className}`}
       aria-describedby={text === undefined ? undefined : descriptionId}
-      // An empty title blanks any `title` an ancestor carries, so the browser's native box never covers this tip. A control
-      // inside keeps its own title only if it sets one, which nativeTitleCollision.test.ts rejects.
-      title={text === undefined ? undefined : ''}
+      // An empty tip blanks any `data-tooltip` an ancestor carries, and GlobalTooltip shows no tip for anything inside a blank,
+      // so a control wrapped here never shows a second tip over this one.
+      data-tooltip={text === undefined ? undefined : ''}
       onMouseEnter={(event) => tip.show(event.currentTarget)}
       onMouseLeave={tip.hide}
-      onFocus={(event) => tip.showNow(event.currentTarget)}
+      // Focus shows the tip for keyboard focus only, never for a press, a script or a dialog opening.
+      onFocus={(event) => {
+        if (keyboardFocus(event.target)) {
+          tip.showNow(event.currentTarget);
+        }
+      }}
       onBlur={tip.hide}
       onKeyDown={(event) => {
         // Escape closes the tip first; a second Escape reaches the dialog.
@@ -52,7 +58,7 @@ export default function TipAnchor({ text, className, children }: TipAnchorProps)
       {text !== undefined &&
         tip.value !== undefined &&
         createPortal(
-          <FittedTooltip className="settings-info-tip" role="tooltip" hidden anchor={tip.value}>
+          <FittedTooltip className="settings-info-tip" role="tooltip" hidden anchor={tip.value} control={wrapper.current ?? undefined}>
             {text}
           </FittedTooltip>,
           tooltipHost(wrapper.current ?? undefined),

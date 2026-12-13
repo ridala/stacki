@@ -10,12 +10,11 @@
 // refused by the file's actor unless the file still holds what was just read, and deletes the journal last. A stop
 // in the middle leaves a journal that still tells the truth, and resolving again finishes the rest.
 
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { assert } from '../../shared/core/assert';
 import {
-  STYLE_MOVE_LIMITS,
   parseStyleMoveJournal,
   styleMoveCanFinish,
   styleMoveOrder,
@@ -49,7 +48,6 @@ export class StyleMoveJournals {
       'StyleMoveJournals.record: every file is inside the project',
     );
     const body = JSON.stringify(journal);
-    assert(body.length <= STYLE_MOVE_LIMITS.journalCharsMax * 2, 'StyleMoveJournals.record: the journal is within its bound');
     const file = this.file(projectRoot);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     durableWrite(file, body);
@@ -168,11 +166,6 @@ export class StyleMoveJournals {
     assert(/^[A-Za-z0-9-]+\.json$/.test(file), 'StyleMoveJournals: a journal file name is plain letters, digits and dashes');
     return path.join(this.dataPath(), LOGS_FOLDER, file);
   }
-}
-
-/** A fresh journal id. */
-export function newStyleMoveId(): string {
-  return randomUUID();
 }
 
 function readOrAbsent(file: string): string | undefined {

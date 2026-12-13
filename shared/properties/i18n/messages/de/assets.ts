@@ -48,6 +48,7 @@ export const messages = {
   'assets.connect.bunny.noZones': 'Dieses Konto hat noch keine Speicherzonen.',
   'assets.connect.bunny.open': 'Meinen Bunny-API-Schlüssel öffnen',
   'assets.connect.bunny.publicLabel': 'Pull-Zone-URL',
+  'assets.connect.cdnHost': 'CDN-Hostname',
   'assets.connect.checking': 'Verbindung wird geprüft …',
   'assets.connect.connecting': 'Verbindung wird hergestellt …',
   'assets.connect.edit': '{label} bearbeiten',
@@ -56,11 +57,15 @@ export const messages = {
   'assets.connect.falkenstein': 'Falkenstein (de, primär)',
   'assets.connect.hint.bunny':
     'Das Passwort der Speicherzone findest du unter Storage → deine Zone → FTP & API Access. Die Pull-Zone-URL ist die mit der Zone verbundene CDN-Adresse (Pull zones → deine Zone → Hostnames).', // review
+  'assets.connect.hint.bunnyStream':
+    'Öffne in Bunny Stream → deine Bibliothek → API. Kopiere die Bibliotheks-ID, den CDN-Hostnamen und den API-Schlüssel. Aktiviere MP4-Fallback unter Encoding, damit der Link eines Videos in jedem Browser abgespielt wird.',
   'assets.connect.hint.r2':
     'Erstelle ein R2-API-Token mit Object Read & Write für diesen Bucket (R2 → Manage API tokens). Die öffentliche URL ist die öffentliche Entwicklungs-URL des Buckets oder seine eigene Domain (R2 → Bucket → Settings).', // review
   'assets.connect.hint.s3':
     'Jeder Host mit S3-API: AWS S3, Backblaze B2, DigitalOcean Spaces, Wasabi, MinIO. Die öffentliche URL ist die Adresse, über die die Dateien des Buckets ausgeliefert werden.', // review
   'assets.connect.host': 'Host', // same
+  'assets.connect.libraryId': 'Bibliotheks-ID',
+  'assets.connect.libraryKey': 'API-Schlüssel der Bibliothek',
   'assets.connect.looking': 'Suche läuft …',
   'assets.connect.name': 'Name', // same
   'assets.connect.publicUrl': 'Öffentliche URL',
@@ -119,14 +124,27 @@ export const messages = {
   'assets.error.storageRemoveFailed': 'Das zuvor gespeicherte Asset konnte nicht entfernt werden',
   'assets.error.storageSaveFailed': 'Das Asset konnte nicht im dauerhaften Speicher gesichert werden',
   'assets.error.tooBig': 'Das Asset überschreitet {size} MB',
-  'assets.error.tooLarge': 'Diese Datei ist zu groß, um sie in der App zu bearbeiten (über 5 MB).',
   'assets.error.uploadMax': 'Lade höchstens {count} Dateien auf einmal hoch.',
+  'assets.filter.all': 'Alle Typen',
+  'assets.filter.audio': 'Audio', // same
+  'assets.filter.document': 'Dokumente',
+  'assets.filter.font': 'Schriften',
+  'assets.filter.image': 'Bilder',
+  'assets.filter.label': 'Typ: {kind}',
+  'assets.filter.menu': 'Nach Typ filtern',
+  'assets.filter.other': 'Andere Dateien',
+  'assets.filter.vector': 'SVGs', // same
+  'assets.filter.video': 'Videos', // same
+  'assets.flat.pathTitle': '{path} · Um diese Datei zu verschieben, wechsle zu Nach Ordner',
+  'assets.flat.truncated': 'Die ersten {shown} von {total} Assets werden angezeigt',
   'assets.folderName': 'Ordnername',
   'assets.header.newFolder': 'Neuer Ordner',
+  'assets.header.newFolderFlat': 'Wechsle zu Nach Ordner, um einen Ordner hinzuzufügen',
   'assets.header.openFirst': 'Öffne zuerst public/ oder src/',
   'assets.header.select': 'Auswählen',
   'assets.header.selectTitle': 'Assets auswählen, um sie gemeinsam zu komprimieren oder zu löschen',
   'assets.header.upload': 'Assets hochladen',
+  'assets.header.uploadTo': 'Hochladen nach {folder}',
   'assets.hosted.deleteFileBody':
     'Die Datei wird beim Host gelöscht, und alles, was darauf verweist, findet sie nicht mehr. Hosts haben keinen Papierkorb, das lässt sich nicht rückgängig machen.', // review
   'assets.hosted.deleteFolderBody':
@@ -147,6 +165,7 @@ export const messages = {
   'assets.input.key.paste': '{what}: Pflichtfeld.',
   'assets.input.key.printable': '{what}: nur druckbare Zeichen in einer Zeile.', // review
   'assets.input.label': 'Ein Verbindungsname hat 1–{max} Zeichen.',
+  'assets.input.libraryId': 'Eine Bibliotheks-ID ist die Zahl, die Bunny unter Stream → API zeigt.',
   'assets.input.region': 'Eine Region besteht aus Kleinbuchstaben, Ziffern und Bindestrichen, z. B. us-east-1.',
   'assets.input.secret.bunny': 'Bunny Storage verwendet das Passwort seiner Speicherzone.',
   'assets.input.secret.keyPair': 'Dieser Host verwendet eine Zugriffsschlüssel-ID und einen geheimen Zugriffsschlüssel.',
@@ -188,9 +207,13 @@ export const messages = {
   'assets.pick.audio': 'Wähle eine Audiodatei',
   'assets.pick.file': 'Wähle eine Datei',
   'assets.pick.image': 'Wähle ein Bild',
+  'assets.pick.replacing': '{name} wird ersetzt',
   'assets.pick.video': 'Wähle ein Video',
   'assets.provider.s3': 'S3-kompatibel',
   'assets.request.failed': 'Die Medienanfrage ist fehlgeschlagen.',
+  'assets.scope.all': 'Alle Assets',
+  'assets.scope.folders': 'Nach Ordner',
+  'assets.scope.label': 'Assets anzeigen',
   'assets.search.noMatch': 'Keine Assets passen zur Suche',
   'assets.search.placeholder': 'Assets suchen',
   'assets.selection.all': 'Alle Assets',
@@ -212,6 +235,7 @@ export const messages = {
   'assets.selection.selectAll': 'Alle Assets auswählen',
   'assets.selection.selectAllTitle': 'Alle auswählen',
   'assets.selection.wait': 'Warte, bis der aktuelle Stapel fertig ist',
+  'assets.sort.folder': 'Ordner',
   'assets.sort.label': 'Sortierung: {sort}',
   'assets.sort.largest': 'Größte zuerst',
   'assets.sort.menu': 'Assets sortieren',
@@ -220,6 +244,7 @@ export const messages = {
   'assets.sort.newest': 'Neueste zuerst',
   'assets.sort.oldest': 'Älteste zuerst',
   'assets.sort.smallest': 'Kleinste zuerst',
+  'assets.sort.type': 'Typ',
   'assets.source.addConnector': 'Connector hinzufügen',
   'assets.source.project': 'Projekt',
   'assets.source.removeBody':
@@ -231,6 +256,7 @@ export const messages = {
   'assets.tile.copyLink': 'Link kopieren',
   'assets.tile.options': 'Optionen für {name}',
   'assets.tile.replace': 'Ersetzen …',
+  'assets.tile.showInFolder': 'Im Ordner anzeigen',
   'assets.tile.use': '{path} verwenden',
   'assets.title': 'Assets', // same
   'assets.toast.alreadyGone': 'Dieses Asset war bereits weg.',

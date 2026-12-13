@@ -1,4 +1,5 @@
 import { PageTreeRenameDialog } from './PageTreeRenameDialog';
+import { useScrolledSlice } from '../../ui/growingSlice';
 import { can } from '../../../shared/properties/projectRoles';
 import type { PageRename } from '../../../shared/properties/pageRename';
 import { useTreeDragCleanup } from '../../ui/TreeDragDrop';
@@ -22,7 +23,8 @@ import { PageTemplateDialog, type ConnectSanity } from './PageTemplateDialog';
 import { EmDashTemplateDialog } from './EmDashTemplateDialog';
 import { EMDASH_HOST, readEmDashProject } from '../../ipc/emdashBridge';
 import { PageSearchPath } from './PageSearchPath';
-import { PageTreeView, type PageEditing, type PageSelectionView, type PageTreeActions } from './PageTreeView';
+import { PageNameLine } from './rendering/ServerPageMark';
+import { PageTreeView, type PageEditing, type PageSelectionView, type PageTreeActions, PAGE_ROWS_BATCH } from './PageTreeView';
 import { PageSelectBox, PageSelectionBar } from './PageSelectionBar';
 import { usePageBulkRemoveFlow, type PageBulkRemoveHost } from './PageBulkRemoveFlow';
 import { usePageSelection, type PageSelectionModel } from './usePageSelection';
@@ -362,17 +364,18 @@ function SearchResults({
   readonly selection: PageSelectionView | undefined;
 }) {
   const translate = useTranslate();
+  const { shown, more, sentinelRef } = useScrolledSlice(query, pages.length, PAGE_ROWS_BATCH);
   if (pages.length === 0) {
     return <div className="props-empty">{translate('pages.panel.noMatch', { query: query.trim() })}</div>;
   }
-  return pages.map((page) => {
+  const rows = pages.slice(0, shown).map((page) => {
     const refusal = selection?.index.refused.get(page.name);
     const ticked = selection?.selected.has(page.name) === true;
     return (
       <div
         key={page.path}
         className={`list-item ${isCollectionRoute(page.name) ? 'collection' : ''} ${selection === undefined && currentPage?.path === page.path ? 'active' : ''} ${selection === undefined ? '' : `page-selecting ${ticked ? 'page-selected' : ''} ${refusal === undefined ? '' : 'page-refused'}`}`}
-        title={refusal === undefined ? undefined : translate('pages.settings.delete.homeRefused')}
+        data-tooltip={refusal === undefined ? undefined : translate('pages.settings.delete.homeRefused')}
         onClick={(event) => (selection === undefined ? select(page) : selection.click(page.name, event.shiftKey))}
       >
         {selection !== undefined && (
@@ -385,12 +388,18 @@ function SearchResults({
         )}
         <span className="icon">{isCollectionRoute(page.name) ? <CmsIcon size={13} /> : <FileIcon size={13} />}</span>
         <span className="page-list-copy">
-          <span className="label">{pageDisplayLabel(page, translate)}</span>
+          <PageNameLine page={page}>{pageDisplayLabel(page, translate)}</PageNameLine>
           <PageSearchPath path={page.route} query={query} />
         </span>
       </div>
     );
   });
+  return (
+    <>
+      {rows}
+      {more && <div ref={sentinelRef} aria-hidden="true" />}
+    </>
+  );
 }
 
 function InjectedRoutes({
@@ -405,6 +414,7 @@ function InjectedRoutes({
   const translate = useTranslate();
   // Collapsed until asked: these are an integration's pages, which are not the project's own.
   const [open, setOpen] = useState(false);
+  const { shown, more, sentinelRef } = useScrolledSlice('injected', routes.length, PAGE_ROWS_BATCH);
   if (routes.length === 0) {
     return undefined;
   }
@@ -430,12 +440,12 @@ function InjectedRoutes({
         <span className="sub">{translate('pages.injected.count', { count: String(routes.length) })}</span>
       </h3>
       {open &&
-        routes.map((route) => (
+        routes.slice(0, shown).map((route) => (
           <div
             key={route.route}
             className={`list-item ${currentPage?.route === route.route ? 'active' : ''}`}
             style={{ paddingInlineStart: 22 }}
-            title={`${route.route}${route.entrypoint ? `\n${route.entrypoint}` : ''}`}
+            data-tooltip={`${route.route}${route.entrypoint ? `\n${route.entrypoint}` : ''}`}
             onClick={() => select?.(route)}
           >
             <span className="icon">
@@ -444,6 +454,7 @@ function InjectedRoutes({
             <span className="label">{route.route}</span>
           </div>
         ))}
+      {open && more && <div ref={sentinelRef} aria-hidden="true" />}
     </div>
   );
 }
@@ -512,7 +523,7 @@ function PagesHeader({
                 className="asset-select-link"
                 aria-label={translate(selecting ? 'pages.select.stop' : 'pages.select.start')}
                 aria-pressed={selecting}
-                title={translate(selecting ? 'pages.select.stopTitle' : 'pages.select.startTitle')}
+                data-tooltip={translate(selecting ? 'pages.select.stopTitle' : 'pages.select.startTitle')}
                 onClick={toggleSelecting}
               >
                 {translate(selecting ? 'pages.select.stop' : 'pages.select.start')}
@@ -520,7 +531,7 @@ function PagesHeader({
             )}
             {creatable && !selecting && (
               <>
-                <button className="ghost" title={translate('pages.folder.new')} onClick={createFolder}>
+                <button className="ghost" data-tooltip={translate('pages.folder.new')} aria-label={translate('pages.folder.new')} onClick={createFolder}>
                   <FolderPlusIcon size={13} />
                 </button>
                 <MoreMenu

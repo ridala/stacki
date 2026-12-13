@@ -1,0 +1,395 @@
+/* The Fonts screen's rows and opened cards (docs/fonts-screen.md). A font is one card, one surface
+   (src/ui/rowSurface.css: its states defined once): the header is its top, and opened, its details continue below
+   on the same fill, set apart by space, never by a border, a divider or a second fill. Logical properties
+   throughout, so right-to-left languages mirror. */
+.fonts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ui-row.fonts-item {
+  flex-direction: column;
+  min-width: 0;
+}
+/* The header passes the card's radius on to its trigger (`border-radius: inherit`), so a focus or hover shape
+   matches the card's corners. */
+.fonts-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: inherit;
+  gap: 4px;
+  padding-inline-end: 6px;
+}
+.fonts-row-code {
+  padding: 8px;
+}
+.fonts-row-trigger {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  padding-inline-end: 4px;
+}
+.fonts-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fonts-row-summary {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fonts-row-end {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.fonts-row-warn {
+  display: inline-flex;
+  color: #f5a623;
+}
+.fonts-role-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 0;
+  cursor: pointer;
+}
+.fonts-role-chip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--text-dim);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.fonts-row-chevron {
+  display: inline-flex;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.fonts-sample {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1;
+}
+.fonts-sample.plain {
+  color: var(--text-faint);
+}
+.fonts-card-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An opened card: its details continue the card's own surface under the header, with no gap, no second fill and
+   no radius of their own; sections are set apart by space. Only inner controls (fields, the usage list) carry a
+   fill. Opened, the card keeps its resting fill while the header is hovered or pressed, so a tall card never
+   flashes; the chevron answers the pointer instead. */
+.ui-row.fonts-item[data-expanded='true']:has(> .ui-row-main > .ui-row-trigger:hover:not(:disabled)),
+.ui-row.fonts-item[data-expanded='true']:has(> .ui-row-main > .ui-row-trigger:active:not(:disabled)) {
+  background: var(--bg-hover);
+}
+.ui-row.fonts-item[data-expanded='true'] > .fonts-row:hover .fonts-row-chevron {
+  color: var(--text);
+}
+/* The details' one grid track grows from nothing to their height and back (card/cardMotion.ts), so the cards below
+   slide rather than jump. The clip hides the details only while they move: open, nothing clips a menu or a ring. */
+.fonts-item-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 200ms ease,
+    opacity 200ms ease;
+}
+.fonts-item-slot[data-phase='closing'] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+.fonts-item-slot:is([data-phase='opening'], [data-phase='closing']) > .fonts-item-clip {
+  overflow: hidden;
+}
+@starting-style {
+  .fonts-item-slot[data-phase='opening'] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fonts-item-slot {
+    transition: none;
+  }
+}
+.fonts-item-clip {
+  min-width: 0;
+  min-height: 0;
+}
+.fonts-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 2px 8px 10px;
+}
+.fonts-item-body[hidden] {
+  display: none;
+}
+.fonts-details {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+/* The name, variable, weights and styles fields are the Props panel's (styles.css `.props-field`: label above, the
+   app's filled input below, its one focus); in a card they sit flush, set apart by the field rhythm only. */
+.fonts-name-fields,
+.fonts-choice-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.fonts-details .props-field {
+  margin: 0;
+}
+.fonts-name-anchor {
+  display: block;
+  min-width: 0;
+}
+.fonts-name-input {
+  text-overflow: ellipsis;
+}
+.fonts-name-input[readonly] {
+  color: var(--text-dim);
+  cursor: default;
+}
+/* The variable is code: at rest its own text is transparent and the highlighted copy (CodeInline) shows through,
+   in the same place; focused, the plain text edits and the copy steps aside. */
+.fonts-code-input {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.fonts-name-input.is-code {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.fonts-name-input.is-code:not(:focus) {
+  color: transparent;
+  caret-color: var(--text);
+}
+.fonts-code-input-mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding: 7px 9px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: normal;
+  text-overflow: ellipsis;
+  white-space: pre;
+  pointer-events: none;
+}
+.fonts-name-input.is-code:focus + .fonts-code-input-mirror {
+  visibility: hidden;
+}
+.fonts-usage-none {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+/* A disclosure's chevron lines up with the fields' labels and inputs: the button's own padding (its hover fill)
+   hangs into the gutter instead (fontsScreen probe: chevron left == input left). */
+.fonts-disclosure {
+  align-self: flex-start;
+  gap: 4px;
+  padding: 3px 4px;
+  margin-inline-start: -5px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.fonts-usage,
+.fonts-advanced-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.fonts-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* The code view. */
+.fonts-code {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.fonts-code-editor {
+  min-width: 0;
+  max-height: 360px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.22);
+}
+.fonts-code-block {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+.fonts-code-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* "Not set up yet" rows: one surface each, the head, a word per face, the sample. */
+.fonts-section-title h4 {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+}
+.fonts-loose {
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+/* A "not set up" row's head: the name keeps at least room to be read; in a narrow panel the actions (Set up or Move,
+   `{}`, `⋯`) wrap under it as one group rather than squeezing it to a letter. */
+.fonts-loose-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.fonts-loose-head > .fonts-row-text {
+  flex: 1 1 9em;
+}
+.fonts-loose-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.fonts-loose-files {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-faint);
+}
+.fonts-loose-names {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fonts-other-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fonts-setup {
+  flex: 0 0 auto;
+}
+/* The faces as one quiet line, as a card's subtitle: each word in its own face, no chip fill. */
+.fonts-loose-faces {
+  display: block;
+  padding-inline-start: 42px;
+}
+.fonts-loose-face {
+  font-size: 11px;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .fonts-row-trigger,
+  .fonts-setup {
+    min-height: 44px;
+  }
+}
+
+/* The name and its role chips share the first line, so the summary below keeps the row's whole width. */
+.fonts-row-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* In a narrow panel the role chips give way before the name does: the name keeps its width and the chips clip. */
+.fonts-row-line .fonts-card-name {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+/* Chips that do not fit wrap onto a second line the one-line height hides, so a chip is shown whole or not at all. */
+.fonts-row-line .fonts-role-chips {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-height: 17px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  overflow: hidden;
+  cursor: inherit;
+}
+/* The `⋯` of a row or a card: as quiet as the `{}` beside it. */
+.fonts-more-menu {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-faint);
+}
+.fonts-more-menu:hover:not(:disabled),
+.fonts-more-menu.is-open {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.fonts-setup {
+  padding: 4px 10px;
+}

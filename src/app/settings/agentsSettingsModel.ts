@@ -2,7 +2,7 @@
 // words for each definition problem and field problem, and which paired files a re-sync would overwrite.
 // Kept apart from the component so the rules can be tested without a browser.
 import { assert } from '../../../shared/core/assert';
-import { AGENT_IDS, type AgentId } from '../../../shared/properties/ai/agentIds';
+import { DEFINITION_PROVIDERS, type DefinitionProvider } from '../../../shared/properties/ai/agentIds';
 import {
   PROJECT_AGENT_LIMITS,
   agentFieldProblems,
@@ -15,12 +15,12 @@ import {
 } from '../../../shared/properties/projectAgents';
 import type { MessageKey } from '../../lib/i18n/localeContext';
 
-/** What the form holds while it is typed: text as typed, the tools as one comma-separated line. */
+/** What the form holds while it is typed: text as typed, the tools as the picker's chips, in the order they were chosen. */
 export interface AgentDraft {
   readonly name: string;
   readonly description: string;
   readonly instructions: string;
-  readonly tools: string;
+  readonly tools: readonly string[];
   readonly claudeModel: string;
   readonly codexModel: string;
 }
@@ -34,19 +34,23 @@ export function newAgentDraft(template: { readonly role: string; readonly steps:
     name: '',
     description: '',
     instructions: `${template.role}\n\n${template.steps}\n\n${template.output}\n`,
-    tools: '',
+    tools: [],
     claudeModel: '',
     codexModel: '',
   };
 }
 
-/** A pair's fields as the form edits them. */
+/**
+ * A pair's fields as the form edits them. Every stored tool becomes a chip as it is spelled, a name the picker does not
+ * list included, so an edit never drops a tool someone wrote by hand.
+ */
 export function draftOfFields(fields: AgentFields): AgentDraft {
+  assert(fields.tools.length <= PROJECT_AGENT_LIMITS.toolsMax, 'draftOfFields: stored tools are within the limit');
   return {
     name: fields.name,
     description: fields.description,
     instructions: fields.instructions,
-    tools: fields.tools.join(', '),
+    tools: [...fields.tools],
     claudeModel: fields.claudeModel ?? '',
     codexModel: fields.codexModel ?? '',
   };
@@ -54,18 +58,16 @@ export function draftOfFields(fields: AgentFields): AgentDraft {
 
 /** The draft as fields, tidied as main will tidy them, so the form checks what will be written. */
 export function fieldsOfDraft(draft: AgentDraft): AgentFields {
-  const tools = draft.tools
-    .split(',')
-    .map((tool) => tool.trim())
-    .filter((tool) => tool !== '');
-  return normalizeAgentFields({
+  const fields = normalizeAgentFields({
     name: draft.name.trim(),
     description: draft.description,
     instructions: draft.instructions,
-    tools,
+    tools: draft.tools,
     claudeModel: draft.claudeModel === '' ? undefined : draft.claudeModel,
     codexModel: draft.codexModel === '' ? undefined : draft.codexModel,
   });
+  assert(fields.tools.length <= draft.tools.length, 'fieldsOfDraft: tidying never adds a tool');
+  return fields;
 }
 
 /**
@@ -78,7 +80,7 @@ export function takenNames(listing: AgentListing, editing: string | undefined): 
     ...listing.agents.filter((agent) => ownSource === undefined || agent.pairedSource !== ownSource).map((agent) => agent.name),
     ...listing.paired.filter((pair) => pair.source !== ownSource).flatMap((pair) => (pair.fields.ok ? [pair.fields.value.name] : [])),
   ];
-  assert(names.length <= PROJECT_AGENT_LIMITS.agentsMax * AGENT_IDS.length + PROJECT_AGENT_LIMITS.pairedMax, 'takenNames: bounded by the listing');
+  assert(names.length <= PROJECT_AGENT_LIMITS.agentsMax * DEFINITION_PROVIDERS.length + PROJECT_AGENT_LIMITS.pairedMax, 'takenNames: bounded by the listing');
   return names;
 }
 
@@ -88,13 +90,13 @@ export function draftProblems(draft: AgentDraft, taken: readonly string[]): read
 }
 
 /** The providers whose generated file a re-sync or a field edit would overwrite: the files someone edited. */
-export function editedProviders(pair: PairedAgent): readonly AgentId[] {
-  return AGENT_IDS.filter((provider) => pair.files[provider] === 'edited');
+export function editedProviders(pair: PairedAgent): readonly DefinitionProvider[] {
+  return DEFINITION_PROVIDERS.filter((provider) => pair.files[provider] === 'edited');
 }
 
 /** Whether a pair needs a re-sync: a file someone edited, or one that is gone. */
 export function pairNeedsSync(pair: PairedAgent): boolean {
-  return AGENT_IDS.some((provider) => pair.files[provider] !== 'in-sync');
+  return DEFINITION_PROVIDERS.some((provider) => pair.files[provider] !== 'in-sync');
 }
 
 /** The key and parameters that word one definition problem. */

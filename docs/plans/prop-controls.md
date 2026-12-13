@@ -1,6 +1,8 @@
 # Prop controls: a game plan for every prop Astro can express
 
-Status: plan, not built. Nothing here changes source code yet.
+Status: in progress. Phase 1 (one prop model, `shared/properties/propModel.ts`) is built; later
+phases are plans. Where this plan says fast-check, read a seeded random run: the repository has no
+fast-check (AGENTS.md, Testing expectations).
 
 The goal, in the user's words: Stacki must give a no-code designer a visual control for any prop an
 AI agent can write in an Astro component, using only what Astro and TypeScript express natively. No
@@ -428,7 +430,7 @@ const { accent = "#2563eb" } = Astro.props;
   a template-literal style string where the interpolation follows one of those properties or
   a custom property `--*color*`/`--accent*`; `define:vars={{ accent }}` where the `<style>` uses
   `var(--accent)` in a color property. Medium: `@format color`; a default matching
-  `#hex|rgb(|hsl(|oklch(|var(--`. Weak: name ends `color|colour|bg|background|tint|accent`.
+  `#hex|rgb(|hsl(|oklch(|var(--`. Weak: name ends `color|color|bg|background|tint|accent`.
 - Instance: a swatch plus text input. The popover lists project color tokens read from CSS custom
   properties (the Style panel already reads project CSS) and writes `var(--brand)` or a literal.
 - Round-trip: `string` stays the type. Nothing proprietary.
@@ -995,7 +997,7 @@ Rules (keeping what exists):
   preferences already in memory).
 - **Default display:** an unset prop shows its default as the *placeholder* (greyed), not as a value
   (exists via `placeholderFor`). Switch and Choice show the default as the selected state, with the
-  label in regular weight. Once set, the label turns the "overridden" colour (Webflow's blue dot) and
+  label in regular weight. Once set, the label turns the "overridden" color (Webflow's blue dot) and
   a per-field **Reset to default** appears in the label's menu (click or right-click), writing the
   attribute's removal. An expression default (`= SIZES[0]`, `= heroImage`) shows its resolved
   preview where possible (`defaultAsset` exists for images), else its code in the placeholder.

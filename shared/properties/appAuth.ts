@@ -19,6 +19,7 @@ import { record, text } from '../core/boundary';
 import { toArray } from '../core/record';
 import type { AppSettingDeclaration } from './appSettings';
 import { STACKI_CONNECTION_PROVIDERS, STACKI_CONNECTION_PROVIDER_IDS, isStackiConnectionProvider, type StackiConnectionProviderId } from './appConnections';
+import { boundedText } from './apps';
 
 export const APP_NETWORK_LIMITS = {
   /** Hosts one app declares. */
@@ -443,15 +444,4 @@ function optionalTime(input: unknown): number | undefined {
     throw new Error('A time is whole milliseconds since 1970');
   }
   return input;
-}
-
-function boundedText(input: unknown, charsMax: number, what: string): string {
-  const value = text(input).trim();
-  if (value.length === 0) {
-    throw new Error(`${what} is empty`);
-  }
-  if (value.length > charsMax) {
-    throw new Error(`${what} exceeds ${charsMax} characters`);
-  }
-  return value;
 }

@@ -4,7 +4,7 @@
 // Opening an item narrows the table to a column of names beside its fields
 // (RemoteItemFields.tsx). Field edits are drafts; deleting and reordering act as
 // the CMS's own editor does (sanityEdits.ts), deleting only after a confirm.
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { Formatters } from '../../../shared/core/i18n/format';
 import { useFormat, useLocale, useTranslate, useTranslateDescribed } from '../../lib/i18n/useTranslate';
 import type { DescribedTranslator, Translator } from '../../lib/i18n/localeContext';
@@ -15,10 +15,10 @@ import './remoteCms.css';
 import { ChevronDownIcon, ChevronLeftIcon, CmsIcon, DragIcon, ElementImageIcon, PlusIcon, SearchIcon, TrashIcon } from '../../ui/Icons';
 import { ErrorToast } from '../../ui/ErrorToast';
 import { reportErrorToast } from '../../ui/errorNotices';
+import { useGrowingSlice } from '../../ui/growingSlice';
 import { confirmDialog } from '../../ui/ConfirmDialog';
 import useListReorder from '../../ui/useListReorder';
-import { moveRemoteDocument } from '../../ipc/cmsConnectionsBridge';
-import { deleteRemoteDocuments, remoteDocuments, remoteTemplate } from '../../ipc/remoteSource';
+import { deleteRemoteDocuments, moveRemoteDocument, remoteDocuments, remoteTemplate } from '../../ipc/remoteSource';
 import { duplicateOf, RemotePendingItem, type PendingItem } from './RemotePendingItem';
 import type { RemoteDocumentList, RemoteDocumentSummary, RemoteResult } from '../../../shared/properties/cmsRemote';
 import { labelize } from './cmsSchema';
@@ -30,12 +30,23 @@ import { RemoteItemFields } from './RemoteItemFields';
 import { Loading, useRemote, type RemoteCmsSelection } from './remoteCmsShared';
 import { DOCUMENT_LISTS, listKey, prefetchDocument } from './remoteCmsCache';
 import { SanityTypeIcon, typeIcons } from './SanityTypeIcon';
+import { ItemsViewToggle } from './table/ItemsViewToggle';
+import { RemoteCmsTable } from './table/remote/RemoteCmsTable';
+import { useItemsView } from './table/viewPreference';
+import type { TableAccess } from './table/tableTypes';
+import { ReadOnlyTools } from './sources/SourceStatus';
+import { tableAccessOf } from './sources/tableAccess';
+import { useSourceNotices } from './sources/useSourceNotices';
+import { SourceUndoContext, type RecordSourceUndo } from './sources/sourceUndo';
+import { useCsvTableEdits, type CsvTableEdits } from './sources/csv/useCsvTableEdits';
 
 interface Props {
   readonly projectPath: string;
   readonly selection: RemoteCmsSelection;
   readonly hidden: boolean;
   readonly onSelect: (selection: RemoteCmsSelection | undefined) => void;
+  /** The app's undo history, for a CSV source's table gestures; a host that keeps none leaves it out. */
+  readonly onRecordUndo?: RecordSourceUndo | undefined;
 }
 
 export function RemoteCmsView(props: Props) {
@@ -53,6 +64,8 @@ export function RemoteCmsView(props: Props) {
   );
   const list = result?.ok ? result.value : undefined;
   const reload = retry;
+  // A source that fails to read, or rows the build leaves out, say so once as a toast, never as a paragraph.
+  useSourceNotices(list?.source, `${connection.id}:${collection}`);
   // The column waits for the list, so a collection of one item never flashes it.
   // A content collection keeps its column, so a second entry can always be added.
   const single = isAstroContent(connection) ? list === undefined : list === undefined || list.documents.length <= 1;
@@ -64,31 +77,72 @@ export function RemoteCmsView(props: Props) {
     props.onSelect({ ...selection, item: item && { id: item.id, title: item.title } });
   };
   const startNew = () => void newItem({ ...props, setPending }, translate, translateDescribed);
+  const view = useItemsView();
   return (
-    <ProjectImagesScope projectPath={projectPath} source={connection}>
-      <div className={`cms-view remote-cms-view ${props.hidden ? 'hidden' : ''}`}>
-        {selection.mode === 'settings' ? (
-          <RemoteCollectionSettings projectPath={projectPath} selection={selection} onSelect={props.onSelect} onSaved={reload} />
-        ) : selection.item !== undefined || pending !== undefined ? (
-          <OpenItem {...props} list={list} single={single} pending={pending} setPending={setPending} openItem={openItem} reload={reload} onCreate={startNew} />
-        ) : (
-          <Loading result={result} retry={retry}>
-            {(loaded) => (
-              <ItemTable
-                {...props}
-                columns={columns}
-                onColumns={setColumns}
-                list={loaded}
-                onOpen={openItem}
-                onMoved={replace}
-                reload={reload}
-                onCreate={startNew}
-              />
-            )}
-          </Loading>
-        )}
-      </div>
-    </ProjectImagesScope>
+    <SourceUndoContext.Provider value={props.onRecordUndo}>
+      <ProjectImagesScope projectPath={projectPath} source={connection}>
+        <div className={`cms-view remote-cms-view ${props.hidden ? 'hidden' : ''}`}>
+          {selection.mode === 'settings' ? (
+            <RemoteCollectionSettings
+              projectPath={projectPath}
+              selection={selection}
+              onSelect={props.onSelect}
+              onSaved={reload}
+              sourceKind={list?.source?.kind}
+            />
+          ) : selection.item !== undefined || pending !== undefined ? (
+            <OpenItem
+              {...props}
+              list={list}
+              single={single}
+              pending={pending}
+              setPending={setPending}
+              openItem={openItem}
+              reload={reload}
+              onCreate={startNew}
+            />
+          ) : (
+            <Loading result={result} retry={retry}>
+              {(loaded) =>
+                view === 'table' ? (
+                  <RemoteCmsTable
+                    projectPath={projectPath}
+                    selection={selection}
+                    list={loaded}
+                    title={labelize(collection)}
+                    lead={
+                      <button
+                        className="ghost cms-back remote-cms-collections-back"
+                        data-tip={translate('cmsRemote.collection.allCollections')}
+                        aria-label={translate('cmsRemote.collection.allCollections')}
+                        onClick={() => props.onSelect(undefined)}
+                      >
+                        <ChevronLeftIcon size={13} />
+                      </button>
+                    }
+                    toggle={<ItemsViewToggle />}
+                    onOpen={openItem}
+                    onCreate={startNew}
+                    onSaved={reload}
+                  />
+                ) : (
+                  <ItemTable
+                    {...props}
+                    columns={columns}
+                    onColumns={setColumns}
+                    list={loaded}
+                    onOpen={openItem}
+                    onMoved={replace}
+                    reload={reload}
+                    onCreate={startNew}
+                  />
+                )
+              }
+            </Loading>
+          )}
+        </div>
+      </ProjectImagesScope>
+    </SourceUndoContext.Provider>
   );
 }
 
@@ -167,6 +221,9 @@ async function newItem(
   }
 }
 
+// Rows drawn at once; more follow as the list is scrolled.
+const ITEM_ROWS_BATCH = 200;
+
 // The table: search, select-to-delete, new item, and drag where the CMS keeps order.
 function ItemTable(
   props: Props & {
@@ -186,8 +243,10 @@ function ItemTable(
   const files = isAstroContent(selection.connection);
   const table = useItemTable(props, translate, translateDescribed);
   const { query, setQuery, chosen, setChosen, error, shown, draggable, lead, reorder } = table;
+  const access = tableAccessOf(list.source, { projectPath: props.projectPath, collection: selection.collection }, translate);
   const pictures = list.documents.some(hasPicture);
   const shape = { files, lead, columns: props.columns };
+  const slice = useGrowingSlice(`${selection.connection.id}/${selection.collection}/${query}/${JSON.stringify(table.sort)}`, shown.length, ITEM_ROWS_BATCH);
   return (
     <div className="remote-cms-table-view">
       <TableHead
@@ -199,11 +258,12 @@ function ItemTable(
         onDelete={() => void table.remove()}
         onCreate={props.onCreate}
         onClose={() => props.onSelect(undefined)}
+        access={access}
       />
       {error && <ErrorToast message={error} />}
-      <div className={tableClass(shape)} role="table" style={gridStyle(shape)}>
+      <div ref={slice.rootRef} className={tableClass(shape)} role="table" style={gridStyle(shape)}>
         {list.documents.length > 0 && <TableColumns {...props} shape={shape} table={table} />}
-        {shown.map((item, index) => (
+        {shown.slice(0, slice.shown).map((item, index) => (
           <div
             key={item.id}
             role="row"
@@ -216,7 +276,15 @@ function ItemTable(
             <RowCells item={item} icon={icon} shape={shape} pictures={pictures} />
           </div>
         ))}
-        {shown.length === 0 && <EmptyTable title={labelize(selection.collection)} query={query} onCreate={props.onCreate} onClear={() => setQuery('')} />}
+        {slice.more && <div ref={slice.sentinelRef} aria-hidden="true" />}
+        {shown.length === 0 && (
+          <EmptyTable
+            title={labelize(selection.collection)}
+            query={query}
+            onCreate={access.kind === 'edit' ? props.onCreate : undefined}
+            onClear={() => setQuery('')}
+          />
+        )}
       </div>
     </div>
   );
@@ -233,6 +301,14 @@ function useItemTable(
   translateDescribed: DescribedTranslator,
 ) {
   const { list } = props;
+  // A CSV source deletes and moves rows as its own gestures: one write and one undo step each.
+  const csv = useCsvTableEdits({
+    projectPath: props.projectPath,
+    collection: props.selection.collection,
+    list,
+    labelOf: (field) => field,
+    onChanged: props.reload,
+  });
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<ReadonlySet<string> | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -240,16 +316,17 @@ function useItemTable(
   const shown = useMemo(() => sortItems(matching(list.documents, query), sort), [list.documents, query, sort]);
   const choosing = { chosen, ids: shown.map((item) => item.id), onChoose: setChosen };
   // A sorted table shows an order of its own; only the CMS's order can be dragged.
-  const draggable = list.orderable && query === '' && chosen === undefined && sort === undefined;
+  // A read-only source keeps the order it is given: nothing here may change it.
+  const draggable = list.orderable && list.source?.access.kind !== 'read' && query === '' && chosen === undefined && sort === undefined;
   const lead = chosen !== undefined || draggable; // Without either, rows start at the edge.
   const reorder = useListReorder({
     count: shown.length,
     disabled: !draggable,
-    onMove: (from, to) => void move({ ...props, from, to, setError, translateDescribed }),
+    onMove: (from, to) => void move({ ...props, from, to, setError, translateDescribed, csv }),
   });
   const remove = async () => {
     setChosen(undefined);
-    setError(await deleteChosen({ ...props, ids: [...(chosen ?? [])], translate, translateDescribed }));
+    setError(await deleteChosen({ ...props, ids: [...(chosen ?? [])], translate, translateDescribed, csv }));
   };
   return {
     sort,
@@ -268,7 +345,7 @@ function useItemTable(
   };
 }
 
-function TableHead(props: {
+export function TableHead(props: {
   readonly title: string;
   readonly query: string;
   readonly onQuery: (query: string) => void;
@@ -277,6 +354,7 @@ function TableHead(props: {
   readonly onDelete: () => void;
   readonly onCreate: () => void;
   readonly onClose: () => void;
+  readonly access: TableAccess;
 }) {
   const { chosen } = props;
   const translate = useTranslate();
@@ -303,7 +381,12 @@ function TableHead(props: {
     <div className="cms-detail-head remote-cms-toolbar">
       {/* Beside the collections list, its row closes it again; where the list gives way,
           this is the way back to it (remoteCms.css). */}
-      <button className="ghost cms-back remote-cms-collections-back" title={translate('cmsRemote.collection.allCollections')} onClick={props.onClose}>
+      <button
+        className="ghost cms-back remote-cms-collections-back"
+        data-tooltip={translate('cmsRemote.collection.allCollections')}
+        aria-label={translate('cmsRemote.collection.allCollections')}
+        onClick={props.onClose}
+      >
         <ChevronLeftIcon size={13} />
       </button>
       <span className="cms-detail-title">{props.title}</span>
@@ -315,10 +398,23 @@ function TableHead(props: {
           onChange={(event) => props.onQuery(event.target.value)}
         />
       </label>
-      <button onClick={() => props.onChoose(new Set())}>{translate('cmsRemote.view.select')}</button>
-      <button className="primary" onClick={props.onCreate}>
-        <PlusIcon size={12} /> {translate('cmsRemote.view.newItem')}
-      </button>
+      {props.access.kind === 'read' ? (
+        // A read-only source: no choosing to delete, no new item; why, and Refresh, instead.
+        <>
+          <ItemsViewToggle />
+          <ReadOnlyTools access={props.access} />
+        </>
+      ) : (
+        <>
+          {/* Select comes first, so it is first in the tab order, and the view toggle follows it;
+              the row is a flex row, so in a right-to-left language both swap sides together. */}
+          <button onClick={() => props.onChoose(new Set())}>{translate('cmsRemote.view.select')}</button>
+          <ItemsViewToggle />
+          <button className="primary" onClick={props.onCreate}>
+            <PlusIcon size={12} /> {translate('cmsRemote.view.newItem')}
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -398,7 +494,7 @@ function SortHeader(props: {
     <button
       type="button"
       className={`remote-cms-sort ${active ? `is-${active}` : ''}`}
-      title={translate(active === 'ascending' ? 'cmsRemote.view.sortLargest' : 'cmsRemote.view.sortSmallest')}
+      data-tooltip={translate(active === 'ascending' ? 'cmsRemote.view.sortLargest' : 'cmsRemote.view.sortSmallest')}
       onClick={() => props.onSort(props.sortKey)}
     >
       <span>{props.label}</span>
@@ -409,7 +505,7 @@ function SortHeader(props: {
 
 // Nothing to list: a collection with no items yet offers the first one; a search
 // that matched nothing says what was searched and offers to clear it.
-function EmptyTable(props: { readonly title: string; readonly query: string; readonly onCreate: () => void; readonly onClear: () => void }) {
+function EmptyTable(props: { readonly title: string; readonly query: string; readonly onCreate: (() => void) | undefined; readonly onClear: () => void }) {
   const translate = useTranslate();
   const { locale } = useLocale();
   const searching = props.query.trim().length > 0;
@@ -423,14 +519,17 @@ function EmptyTable(props: { readonly title: string; readonly query: string; rea
           ? translate('cmsRemote.view.emptyNoMatch', { query: props.query.trim() })
           : translate('cmsRemote.view.emptyNone', { collection: props.title.toLocaleLowerCase(locale) })}
       </h3>
-      <p>{translate(searching ? 'cmsRemote.view.emptySearchBody' : 'cmsRemote.view.emptyFirstBody')}</p>
+      {/* A read-only source offers no first item: its rows come from elsewhere, as its header's tooltip says. */}
+      {(searching || props.onCreate !== undefined) && <p>{translate(searching ? 'cmsRemote.view.emptySearchBody' : 'cmsRemote.view.emptyFirstBody')}</p>}
       <div className="cms-empty-action">
         {searching ? (
           <button onClick={props.onClear}>{translate('cmsRemote.view.clearSearch')}</button>
         ) : (
-          <button className="primary" onClick={props.onCreate}>
-            <PlusIcon size={12} /> {translate('cmsRemote.view.newItem')}
-          </button>
+          props.onCreate !== undefined && (
+            <button className="primary" onClick={props.onCreate}>
+              <PlusIcon size={12} /> {translate('cmsRemote.view.newItem')}
+            </button>
+          )
         )}
       </div>
     </div>
@@ -475,26 +574,41 @@ function ItemColumn(props: {
   readonly onClose: () => void;
 }) {
   const translate = useTranslate();
-  const pictures = (props.list?.documents ?? []).some(hasPicture);
+  const documents = props.list?.documents ?? [];
+  const pictures = documents.some(hasPicture);
+  const slice = useGrowingSlice(`${props.selection.connection.id}/${props.selection.collection}`, documents.length, ITEM_ROWS_BATCH);
+  // The open item is drawn and lit however far down the list it is.
+  const openAt = documents.findIndex((item) => item.id === props.selection.item?.id);
+  const { shown, reveal } = slice;
+  useEffect(() => {
+    if (openAt >= shown) {
+      reveal(openAt + 1);
+    }
+  }, [openAt, shown, reveal]);
   // Built from the table's own parts — its header, its Name row, its rows — so
   // opening an item leaves every name where it was, only narrower.
   return (
     <div className="cms-items remote-cms-column">
       <div className="cms-detail-head remote-cms-toolbar">
         {/* Shown only where the collections list gives way to this one (remoteCms.css). */}
-        <button className="ghost remote-cms-collections-back" title={translate('cmsRemote.collection.allCollections')} onClick={props.onClose}>
+        <button
+          className="ghost remote-cms-collections-back"
+          data-tooltip={translate('cmsRemote.collection.allCollections')}
+          aria-label={translate('cmsRemote.collection.allCollections')}
+          onClick={props.onClose}
+        >
           <ChevronLeftIcon size={13} />
         </button>
         <span className="cms-detail-title">{labelize(props.selection.collection)}</span>
-        <button className="ghost" title={translate('cmsRemote.view.newItem')} onClick={props.onCreate}>
+        <button className="ghost" data-tooltip={translate('cmsRemote.view.newItem')} aria-label={translate('cmsRemote.view.newItem')} onClick={props.onCreate}>
           <PlusIcon size={14} />
         </button>
       </div>
-      <div className="remote-cms-table" role="table">
+      <div ref={slice.rootRef} className="remote-cms-table" role="table">
         <div className="remote-cms-row remote-cms-row-head" role="row">
           <span>{translate('cmsRemote.view.columnName')}</span>
         </div>
-        {(props.list?.documents ?? []).map((item) => (
+        {documents.slice(0, slice.shown).map((item) => (
           <div
             key={item.id}
             role="row"
@@ -505,6 +619,7 @@ function ItemColumn(props: {
             <ItemPreview item={item} icon={typeIcons(props.selection.connection.id).get(props.selection.collection)} pictures={pictures} />
           </div>
         ))}
+        {slice.more && <div ref={slice.sentinelRef} aria-hidden="true" />}
       </div>
     </div>
   );
@@ -571,6 +686,7 @@ async function move(
     readonly to: number;
     readonly setError: (message: string | undefined) => void;
     readonly translateDescribed: DescribedTranslator;
+    readonly csv: CsvTableEdits;
   },
 ) {
   const { documents } = context.list;
@@ -582,6 +698,11 @@ async function move(
   const at = context.to > context.from ? context.to - 1 : context.to;
   // Shown in its new place at once; the CMS's own order replaces it on reply.
   context.onMoved({ ...context.list, documents: [...rest.slice(0, at), item, ...rest.slice(at)] });
+  if (context.csv.active) {
+    // Offered only where row order is page order (Astro 5): the file's order is the page's.
+    await context.csv.moveRow(item.id, rest[at]?.id);
+    return;
+  }
   const moved = await moveRemoteDocument(context.projectPath, context.selection.connection.id, {
     collection: context.selection.collection,
     id: item.id,
@@ -600,6 +721,7 @@ async function deleteChosen(
     readonly onMoved: (list: RemoteDocumentList) => void;
     readonly translate: Translator;
     readonly translateDescribed: DescribedTranslator;
+    readonly csv: CsvTableEdits;
   },
 ): Promise<string | undefined> {
   const { translate } = context;
@@ -621,6 +743,11 @@ async function deleteChosen(
     ...context.list,
     documents: context.list.documents.filter((item) => !context.ids.includes(item.id)),
   });
+  if (context.csv.active) {
+    // The toast is the gesture's own; the list is read again either way.
+    await context.csv.removeRows(names.map((item) => item.id));
+    return undefined;
+  }
   const deleted: RemoteResult<number> = await deleteRemoteDocuments(
     context.projectPath,
     context.selection.connection.id,

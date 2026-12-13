@@ -5,13 +5,14 @@
 // Every request carries the editor's whole text, so what is analysed is the unsaved buffer and no second copy of the
 // document has to be kept in step. Offsets are UTF-16 units into that text. Answers hold positions, labels and plain
 // text only: nothing in them is markup or code the receiver runs.
+import { PLATFORM_LIMITS } from '../core/limits';
 import { assert } from '../core/assert';
 import { boolean, count, list, object, optional, pathText, record, text } from '../core/boundary';
 import { parseExplorerPath, type ExplorerPath } from './fileExplorer';
 
 export const CODE_INTEL_LIMITS = {
-  /** UTF-16 units of one document that is analysed; a longer one gets the editor's own completions only. */
-  documentCharsMax: 1024 * 1024,
+  /** UTF-16 units of one document that is analysed: a document of the project of any length (AGENTS.md rule 11). */
+  documentCharsMax: PLATFORM_LIMITS.stringUnitsMax,
   /** Suggestions one answer carries; a longer list is cut and marked incomplete, so typing on asks again. */
   completionsMax: 200,
   /** Squiggles one document shows. */
@@ -27,16 +28,17 @@ export const CODE_INTEL_LIMITS = {
   editCharsMax: 4_000,
   /** Signatures one signature help answer lists. */
   signaturesMax: 12,
-  /** Project files and folders indexed for component and path suggestions; the walk stops there. */
-  indexFilesMax: 30_000,
-  indexDirectoriesMax: 6_000,
-  indexDepthMax: 24,
+  /** Project files and folders indexed for component and path suggestions: all of them. The depth only ends a
+   * walk that a broken folder structure would never end. */
+  indexFilesMax: PLATFORM_LIMITS.arrayLengthMax,
+  indexDirectoriesMax: PLATFORM_LIMITS.arrayLengthMax,
+  indexDepthMax: PLATFORM_LIMITS.htmlTreeDepthMax,
   /** Stylesheets and style-bearing files read for class and variable suggestions, one's size, and their sum. */
-  styleFilesMax: 3_000,
-  styleFileBytesMax: 512 * 1024,
-  styleBytesMax: 24 * 1024 * 1024,
+  styleFilesMax: PLATFORM_LIMITS.arrayLengthMax,
+  styleFileBytesMax: PLATFORM_LIMITS.stringUnitsMax,
+  styleBytesMax: PLATFORM_LIMITS.safeIntegerMax,
   /** Stylesheets outside the project followed from `@import` and `import` lines (a workspace or package's tokens). */
-  styleImportsMax: 200,
+  styleImportsMax: PLATFORM_LIMITS.arrayLengthMax,
   /** TypeScript files given to the type checker as roots, so their exports can be suggested; a larger project offers
    * auto-imports from the files already imported only. */
   rootFilesMax: 3_000,
@@ -127,7 +129,7 @@ export interface CodeCompletion {
   readonly boost: number;
   /** A required property that is not yet written. */
   readonly required: boolean;
-  /** A CSS colour to draw beside the suggestion. */
+  /** A CSS color to draw beside the suggestion. */
   readonly color: string | undefined;
   readonly signature: string | undefined;
   readonly documentation: string | undefined;
@@ -399,3 +401,92 @@ export function parseCodeIntelReply(input: unknown): CodeIntelReply {
 }
 
 assert(CODE_INTEL_LIMITS.requestTimeoutMs <= CODE_INTEL_LIMITS.firstRequestTimeoutMs, 'The first request is given the longest');
+
+// Formatting a file with the project's own Prettier: the Files editor's Format, and Format on save. One channel,
+// `code:format`, carries the editor's whole text and answers with the formatted text or why there is none. The
+// project's Prettier, its config, its plugins and its .prettierignore decide; Stacki ships no Prettier of its own, so
+// the result is what the project's `prettier` command and an editor extension write.
+
+export const CODE_FORMAT_LIMITS = {
+  /** How long one format may take, the process start included; a run past it is stopped and nothing changes. */
+  timeoutMs: 10_000,
+} as const satisfies Record<string, number>;
+
+export interface CodeFormatRequest {
+  readonly projectPath: string;
+  readonly path: ExplorerPath;
+  readonly text: string;
+}
+
+/**
+ * The formatted text, or why there is none: the text already reads as Prettier writes it, the project has no
+ * Prettier, its .prettierignore names the file, no parser or installed plugin reads this kind of file, the text does
+ * not parse (with the line Prettier names, when it names one), or the run failed (stopped past its time, or Prettier
+ * threw).
+ */
+export type CodeFormatReply =
+  | { readonly kind: 'formatted'; readonly text: string }
+  | { readonly kind: 'unchanged' }
+  | { readonly kind: 'no-prettier' }
+  | { readonly kind: 'ignored' }
+  | { readonly kind: 'unsupported' }
+  | { readonly kind: 'syntax'; readonly message: string; readonly line: number | undefined }
+  | { readonly kind: 'failed'; readonly message: string }
+  // The project's own formatter choice (docs/formatting.md): formatting turned off for it, a chosen formatter that is not
+  // installed, a formatter Stacki does not run (dprint, deno fmt), or Prettier without its Astro plugin for an .astro file.
+  | { readonly kind: 'off' }
+  | { readonly kind: 'not-installed'; readonly formatter: string }
+  | { readonly kind: 'other-formatter'; readonly formatter: string }
+  | { readonly kind: 'needs-astro-plugin' };
+
+function documentText(input: unknown): string {
+  const value = text(input);
+  if (value.length > CODE_INTEL_LIMITS.documentCharsMax) {
+    throw new Error('Code format: the document exceeds its bound');
+  }
+  return value;
+}
+
+export function parseCodeFormatRequest(input: unknown): CodeFormatRequest {
+  const source = record(input);
+  const path = parseExplorerPath(source['path']);
+  if (path === '') {
+    throw new Error('Code format: a file is named');
+  }
+  return { projectPath: pathText(source['projectPath']), path, text: documentText(source['text']) };
+}
+
+export function parseCodeFormatReply(input: unknown): CodeFormatReply {
+  const source = record(input);
+  switch (source['kind']) {
+    case 'formatted':
+      return { kind: 'formatted', text: documentText(source['text']) };
+    case 'unchanged':
+      return { kind: 'unchanged' };
+    case 'no-prettier':
+      return { kind: 'no-prettier' };
+    case 'ignored':
+      return { kind: 'ignored' };
+    case 'unsupported':
+      return { kind: 'unsupported' };
+    case 'syntax': {
+      const line = optional(count)(source['line']);
+      if (line === 0) {
+        throw new Error('Code format: lines count from 1');
+      }
+      return { kind: 'syntax', message: messageText(source['message']), line };
+    }
+    case 'failed':
+      return { kind: 'failed', message: messageText(source['message']) };
+    case 'off':
+      return { kind: 'off' };
+    case 'not-installed':
+      return { kind: 'not-installed', formatter: messageText(source['formatter']) };
+    case 'other-formatter':
+      return { kind: 'other-formatter', formatter: messageText(source['formatter']) };
+    case 'needs-astro-plugin':
+      return { kind: 'needs-astro-plugin' };
+    default:
+      throw new Error('Code format: unknown reply');
+  }
+}

@@ -3,21 +3,24 @@
 // literal they name, so the panel shows the real default.
 
 import { readSource } from '../lib/mainLimits';
+import { escapeRegExp } from '../../shared/core/regExpText';
 import type { SchemaField } from '../parse/astroParserTypes';
 import * as path from 'path';
 import * as fs from 'fs';
-import { parsePropSchema, parseExtendsTag, parseSlots, defaultSlotInline, rootTag, rootComponent } from '../parse/astroParser';
+import { parseExtendsTag, parseSlots, defaultSlotInline, rootTag, rootComponent } from '../parse/astroParser';
+import { parsePropSchemaAndForwards } from '../parse/astroPropSchema';
+import type { PropForwardsRead } from '../parse/propModel/propForwards';
+import type { PropForwards } from '../../shared/properties/propForwarding';
 import { forwardsRest, htmlPropsOf, rendersHtml } from '../parse/astroComponentApi';
+import { inlineHtmlPropsOf } from '../parse/htmlPropHosts';
 import { frontmatterOf } from '../parse/astroFence';
 import { capture } from '../lib/mainHelpers';
 import { resolveImportPath } from './importPaths';
 import ts from 'typescript';
 import { literalPartValue, typeScope } from '../parse/propModel/propTypes';
-import { PROPERTY_LIMITS } from '../../shared/properties/propertyEditing';
+import { syntaxNodes } from '../parse/astroSyntax';
 import { withComputedDefaults } from './computedDefaults';
-
-// Declarations followed from one imported file, the imported ones and those they use.
-const IMPORTED_DECLARATIONS_MAX = 64;
+import { assert } from '../../shared/core/assert';
 
 // The declaration text for every type this file imports, so `type Props =
 // SeoProps` can be read when SeoProps lives in types.ts. One file deep and
@@ -77,8 +80,11 @@ function importedDeclarations(file: ts.SourceFile, names: readonly { readonly or
     }
   }
   const pending = names.map((name) => ({ ...name }));
+  const queued = new Set(pending.map((entry) => entry.original));
   const out: string[] = [];
-  for (let index = 0; index < pending.length && index < IMPORTED_DECLARATIONS_MAX; index++) {
+  // A declaration is queued once, by name, so the walk ends within the names asked for and the file's own declarations.
+  const queuedMax = names.length + declarations.size;
+  for (let index = 0; index < pending.length; index++) {
     const name = pending[index];
     const declaration = name === undefined ? undefined : declarations.get(name.original);
     if (name === undefined || declaration === undefined) {
@@ -88,10 +94,12 @@ function importedDeclarations(file: ts.SourceFile, names: readonly { readonly or
     const nameStart = declaration.name.getStart(file) - declaration.getStart(file);
     out.push(name.local === name.original ? text : text.slice(0, nameStart) + name.local + text.slice(nameStart + name.original.length));
     for (const used of usedTypeNames(declaration)) {
-      if (declarations.has(used) && !pending.some((entry) => entry.original === used)) {
+      if (declarations.has(used) && !queued.has(used)) {
+        queued.add(used);
         pending.push({ original: used, local: used });
       }
     }
+    assert(pending.length <= queuedMax, 'importedDeclarations: each declaration is queued once');
   }
   return out;
 }
@@ -100,20 +108,13 @@ function importedDeclarations(file: ts.SourceFile, names: readonly { readonly or
 // each once.
 function usedTypeNames(declaration: ts.Node): ReadonlySet<string> {
   const used = new Set<string>();
-  const pending: ts.Node[] = [declaration];
-  for (let index = 0; index < pending.length && index < PROPERTY_LIMITS.nodesMax; index++) {
-    const node = pending[index];
-    if (node === undefined) {
-      continue;
-    }
+  // The walk visits the declaration's own nodes, however many it has.
+  for (const node of syntaxNodes(declaration)) {
     if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName)) {
       used.add(node.typeName.text);
     } else if (ts.isExpressionWithTypeArguments(node) && ts.isIdentifier(node.expression)) {
       used.add(node.expression.text);
     }
-    node.forEachChild((child) => {
-      pending.push(child);
-    });
   }
   return used;
 }
@@ -121,10 +122,12 @@ function usedTypeNames(declaration: ts.Node): ReadonlySet<string> {
 export function safeSchema(filePath: string, projectPath: string) {
   try {
     const source = readSource(filePath);
-    const fields = parsePropSchema(source, importedTypes(source, filePath, projectPath));
-    const schema = withComputedDefaults(resolveIdentifierDefaults(fields, source, filePath, projectPath), source);
+    const read = parsePropSchemaAndForwards(source, importedTypes(source, filePath, projectPath));
+    const schema = withComputedDefaults(resolveIdentifierDefaults(read.schema, source, filePath, projectPath), source);
     return {
       schema,
+      // Where its props go, by file: the scan types a vague prop by them once every component is read.
+      forwards: forwardsByFile(read.forwards, filePath, projectPath),
       extendsTag: parseExtendsTag(source) ?? undefined,
       slots: parseSlots(source),
       // Where that default slot sits decides whether a fresh instance
@@ -143,10 +146,13 @@ export function safeSchema(filePath: string, projectPath: string) {
       // A `set:html` from a prop: its instances take HTML children through it (rich text editing).
       setHtml: rendersHtml(source),
       htmlProps: htmlPropsOf(source),
+      // Those whose HTML lands where only inline content is valid (an <h1>): edited as one run of marked words.
+      inlineHtmlProps: inlineHtmlPropsOf(source),
     };
   } catch {
     return {
       schema: [],
+      forwards: undefined,
       extendsTag: undefined,
       slots: [],
       slotText: false,
@@ -155,8 +161,39 @@ export function safeSchema(filePath: string, projectPath: string) {
       hasRest: false,
       setHtml: false,
       htmlProps: [],
+      inlineHtmlProps: [],
     };
   }
+}
+
+// The links a component's source states, with each child named by its
+// project-relative file instead of the specifier that imports it. A child
+// outside the project (a package's component) or one that does not resolve
+// gives no link. Undefined when nothing goes anywhere, so most components
+// carry nothing.
+function forwardsByFile(read: PropForwardsRead, filePath: string, projectPath: string): PropForwards | undefined {
+  if (read.links.length === 0 && read.inherits.length === 0) {
+    return undefined;
+  }
+  const files = new Map<string, string | undefined>();
+  const fileOf = (specifier: string): string | undefined => {
+    if (!files.has(specifier)) {
+      const target = resolveImportPath(projectPath, filePath, specifier);
+      const relative = target === undefined ? undefined : path.relative(projectPath, target).split(path.sep).join('/');
+      files.set(specifier, relative === undefined || relative.startsWith('..') ? undefined : relative);
+    }
+    return files.get(specifier);
+  };
+  const links = read.links.flatMap((link) => {
+    const file = fileOf(link.specifier);
+    return file === undefined ? [] : [{ prop: link.prop, file, target: link.target }];
+  });
+  const inherits = read.inherits.flatMap((inheritance) => {
+    const file = fileOf(inheritance.specifier);
+    return file === undefined ? [] : [{ file, names: inheritance.names }];
+  });
+  assert(links.length <= read.links.length, 'forwardsByFile: a link is kept or dropped, never added');
+  return { vague: read.vague, links, inherits };
 }
 
 // ---------------------------------------------------------------------------
@@ -329,7 +366,7 @@ export function defaultAssetIn(source: string, expression: string, filePath: str
     if (spec !== undefined) {
       return assetRelFor(spec, filePath, projectPath);
     }
-    const alias = code.match(new RegExp(`(?:^|\\n)\\s*(?:export\\s+)?const\\s+${escapeIdentifier(name)}\\s*(?::[^=\\n]+)?=\\s*([^;\\n]+)`));
+    const alias = code.match(new RegExp(`(?:^|\\n)\\s*(?:export\\s+)?const\\s+${escapeRegExp(name)}\\s*(?::[^=\\n]+)?=\\s*([^;\\n]+)`));
     name = alias ? importedNameOf(capture(alias, 1)) : undefined;
   }
   return undefined;
@@ -342,7 +379,7 @@ function importedNameOf(expression: string): string | undefined {
 }
 
 function defaultImportSpec(code: string, name: string): string | undefined {
-  const match = code.match(new RegExp(`import\\s+${escapeIdentifier(name)}\\s+from\\s*['"]([^'"]+)['"]`));
+  const match = code.match(new RegExp(`import\\s+${escapeRegExp(name)}\\s+from\\s*['"]([^'"]+)['"]`));
   return match ? capture(match, 1) : undefined;
 }
 
@@ -357,9 +394,4 @@ function assetRelFor(spec: string, filePath: string, projectPath: string): strin
   }
   const rel = path.relative(projectPath, absolute).split(path.sep).join('/');
   return /^(src|public)\//.test(rel) ? rel : undefined;
-}
-
-// `$` is legal in an identifier and special in a pattern.
-function escapeIdentifier(name: string): string {
-  return name.replace(/\$/g, '\\$');
 }

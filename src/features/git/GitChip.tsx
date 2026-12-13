@@ -27,6 +27,8 @@ interface GitChipProps {
   readonly changesSignal?: unknown;
   /** Opens a changed file from that list, where the host has somewhere to open it. */
   readonly onOpenFile?: ((path: string) => void) | undefined;
+  /** Puts a changed file back to the last commit; the list shows a Discard button on each row only where the host gives one. */
+  readonly onDiscardFile?: ((path: string) => void) | undefined;
 }
 
 interface RepositoryProps extends Pick<GitHost, 'project' | 'showToast'>, Omit<GitChipProps, 'session'> {
@@ -115,6 +117,7 @@ function RepositoryGitChip(props: RepositoryProps) {
           info: props.info,
           signal: props.changesSignal,
           onOpenFile: props.onOpenFile,
+          onDiscardFile: props.onDiscardFile,
           showToast: props.showToast,
         }}
         info={props.info}
@@ -142,6 +145,7 @@ function RepositoryGitChip(props: RepositoryProps) {
         incoming={props.incoming ?? { kind: 'checking' }}
         pullShortcut={props.pullShortcut}
         pullAccess={props.session.host.pullAccess}
+        reminder={props.session.host.reminder}
       />
       <GitModals
         {...props}
@@ -267,8 +271,14 @@ function useRepositoryActions(props: RepositoryProps, state: ActionState, commit
     deleteBranch,
     createBranch: (branch: string) => createNamedBranch(props, state, branch),
     parkThenSwitch: (branch: string) => parkAndSwitch(props, branch),
-    commitThenSwitch: (branch: string, message: string) =>
-      commitAndSwitch(props, branch, buildCommitSubject(message, commitTypeConvention(commitType), message)),
+    commitThenSwitch: async (branch: string, message: string) => {
+      const done = await commitAndSwitch(props, branch, buildCommitSubject(message, commitTypeConvention(commitType), message));
+      // The type described that commit, as it does from the panel's own Commit button.
+      if (done) {
+        commitType.resetForNextCommit();
+      }
+      return done;
+    },
   } as const;
 }
 

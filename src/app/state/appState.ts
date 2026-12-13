@@ -7,6 +7,7 @@ import { usePropertySaveGuard } from '../usePropertySaveGuard';
 import type { RemoteCmsSelection } from '../../features/cms/remoteCmsShared';
 import type { CmsFileSettingsTarget } from '../../features/cms/CmsPanel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { templateCodeOf, templateCodeOwnerOf, templateCodeRowId } from '../../editor/templateCodeRow';
 import { assert } from '../../../shared/core/assert';
 import type { PseudoLayer } from '../../../shared/page/pseudoPath';
 import { parsePseudoLayerTarget } from '../../../shared/page/pseudoElements';
@@ -279,10 +280,12 @@ export function useDataState() {
   };
 }
 
-/** A dynamic page's entry a canvas link landed on: the page's file and the entry's route. */
+/** A dynamic page's entry to show before its entries are read (a canvas link, or the home page): the page's file and the entry's route. */
 export interface LinkedEntry {
   readonly pagePath: string;
   readonly route: string;
+  /** Dropped when the entries arrive without it: the home page is a guess, a followed link is where the person went. */
+  readonly onlyIfListed?: true;
 }
 
 // The panel the last session left open for the project this window opens (model/seededLeftTab.ts).
@@ -512,6 +515,12 @@ export function useSessionRefs(projectState: ReturnType<typeof useProjectState>)
     setSelectedId((id) => {
       if (!id || id === 'layout' || id === 'frontmatter') {
         return id;
+      }
+      // A loop's Code row follows its loop, and is kept while the loop still has code before its markup.
+      const codeOwner = templateCodeOwnerOf(id);
+      if (codeOwner !== undefined) {
+        const owner = followedNode(before.nodes, model.nodes, codeOwner);
+        return owner !== undefined && templateCodeOf(owner) !== undefined ? templateCodeRowId(owner.id) : owner?.id;
       }
       return followedNode(before.nodes, model.nodes, id)?.id;
     });

@@ -14,10 +14,10 @@ export type TileUnavailable =
   | { readonly kind: 'threw'; readonly message: string }
   | { readonly kind: 'client-only' }
   | { readonly kind: 'rendered-nothing' }
+  /** It renders only what goes in <head> (meta, links, title): nothing to draw, and nothing wrong. */
+  | { readonly kind: 'head-only' }
   | { readonly kind: 'timeout' }
   | { readonly kind: 'too-large' };
-
-export type TileUnavailableKind = TileUnavailable['kind'];
 
 export type TileState =
   | { readonly kind: 'idle' }
@@ -179,6 +179,7 @@ function checkedReason(reason: TileUnavailable): TileUnavailable {
     case 'no-file':
     case 'client-only':
     case 'rendered-nothing':
+    case 'head-only':
     case 'timeout':
     case 'too-large':
       return reason;
@@ -226,11 +227,14 @@ export function readPageReason(text: string): TileUnavailable {
       .map((name) => name.trim())
       .filter((name) => name.length > 0);
     if (names.length > 0) {
-      return { kind: 'needs-props', names: names.slice(0, 16) };
+      return { kind: 'needs-props', names };
     }
   }
   if (/^Threw: /.test(text)) {
     return { kind: 'threw', message: text.slice('Threw: '.length) || text };
+  }
+  if (/^Head only\b/.test(text)) {
+    return { kind: 'head-only' };
   }
   if (/client-only/i.test(text)) {
     return { kind: 'client-only' };

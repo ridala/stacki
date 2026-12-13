@@ -35,11 +35,3 @@ export function clearCanvasSourceCue(session: string): void {
     canvasSourceCue.set(undefined);
   }
 }
-
-/** Where the words typed in a text that is not a plain literal stop: the file the person edits instead. */
-export interface CanvasSourceBlocked {
-  readonly expression: string;
-  readonly file: string;
-  readonly reason:
-    'call' | 'computed' | 'concatenation' | 'template' | 'mutable' | 'prop' | 'missing' | 'ambiguous' | 'unsupported' | 'unreadable' | 'not-text';
-}

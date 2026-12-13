@@ -6,12 +6,28 @@
 //   (macOS, Linux; into ~/.local/bin, no sudo), or `irm https://claude.ai/install.ps1 | iex` in
 //   PowerShell on Windows. Status: `claude auth status` (JSON). Sign in: `claude auth login
 //   --claudeai`. Sign out: `claude auth logout`.
+//   Update: `claude update`, only when the person asks: an old Claude Code lists old models.
 // - Codex. Install: `npm install --global --prefix ~/.local @openai/codex` (into ~/.local/bin, no
 //   sudo; on Windows npm's own global folder). Status: `codex login status`. Sign in: `codex login`
 //   (ChatGPT). Sign out: `codex logout`.
+// - Gemini. Install: `npm install --global --prefix ~/.local @google/gemini-cli` (as Codex). It has no status,
+//   sign-in or sign-out command (localSignIn.ts says what is read instead): status is its saved sign-in file and
+//   the environment; sign in is ACP's `authenticate` through `gemini --acp`, which opens Google's page itself; sign
+//   out removes the saved sign-in file, as its own `/auth signout` does.
+// - Antigravity. Install: Google's installer, `curl -fsSL https://antigravity.google/cli/install.sh | bash` (into
+//   ~/.local/bin), or `irm https://antigravity.google/cli/install.ps1 | iex` on Windows. Status: nothing local
+//   can tell (the keychain holds it), so the session's own answer decides. Sign in: `agy acp --login`, which prints
+//   Google's page and asks for the code to be pasted back. Sign out: only from its own screen (`/logout`).
+// - OpenCode. Install: `npm install --global --prefix ~/.local @opencode/cli` (as Codex; its own installer puts it in
+//   ~/.opencode/bin, which lib/shellEnvironment.ts also searches). Status: `opencode auth list --format json`, the
+//   providers it holds a credential for (names and kinds, never a secret); none is signed out. Sign in: `opencode auth
+//   login` asks which provider and may ask for that provider's key, which only OpenCode's own prompt may take, so it
+//   runs in Stacki's visible terminal (agentIds.ts, `signInPlace`) and the card's "Check again" reads the status anew.
+//   Sign out: per provider, from its own prompt (`opencode auth logout`), so the account menu offers none.
 //
 // Sign-in runs in a hidden pseudo-terminal, as the CLI expects. The first sign-in page it prints
-// (an https address on the provider's own hosts) is opened in the person's browser; when the CLI
+// (an https address on the provider's own hosts) is opened in the person's browser, only once it is known to be
+// whole (signInLink.ts says how, and why: issue 123); when the CLI
 // asks for a code to be pasted back, the panel shows a field and the code is typed into the CLI.
 // The CLI stores the credentials itself: Stacki never sees or keeps them, and only reads what the
 // status command prints (the account's email and plan, and which kind of sign-in is in use).
@@ -23,6 +39,11 @@
 // sign-in. Every message and new session asks again (`permit`), and what a running session reports is watched
 // (`sessionSignal`): a reply billed per use stops, and the panel says so.
 //
+// The one exception is the person's own choice: API billing, turned on in the app (lib/claudeSubscriptionOnly.ts,
+// handlers/ai/claudeBillingStore.ts). Then Claude is signed in by the key the app holds, no subscription is asked
+// for, and a running session that reports that key (`ANTHROPIC_API_KEY`) is the expected one; any other key source
+// is stopped as before. Nothing but that choice changes these rules.
+//
 // A status check has three answers, never two: signed in, signed out (the CLI said so), or "couldn't
 // check" (it timed out, stopped, or printed something that cannot be read). Only a real "not signed
 // in" blocks the composer. A check that could not be made is tried again after each delay in
@@ -30,7 +51,8 @@
 // focused, or the person pressing the note under the composer).
 //
 // A sign-in is never an endless wait: it ends ready, or failed with a sentence and the CLI's own
-// words (links and tokens left out) when the CLI exits without signing in, or after
+// words (links and tokens left out) when the CLI exits without signing in, when it goes quiet for
+// SETUP_LIMITS.signInLinkQuietMs with only an unfinished sign-in address printed, or after
 // SETUP_LIMITS.signInMsMax. The CLI's output is also written to the main-process log, redacted.
 //
 // Bounds: one setup process per agent at a time; output kept to SETUP_LIMITS.outputCharsMax per
@@ -41,15 +63,29 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { assert } from '../../../shared/core/assert';
-import { toRecord } from '../../../shared/core/record';
+import { toArray, toRecord } from '../../../shared/core/record';
 import type { Result } from '../../../shared/core/result';
 import { SETUP_DETAILS_CHARS_MAX, type SetupAccount, type SetupAction, type SetupState, type SignInSource } from '../../../shared/ipc/aiChat';
 import { NO_KEY_SOURCE, SAVED_KEY_SOURCE, type ClaudeBillingSignal } from '../../../shared/properties/ai/claudeBilling';
 import { AGENTS, AGENT_IDS, type AgentId } from '../../../shared/properties/ai/agentIds';
 import { findCli, type CliFileSystem } from './agentRegistry';
-import { claudeSettingsArguments, claudeSubscriptionEnvironment } from '../../lib/claudeSubscriptionOnly';
+import { CLAUDE_API_KEY_VARIABLE, claudeSettingsArguments, claudeSubscriptionEnvironment, type ClaudeBilling } from '../../lib/claudeSubscriptionOnly';
 import { describeAttempt, realFileSystem, resolveWindowsCommand, type CommandFileSystem, type CommandLine, type ResolvedCommand } from './windowsCommand';
 import { described } from './aiMessages';
+import { readSignInLink, SIGN_IN_LINK_LIMITS, type SignInLinkReading, type SignInPrinting } from './signInLink';
+import {
+  acpSignInRequests,
+  GEMINI_SIGN_IN_METHOD,
+  geminiSignOutFiles,
+  LOCAL_SIGN_IN_LIMITS,
+  readAcpSignInReply,
+  readAntigravitySignIn,
+  readGeminiSignIn,
+  splitLines,
+  type LocalSignInReading,
+  type SignInPlace,
+} from './localSignIn';
+import { stripTerminalCodes } from './terminalText';
 import type { Described, TypedMessageRef } from '../../../shared/properties/i18n/messageRef';
 
 /** Whether a Claude session may take a message: yes, not until the person signs in, or not while the sign-in cannot be checked. */
@@ -87,6 +123,12 @@ export const SETUP_LIMITS = {
   outputCharsMax: SETUP_DETAILS_CHARS_MAX,
   installMsMax: 10 * 60 * 1000,
   signInMsMax: 5 * 60 * 1000,
+  /**
+   * How long the CLI may print nothing while only an unfinished sign-in address is on screen. Then the address is
+   * read as it stands: whole, it opens; still missing what a sign-in needs, the sign-in fails rather than opening a
+   * page that cannot work. The CLI prints the whole address in one go, so a pause this long means nothing more comes.
+   */
+  signInLinkQuietMs: 3_000,
   statusMsMax: 20_000,
   /**
    * The token check's own wait. Why longer than a status: for a token, Claude Code 2.1.332 calls Anthropic before it
@@ -97,6 +139,9 @@ export const SETUP_LIMITS = {
   tokenCheckCharsMax: 4 * 1024 * 1024,
 } as const satisfies Record<string, number>;
 
+/** The most of the sign-in's output one log line repeats when what is new cannot be told apart from the rest. */
+const SETUP_LOG_LINE_CHARS_MAX = 2_000;
+
 /** The waits before each new try of a status check that could not be made; its length is the number of retries. */
 export const STATUS_RETRY_DELAYS_MS: readonly number[] = [2_000, 10_000];
 
@@ -106,15 +151,42 @@ export const STATUS_RETRY_DELAYS_MS: readonly number[] = [2_000, 10_000];
  */
 export type SetupCommand = CommandLine;
 
+/** How an agent's sign-in is learned. */
+export type StatusSource =
+  /** A status command, and the reader of what it printed when it ran to its end. */
+  | { readonly kind: 'command'; readonly args: readonly string[]; readonly read: (printed: StatusOutput) => StatusReading }
+  /** No status command: the disk and the environment (localSignIn.ts), then what the agent's sessions said. */
+  | { readonly kind: 'local'; readonly read: (place: SignInPlace) => LocalSignInReading };
+
+/** How an agent signs in. */
+export type SignInRoute =
+  /** The CLI's sign-in command in a pseudo-terminal: it prints a page to open and may ask for a pasted code. */
+  | { readonly kind: 'terminal'; readonly args: readonly string[] }
+  /** ACP's `authenticate` with `methodId`, through the CLI started with `args`: the CLI opens the page itself. */
+  | { readonly kind: 'acp'; readonly args: readonly string[]; readonly methodId: string }
+  /**
+   * The CLI's sign-in asks questions only its own prompt may take (which provider, a key typed into the CLI), so the
+   * person runs it in Stacki's terminal (`signInCommand`) and nothing runs here: a sign-in request reads the status anew.
+   */
+  | { readonly kind: 'own-terminal' };
+
+/** How an agent signs out. */
+export type SignOutRoute =
+  | { readonly kind: 'command'; readonly args: readonly string[] }
+  /** The CLI has no sign-out command: its saved sign-in files are removed, as its own screen does. */
+  | { readonly kind: 'remove-files'; readonly files: (place: Pick<SignInPlace, 'home' | 'environment'>) => readonly string[] }
+  /** Only the CLI's own screen signs out; the account menu offers nothing (agentIds.ts, `signOut`). */
+  | { readonly kind: 'none' };
+
 interface AgentSetupCommands {
   readonly install: (home: string, platform: NodeJS.Platform) => SetupCommand;
-  readonly status: readonly string[];
-  readonly signIn: readonly string[];
-  readonly signOut: readonly string[];
+  readonly status: StatusSource;
+  readonly signIn: SignInRoute;
+  readonly signOut: SignOutRoute;
+  /** The CLI's own update command; undefined when the panel offers no update. */
+  readonly update: readonly string[] | undefined;
   /** Hosts a sign-in page may be on; any other address the CLI prints is not opened. */
   readonly signInHosts: readonly string[];
-  /** Reads what a status command that ran to its end printed. */
-  readonly readStatus: (printed: StatusOutput) => StatusReading;
 }
 
 /** What a finished status command printed, the two streams kept apart, and how it ended. */
@@ -139,22 +211,57 @@ export const AGENT_SETUP: Readonly<Record<AgentId, AgentSetupCommands>> = {
       platform === 'win32'
         ? { command: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://claude.ai/install.ps1 | iex'] }
         : { command: '/bin/bash', args: ['-c', 'curl -fsSL https://claude.ai/install.sh | bash'] },
-    status: [...claudeSettingsArguments(), 'auth', 'status'],
-    signIn: [...claudeSettingsArguments(), 'auth', 'login', '--claudeai'],
-    signOut: [...claudeSettingsArguments(), 'auth', 'logout'],
+    status: { kind: 'command', args: [...claudeSettingsArguments(), 'auth', 'status'], read: readClaudeStatus },
+    signIn: { kind: 'terminal', args: [...claudeSettingsArguments(), 'auth', 'login', '--claudeai'] },
+    signOut: { kind: 'command', args: [...claudeSettingsArguments(), 'auth', 'logout'] },
+    update: [...claudeSettingsArguments({ disableAllHooks: true }), 'update'],
     signInHosts: ['claude.ai', 'claude.com', 'anthropic.com', 'console.anthropic.com', 'platform.claude.com'],
-    readStatus: readClaudeStatus,
   },
   codex: {
     install: (home, platform) =>
       platform === 'win32'
         ? { command: 'npm.cmd', args: ['install', '--global', '@openai/codex'] }
         : { command: 'npm', args: ['install', '--global', '--prefix', path.join(home, '.local'), '@openai/codex'] },
-    status: ['login', 'status'],
-    signIn: ['login'],
-    signOut: ['logout'],
+    status: { kind: 'command', args: ['login', 'status'], read: readCodexStatus },
+    signIn: { kind: 'terminal', args: ['login'] },
+    signOut: { kind: 'command', args: ['logout'] },
+    update: undefined,
     signInHosts: ['auth.openai.com', 'chatgpt.com', 'openai.com'],
-    readStatus: readCodexStatus,
+  },
+  gemini: {
+    install: (home, platform) =>
+      platform === 'win32'
+        ? { command: 'npm.cmd', args: ['install', '--global', '@google/gemini-cli'] }
+        : { command: 'npm', args: ['install', '--global', '--prefix', path.join(home, '.local'), '@google/gemini-cli'] },
+    status: { kind: 'local', read: readGeminiSignIn },
+    signIn: { kind: 'acp', args: ['--acp'], methodId: GEMINI_SIGN_IN_METHOD },
+    signOut: { kind: 'remove-files', files: geminiSignOutFiles },
+    update: undefined,
+    // Only shown, never opened by Stacki: the CLI opens its own page (localSignIn.ts).
+    signInHosts: ['accounts.google.com'],
+  },
+  antigravity: {
+    install: (_home, platform) =>
+      platform === 'win32'
+        ? { command: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://antigravity.google/cli/install.ps1 | iex'] }
+        : { command: '/bin/bash', args: ['-c', 'curl -fsSL https://antigravity.google/cli/install.sh | bash'] },
+    status: { kind: 'local', read: readAntigravitySignIn },
+    signIn: { kind: 'terminal', args: ['acp', '--login'] },
+    signOut: { kind: 'none' },
+    update: undefined,
+    signInHosts: ['google.com', 'antigravity.google'],
+  },
+  opencode: {
+    install: (home, platform) =>
+      platform === 'win32'
+        ? { command: 'npm.cmd', args: ['install', '--global', '@opencode/cli'] }
+        : { command: 'npm', args: ['install', '--global', '--prefix', path.join(home, '.local'), '@opencode/cli'] },
+    status: { kind: 'command', args: ['auth', 'list', '--format', 'json'], read: readOpenCodeStatus },
+    signIn: { kind: 'own-terminal' },
+    signOut: { kind: 'none' },
+    update: undefined,
+    // No page is opened by Stacki: the sign-in runs in the person's view, in the terminal.
+    signInHosts: [],
   },
 };
 
@@ -175,10 +282,28 @@ export interface SetupDeps {
    * Absent: `environment`.
    */
   readonly agentEnvironment?: (agent: AgentId) => Promise<Readonly<Record<string, string | undefined>>>;
+  /**
+   * Whether the person chose API billing for Claude (claudeBillingStore.ts), read at every check. Only the kind
+   * crosses here: this class never holds the key. Absent: the subscription.
+   */
+  readonly claudeBilling?: () => ClaudeBilling['kind'];
   /** A sign-in command succeeded but the status could not be checked: the agent is no longer held as signed out. */
   readonly signInCompleted?: (agent: AgentId) => void;
+  /**
+   * Whether the agent's own sessions last answered "authentication required" (agentHost.ts). Read for an agent whose
+   * sign-in nothing local can show (`StatusSource` `local`): that answer is the only sign-out it gives. Absent: never.
+   */
+  readonly sessionNeedsSignIn?: (agent: AgentId) => boolean;
+  /** Stacki's version, named to an agent signed in through ACP. */
+  readonly clientVersion?: string;
+  /** Removes one file; tests give a fake one. Absent: the disk's. */
+  readonly removeFile?: (file: string) => void;
+  /** The disk as a local status reads it; tests give a fake one. Absent: the disk's. */
+  readonly signInFiles?: Pick<SignInPlace, 'fileExists' | 'readText'>;
   /** The clock extra usage ends by; tests set it. */
   readonly now?: () => number;
+  /** How long an unfinished sign-in address waits for the rest (SETUP_LIMITS.signInLinkQuietMs); tests shorten it. */
+  readonly signInLinkQuietMs?: number;
   /** The status check's bounds; tests shorten them. */
   readonly statusTimeoutMs?: number;
   readonly statusRetryDelaysMs?: readonly number[];
@@ -208,6 +333,15 @@ interface SignInWatch {
   output: string;
   opened: string | undefined;
   needsCode: boolean;
+  /** Waits for the CLI to go quiet while the only address printed is unfinished. */
+  quiet: ReturnType<typeof setTimeout> | undefined;
+}
+
+/** What an ACP sign-in has printed: unfinished answer lines, its other output, and the page shown on the card. */
+interface AcpSignInWatch {
+  replies: string;
+  printed: string;
+  shown: string | undefined;
 }
 
 interface Running {
@@ -227,6 +361,8 @@ export class AgentSetup {
   private readonly billedPerUse = new Set<AgentId>();
   /** Agents charging extra usage past their plan, with when the included usage returns (seconds; undefined unknown). */
   private readonly extraUsage = new Map<AgentId, { readonly resetsAtSeconds: number | undefined }>();
+  /** The update running for an agent, at most one each. */
+  private readonly updates = new Map<AgentId, Promise<SetupState>>();
   /** The check a permit is waiting for, so sessions starting together share one status process. */
   private readonly permits = new Map<AgentId, Promise<SessionPermit>>();
 
@@ -246,6 +382,8 @@ export class AgentSetup {
         return this.cancel(agent);
       case 'signOut':
         return this.signOut(agent);
+      case 'update':
+        return this.update(agent);
       default: {
         const exhaustive: never = action;
         return exhaustive;
@@ -295,6 +433,10 @@ export class AgentSetup {
     if (signal.source === NO_KEY_SOURCE) {
       return 'continue';
     }
+    // The key the person chose is the one the session is expected to report; no other source is.
+    if (agent === 'claude' && this.billing() === 'api-key' && signal.source === CLAUDE_API_KEY_VARIABLE) {
+      return 'continue';
+    }
     if (signal.source === SAVED_KEY_SOURCE) {
       return (await this.permit(agent)) === 'allowed' ? 'continue' : 'stop';
     }
@@ -329,6 +471,22 @@ export class AgentSetup {
       return false;
     }
     return true;
+  }
+
+  private billing(): ClaudeBilling['kind'] {
+    return this.deps.claudeBilling?.() ?? 'subscription';
+  }
+
+  /**
+   * The person turned API billing on or off, or removed the key: what was learned under the old choice no longer
+   * holds, so the sign-in is read again at once (the panel gets the new state through `publish`).
+   */
+  billingChanged(): void {
+    this.forgetBilling('claude');
+    this.permits.delete('claude');
+    this.supersede('claude');
+    this.states.delete('claude');
+    void this.detect('claude');
   }
 
   /** The person signed in or out here: what earlier sessions showed no longer describes this sign-in. */
@@ -406,13 +564,24 @@ export class AgentSetup {
     if (cli === undefined) {
       return this.set({ agent, step: 'missing' });
     }
+    if (agent === 'claude' && this.billing() === 'api-key') {
+      // The person's key is the sign-in: there is no account to ask the CLI about, and no process to start for it.
+      return this.set({ agent, step: 'ready', account: { name: undefined, plan: undefined, email: undefined, source: 'api-key' } });
+    }
     const environment = await this.agentEnvironment(agent);
+    const source = AGENT_SETUP[agent].status;
+    if (source.kind === 'local') {
+      if (this.revisions.get(agent) !== revision) {
+        return this.newerAnswer(agent, revision);
+      }
+      return this.set(this.localState(agent, source.read(this.signInPlace(environment))));
+    }
     const timeoutMs = this.deps.statusTimeoutMs ?? SETUP_LIMITS.statusMsMax;
-    const run = await this.collect(agent, { command: cli, args: AGENT_SETUP[agent].status }, { timeoutMs, environment });
+    const run = await this.collect(agent, { command: cli, args: source.args }, { timeoutMs, environment });
     if (this.revisions.get(agent) !== revision) {
       return this.newerAnswer(agent, revision);
     }
-    let reading: StatusReading = run.end === 'exited' ? AGENT_SETUP[agent].readStatus(run) : { kind: 'unreadable' };
+    let reading: StatusReading = run.end === 'exited' ? source.read(run) : { kind: 'unreadable' };
     if (reading.kind === 'token') {
       reading = await this.checkToken(cli, environment, this.deps.statusTimeoutMs ?? SETUP_LIMITS.tokenCheckMsMax);
       if (this.revisions.get(agent) !== revision) {
@@ -439,6 +608,33 @@ export class AgentSetup {
         return exhaustive;
       }
     }
+  }
+
+  /**
+   * The state a local reading gives. A session that answered "authentication required" outweighs a saved sign-in,
+   * which may have expired; with nothing local to read, the account is shown as unknown until a session says otherwise.
+   */
+  private localState(agent: AgentId, reading: LocalSignInReading): SetupState {
+    if (this.deps.sessionNeedsSignIn?.(agent) === true) {
+      return { agent, step: 'signed-out' };
+    }
+    switch (reading.kind) {
+      case 'signed-in':
+        return { agent, step: 'ready', account: reading.account };
+      case 'signed-out':
+        return { agent, step: 'signed-out' };
+      case 'session':
+        return { agent, step: 'ready', account: NO_ACCOUNT };
+      default: {
+        const exhaustive: never = reading;
+        return exhaustive;
+      }
+    }
+  }
+
+  private signInPlace(environment: Readonly<Record<string, string | undefined>>): SignInPlace {
+    const files = this.deps.signInFiles ?? realSignInFiles;
+    return { home: this.deps.home ?? os.homedir(), environment, fileExists: files.fileExists, readText: files.readText };
   }
 
   /**
@@ -560,8 +756,17 @@ export class AgentSetup {
     if (this.running.has(agent)) {
       return this.state(agent);
     }
+    const route = AGENT_SETUP[agent].signIn;
+    if (route.kind === 'own-terminal') {
+      // The person signs in in the terminal; pressing "Check again" asks the CLI where it stands now.
+      assert(AGENTS[agent].signInPlace === 'terminal', 'signIn: an own-terminal sign-in is the terminal one the card offers');
+      return this.detect(agent);
+    }
+    if (route.kind === 'acp') {
+      return this.signInThroughAcp(agent, cli, route, environment);
+    }
     const spawnTerminal = this.deps.spawnTerminal ?? spawnPseudoTerminal;
-    const resolved = this.resolve({ command: cli, args: AGENT_SETUP[agent].signIn });
+    const resolved = this.resolve({ command: cli, args: route.args });
     if (!resolved.ok) {
       return this.set({
         agent,
@@ -583,7 +788,7 @@ export class AgentSetup {
         details: this.attemptDetails(resolved.value.description, String(error)),
       });
     }
-    const watch: SignInWatch = { raw: '', output: '', opened: undefined, needsCode: false };
+    const watch: SignInWatch = { raw: '', output: '', opened: undefined, needsCode: false, quiet: undefined };
     this.signInWatch.set(agent, watch);
     const timer = setTimeout(() => {
       this.stop(agent);
@@ -615,6 +820,10 @@ export class AgentSetup {
         return;
       }
       this.forgetBilling(agent);
+      if (AGENT_SETUP[agent].status.kind === 'local') {
+        // Nothing but a session showed it signed out, and the CLI says it signed in: that answer no longer holds.
+        this.deps.signInCompleted?.(agent);
+      }
       void this.detect(agent).then((state) => {
         if (state.step === 'unchecked') {
           // The CLI said the sign-in worked and then could not be asked: that is not a failed sign-in. The next
@@ -639,18 +848,70 @@ export class AgentSetup {
     const before = watch.output;
     watch.output = stripTerminalCodes(watch.raw).slice(-SETUP_LIMITS.outputCharsMax);
     if (watch.output !== before) {
-      this.log(agent, redactSignInOutput(stripTerminalCodes(text)).trim());
+      // What is new, redacted as part of the whole: a read that starts inside an address carries no "https://", and
+      // redacted on its own it would put the rest of the address (its state) in the log.
+      const redactedBefore = redactSignInOutput(before);
+      const redacted = redactSignInOutput(watch.output);
+      const added = redacted.startsWith(redactedBefore) ? redacted.slice(redactedBefore.length) : redacted.slice(-SETUP_LOG_LINE_CHARS_MAX);
+      this.log(agent, added.trim());
     }
-    const url = signInURL(watch.output, AGENT_SETUP[agent].signInHosts);
+    const reading = this.readLink(agent, 'ongoing');
+    this.waitForQuiet(agent, reading);
     const needsCode = asksForCode(watch.output);
-    if (url !== undefined && url !== watch.opened) {
-      watch.opened = url;
-      this.deps.openExternal(url);
-    }
-    if (watch.output !== before || needsCode !== watch.needsCode || url !== undefined) {
+    if (watch.output !== before || needsCode !== watch.needsCode || reading.kind === 'link') {
       watch.needsCode = needsCode;
       this.set({ agent, step: 'signing-in', url: watch.opened, needsCode, output: redactSignInOutput(watch.output) });
     }
+  }
+
+  /** Reads the sign-in page from what the CLI printed, and opens it the first time it is whole (and again if it changes). */
+  private readLink(agent: AgentId, printing: SignInPrinting): SignInLinkReading {
+    const watch = this.signInWatch.get(agent);
+    assert(watch !== undefined, 'AgentSetup.readLink: a sign-in is running');
+    const reading = readSignInLink(watch.raw, AGENT_SETUP[agent].signInHosts, printing);
+    if (reading.kind === 'link' && reading.url !== watch.opened) {
+      assert(reading.url.startsWith('https://'), 'AgentSetup.readLink: only an https page is opened');
+      watch.opened = reading.url;
+      this.deps.openExternal(reading.url);
+    }
+    return reading;
+  }
+
+  /**
+   * Every new output restarts the wait. When the CLI has printed only an unfinished address and then nothing for
+   * SETUP_LIMITS.signInLinkQuietMs, the address is read as it stands; still unfinished, the sign-in fails with a
+   * sentence, because the page it names cannot sign anyone in.
+   */
+  private waitForQuiet(agent: AgentId, reading: SignInLinkReading): void {
+    const watch = this.signInWatch.get(agent);
+    assert(watch !== undefined, 'AgentSetup.waitForQuiet: a sign-in is running');
+    clearTimeout(watch.quiet);
+    watch.quiet = undefined;
+    if (reading.kind !== 'pending' || watch.opened !== undefined) {
+      return;
+    }
+    const timer = setTimeout(() => this.signInQuiet(agent, watch), this.deps.signInLinkQuietMs ?? SETUP_LIMITS.signInLinkQuietMs);
+    timer.unref();
+    watch.quiet = timer;
+  }
+
+  /** The CLI went quiet with only an unfinished address printed: the address is read as it stands. */
+  private signInQuiet(agent: AgentId, started: SignInWatch): void {
+    const watch = this.signInWatch.get(agent);
+    if (watch !== started || watch === undefined) {
+      return; // Settled meanwhile, or a new sign-in started.
+    }
+    watch.quiet = undefined;
+    const settled = this.readLink(agent, 'quiet');
+    if (settled.kind === 'link') {
+      this.set({ agent, step: 'signing-in', url: watch.opened, needsCode: watch.needsCode, output: redactSignInOutput(watch.output) });
+    } else if (settled.kind === 'pending') {
+      const details = redactSignInOutput(watch.output);
+      this.stop(agent);
+      this.log(agent, 'the sign-in link the CLI printed was incomplete: it was not opened');
+      this.set({ agent, step: 'failed', during: 'sign-in', ...described('ai.setupError.signInLinkUnreadable', { agent: AGENTS[agent].label }), details });
+    }
+    assert(watch.opened === undefined || watch.opened.startsWith('https://'), 'AgentSetup.signInQuiet: only an https page was opened');
   }
 
   private log(agent: AgentId, line: string): void {
@@ -685,15 +946,170 @@ export class AgentSetup {
     if (cli === undefined) {
       return this.set({ agent, step: 'missing' });
     }
-    const { output, exitCode, attempt } = await this.collect(
-      agent,
-      { command: cli, args: AGENT_SETUP[agent].signOut },
-      { timeoutMs: SETUP_LIMITS.statusMsMax, environment: await this.agentEnvironment(agent) },
-    );
+    const route = AGENT_SETUP[agent].signOut;
+    if (route.kind === 'none') {
+      return this.state(agent); // The account menu offers no sign-out for it; a request is answered with what stands.
+    }
+    const environment = await this.agentEnvironment(agent);
+    if (route.kind === 'remove-files') {
+      return this.removeSignIn(agent, route.files({ home: this.deps.home ?? os.homedir(), environment }));
+    }
+    const { output, exitCode, attempt } = await this.collect(agent, { command: cli, args: route.args }, { timeoutMs: SETUP_LIMITS.statusMsMax, environment });
     if (exitCode !== 0) {
       return this.set({ agent, step: 'failed', during: 'sign-out', ...described('ai.setupError.signOut'), details: this.attemptDetails(attempt, output) });
     }
     this.forgetBilling(agent);
+    return this.detect(agent);
+  }
+
+  /** Removes the CLI's saved sign-in files (a missing one is already removed), then reads the sign-in again. */
+  private async removeSignIn(agent: AgentId, files: readonly string[]): Promise<SetupState> {
+    assert(files.length <= 4, 'removeSignIn: a sign-in is a few files');
+    const remove = this.deps.removeFile ?? ((file: string) => fs.rmSync(file, { force: true }));
+    try {
+      for (const file of files) {
+        assert(path.isAbsolute(file), 'removeSignIn: only an absolute path is removed');
+        remove(file);
+      }
+    } catch (error: unknown) {
+      return this.set({ agent, step: 'failed', during: 'sign-out', ...described('ai.setupError.signOut'), details: String(error) });
+    }
+    this.forgetBilling(agent);
+    return this.detect(agent);
+  }
+
+  /**
+   * Signs in through ACP's `authenticate` (localSignIn.ts): the CLI opens the sign-in page itself, so the card waits
+   * with a Cancel button and offers the page the CLI printed (Stacki never opens it a second time). It ends with the
+   * answer to `authenticate`, the process's exit, or SETUP_LIMITS.signInMsMax.
+   */
+  private signInThroughAcp(
+    agent: AgentId,
+    cli: string,
+    route: Extract<SignInRoute, { readonly kind: 'acp' }>,
+    environment: Readonly<Record<string, string | undefined>>,
+  ): SetupState {
+    const resolved = this.resolve({ command: cli, args: route.args });
+    if (!resolved.ok) {
+      return this.set({
+        agent,
+        step: 'failed',
+        during: 'sign-in',
+        ...described('ai.setupError.signInStartDetail', { detail: resolved.error }),
+        details: this.attemptDetails(cli, resolved.error),
+      });
+    }
+    let process: SetupProcess;
+    try {
+      process = (this.deps.spawnPipe ?? spawnPipeProcess)(resolved.value.command, { ...environment, ...resolved.value.environment });
+    } catch (error: unknown) {
+      return this.set({
+        agent,
+        step: 'failed',
+        during: 'sign-in',
+        ...signInStartFailureText(String(error)),
+        details: this.attemptDetails(resolved.value.description, String(error)),
+      });
+    }
+    const watch: AcpSignInWatch = { replies: '', printed: '', shown: undefined };
+    const finish = (outcome: SetupState | 'signed-in'): void => {
+      if (this.running.get(agent)?.process !== process) {
+        return; // Cancelled, timed out or already answered.
+      }
+      this.stop(agent);
+      if (outcome === 'signed-in') {
+        this.forgetBilling(agent);
+        this.deps.signInCompleted?.(agent);
+        void this.detect(agent);
+      } else {
+        this.set(outcome);
+      }
+    };
+    const timer = setTimeout(() => {
+      this.log(agent, `sign-in stopped after ${Math.round(SETUP_LIMITS.signInMsMax / 60_000)} minutes without finishing`);
+      finish({
+        agent,
+        step: 'failed',
+        during: 'sign-in',
+        ...described('ai.setupError.signInTimeout', { count: Math.round(SETUP_LIMITS.signInMsMax / 60_000) }),
+        details: redactSignInOutput(watch.printed),
+      });
+    }, SETUP_LIMITS.signInMsMax);
+    timer.unref();
+    this.running.set(agent, { process, timer });
+    process.onData((text, stream) => {
+      if (stream === 'stderr') {
+        watch.printed = stripTerminalCodes(watch.printed + text).slice(-SETUP_LIMITS.outputCharsMax);
+        const shown = this.running.get(agent)?.process === process ? this.acpSignInPage(agent, watch.printed, watch.shown) : undefined;
+        if (shown !== undefined) {
+          watch.shown = shown;
+          this.set({ agent, step: 'signing-in', url: shown, needsCode: false, output: '' });
+        }
+        return;
+      }
+      const split = splitLines((watch.replies + text).slice(-LOCAL_SIGN_IN_LIMITS.replyCharsMax));
+      watch.replies = split.rest;
+      for (const line of split.lines) {
+        const reply = readAcpSignInReply(line);
+        if (reply.kind === 'signed-in') {
+          this.log(agent, 'the agent accepted the sign-in');
+          finish('signed-in');
+          return;
+        }
+        if (reply.kind === 'failed') {
+          const said = redactSignInOutput(reply.message);
+          this.log(agent, `the agent refused the sign-in: ${said}`);
+          finish({ agent, step: 'failed', during: 'sign-in', ...signInStoppedText(1, said), details: redactSignInOutput(`${said}\n${watch.printed}`.trim()) });
+          return;
+        }
+      }
+    });
+    process.onExit((exitCode) => {
+      this.log(agent, `sign-in process exited with code ${exitCode}`);
+      const details = redactSignInOutput(watch.printed);
+      finish({ agent, step: 'failed', during: 'sign-in', ...signInStoppedText(exitCode, details), details });
+    });
+    process.write(acpSignInRequests(route.methodId, this.deps.clientVersion ?? '0.0.0'));
+    return this.set({ agent, step: 'signing-in', url: undefined, needsCode: false, output: '' });
+  }
+
+  /** A new page an ACP sign-in printed beside its answers, to show on the card (never opened again); undefined otherwise. */
+  private acpSignInPage(agent: AgentId, printed: string, shown: string | undefined): string | undefined {
+    // Read as settled: a pipe is no terminal, so nothing wraps a printed address onto the next line.
+    const link = readSignInLink(printed, AGENT_SETUP[agent].signInHosts, 'quiet');
+    if (link.kind !== 'link' || link.url === shown) {
+      return undefined;
+    }
+    assert(link.url.startsWith('https://'), 'acpSignInPage: only an https page is shown');
+    return link.url;
+  }
+
+  /**
+   * Runs the CLI's own update, then checks the sign-in again. Whether it worked is read from the installed version
+   * afterwards (the agent's availability), never from what the command printed: a CLI installed another way can end
+   * well and change nothing. Presses made while one update runs share it.
+   */
+  private update(agent: AgentId): Promise<SetupState> {
+    const waiting = this.updates.get(agent);
+    if (waiting !== undefined) {
+      return waiting;
+    }
+    const updated = this.runUpdate(agent).finally(() => this.updates.delete(agent));
+    this.updates.set(agent, updated);
+    return updated;
+  }
+
+  private async runUpdate(agent: AgentId): Promise<SetupState> {
+    const cli = this.cli(agent);
+    const args = AGENT_SETUP[agent].update;
+    if (cli === undefined || args === undefined || this.running.has(agent)) {
+      return this.state(agent);
+    }
+    const environment = await this.agentEnvironment(agent);
+    const run = await this.collect(agent, { command: cli, args }, { timeoutMs: SETUP_LIMITS.installMsMax, environment });
+    if (run.exitCode !== 0) {
+      this.log(agent, `the update ended with code ${run.exitCode}: ${redactSignInOutput(run.output).trim()}`);
+    }
     return this.detect(agent);
   }
 
@@ -703,6 +1119,7 @@ export class AgentSetup {
       return;
     }
     this.running.delete(agent);
+    clearTimeout(this.signInWatch.get(agent)?.quiet);
     this.signInWatch.delete(agent);
     clearTimeout(running.timer);
     running.process.kill();
@@ -794,45 +1211,29 @@ function describe(command: SetupCommand): string {
 // Output readers (pure, tested on their own)
 // ---------------------------------------------------------------------------
 
-/** The first https address on an allowed host, as the CLI printed it. */
-export function signInURL(output: string, hosts: readonly string[]): string | undefined {
-  for (const match of output.matchAll(/https:\/\/[^\s"'<>\x00-\x1f]+/g)) {
-    const text = match[0].replace(/[).,;]+$/, '');
-    let url: URL;
-    try {
-      url = new URL(text);
-    } catch {
-      continue;
-    }
-    const allowed = hosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`));
-    if (allowed && url.username === '' && url.password === '') {
-      return url.href;
-    }
-  }
-  return undefined;
-}
-
 /** Whether the CLI is waiting for a code to be pasted back. */
 export function asksForCode(output: string): boolean {
   const tail = output.slice(-600);
   return /paste (the |your )?(authorization |auth )?code|enter (the |your )?(authorization |auth )?code|code here/i.test(tail);
 }
 
+/** A printed link and the lines a terminal may have wrapped it onto (signInLink.ts joins the same lines). */
+const SIGN_IN_LINK_PRINTED = new RegExp(
+  String.raw`https?://[^\s"'<>\x00-\x1f]+(?:\r?\n[ \t]*[^\s"'<>\x00-\x1f]+(?=\r?\n|$)){0,${SIGN_IN_LINK_LIMITS.wrappedLinesMax}}`,
+  'g',
+);
+
 /**
  * The CLI's words with what must not be kept left out: sign-in links (their query holds the one-time
- * state; the card offers the link by its own buttons) and anything shaped like a token or a code.
+ * state; the card offers the link by its own buttons) and anything shaped like a token or a code. A link a
+ * terminal wrapped goes with its following lines that are one unbroken run of address characters.
  */
 export function redactSignInOutput(text: string): string {
   return text
-    .replace(/https?:\/\/[^\s"'<>\x00-\x1f]+/g, '[sign-in link]')
+    .replace(SIGN_IN_LINK_PRINTED, '[sign-in link]')
     .replace(/\b(sk-ant-|sk-|ghp_|gho_|xox[bap]-)[A-Za-z0-9_-]{8,}/g, '[token]')
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [token]')
     .replace(/\b(access_token|refresh_token|id_token|code|authorization_code)(["']?\s*[:=]\s*["']?)[A-Za-z0-9._~+/=-]{8,}/gi, '$1$2[token]');
-}
-
-/** The sentence for a sign-in whose process exited with a failure: the CLI's last line when it said one, else the code. */
-export function signInStopped(exitCode: number, redactedOutput: string): string {
-  return signInStoppedText(exitCode, redactedOutput).message;
 }
 
 /** The sign-in stop as English text plus the reference the renderer translates. */
@@ -848,11 +1249,26 @@ export function signInStoppedText(exitCode: number, redactedOutput: string): Des
   return described('ai.setupError.stoppedCode', { code: exitCode });
 }
 
-export function stripTerminalCodes(text: string): string {
-  return text.replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]/g, '');
-}
-
 const NO_ACCOUNT: SetupAccount = { name: undefined, plan: undefined, email: undefined, source: 'account' };
+
+/** The disk as a local status reads it: a file's presence, and a small file's text (LOCAL_SIGN_IN_LIMITS.fileBytesMax). */
+const realSignInFiles: Pick<SignInPlace, 'fileExists' | 'readText'> = {
+  fileExists: (file) => {
+    try {
+      return fs.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  },
+  readText: (file) => {
+    try {
+      const stat = fs.statSync(file);
+      return stat.isFile() && stat.size <= LOCAL_SIGN_IN_LIMITS.fileBytesMax ? fs.readFileSync(file, 'utf8') : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+};
 
 /**
  * `claude auth status`, from normal output only (warnings go to the other stream): `loggedIn` true or false is an
@@ -957,6 +1373,57 @@ export function readCodexStatus(printed: StatusOutput): StatusReading {
   return { kind: 'signed-in', account: { ...NO_ACCOUNT, source: codexSignInSource(line) } };
 }
 
+/** The most provider names the account line shows; OpenCode's own `auth list` names the rest. */
+const OPENCODE_PROVIDER_NAMES_MAX = 3;
+
+/** Far above a real provider's name; a longer one is left out of the account line. */
+const OPENCODE_PROVIDER_NAME_CHARS_MAX = 64;
+
+/**
+ * What `opencode auth list --format json` printed (packages/cli/src/commands/handlers/auth/list.ts, v2.4.5): one entry
+ * per provider holding a credential, `{ id, name, connections }`, each connection a stored `credential` or a variable
+ * the server read. Only names and kinds are read, never a credential: the list prints none. An empty list is ready,
+ * not signed out: OpenCode offers free models with no provider connected, so the panel must let them be used, and a person
+ * who wants a provider connects it in OpenCode itself. Output that is not that shape (an older OpenCode without `--format`)
+ * says nothing.
+ */
+export function readOpenCodeStatus(printed: StatusOutput): StatusReading {
+  if (printed.exitCode !== 0) {
+    return { kind: 'unreadable' };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(printed.stdout);
+  } catch {
+    return { kind: 'unreadable' };
+  }
+  const entries = toArray(parsed);
+  if (entries === undefined) {
+    return { kind: 'unreadable' };
+  }
+  const providers = entries.flatMap((entry) => {
+    const provider = toRecord(entry);
+    const name = provider?.['name'];
+    const connections = toArray(provider?.['connections']) ?? [];
+    if (typeof name !== 'string' || connections.length === 0) {
+      return [];
+    }
+    const stored = connections.some((connection) => toRecord(connection)?.['type'] === 'credential');
+    return [{ name: name.trim(), stored }];
+  });
+  if (providers.length === 0) {
+    return entries.length === 0 ? { kind: 'signed-in', account: { ...NO_ACCOUNT, source: 'account' } } : { kind: 'unreadable' };
+  }
+  const names = providers
+    .map((provider) => provider.name)
+    .filter((name) => name !== '' && name.length <= OPENCODE_PROVIDER_NAME_CHARS_MAX)
+    .slice(0, OPENCODE_PROVIDER_NAMES_MAX);
+  assert(names.length <= OPENCODE_PROVIDER_NAMES_MAX, 'readOpenCodeStatus: the account line is bounded');
+  // Only variables the server read: a key set on the computer, as Codex's "API key configured" reads.
+  const source: SignInSource = providers.some((provider) => provider.stored) ? 'account' : 'api-key';
+  return { kind: 'signed-in', account: { ...NO_ACCOUNT, name: names.length === 0 ? undefined : names.join(', '), source } };
+}
+
 function codexSignInSource(line: string): SignInSource {
   if (/bedrock/i.test(line)) {
     return 'cloud';
@@ -976,11 +1443,6 @@ export function planName(plan: string): string {
     .join(' ');
   assert(!name.includes('@'), 'planName: a plan, not an address');
   return name;
-}
-
-/** Why a sign-in terminal did not start, in words a person can act on. */
-export function signInStartFailure(detail: string): string {
-  return signInStartFailureText(detail).message;
 }
 
 export function signInStartFailureText(detail: string): Described & { readonly messageRef: TypedMessageRef } {
@@ -1050,18 +1512,24 @@ function errorExit(error: unknown): number {
   return toRecord(error)?.['code'] === 'ENOENT' ? 127 : -1;
 }
 
+/**
+ * The hidden terminal's size. Wide, so that a CLI which wraps long lines by printing line breaks (an Ink screen does)
+ * keeps a sign-in address on one line; signInLink.ts joins wrapped lines back anyway. Claude Code 2.1.261 to 2.1.332
+ * were run at 120 and 4000 columns and print the address unbroken at both.
+ */
+export const SIGN_IN_TERMINAL_SIZE = { columns: 4000, rows: 30 } as const satisfies Record<string, number>;
+
 export async function spawnPseudoTerminal(
   command: SetupCommand,
   environment: Readonly<Record<string, string | undefined>>,
   cwd: string = os.homedir(),
 ): Promise<SetupProcess> {
-  const pty = await import('node-pty');
-  // On Windows node-pty takes the arguments as one ready command line, which is how a verbatim one is handed over.
+  const pty = await import('node-pty'); // On Windows node-pty takes the arguments as one ready command line, which is how a verbatim one is handed over.
   const args = command.argumentStyle === 'verbatim' ? command.args.join(' ') : [...command.args];
   const terminal = pty.spawn(command.command, args, {
     name: 'xterm-256color',
-    cols: 120,
-    rows: 30,
+    cols: SIGN_IN_TERMINAL_SIZE.columns,
+    rows: SIGN_IN_TERMINAL_SIZE.rows,
     cwd,
     env: definedEnvironment({ ...environment, BROWSER: 'none' }),
   });

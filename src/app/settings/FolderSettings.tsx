@@ -81,6 +81,10 @@ export interface FolderSettingsProps {
   readonly pages?: { readonly folder: string; readonly configFile: string | undefined };
   /** Opens a project file in the code panel; the tab's "Open …" links need it. */
   readonly onOpenFile?: (rel: string) => void;
+  /** Surfaces toast notifications for setup actions like copying or sending the prompt. */
+  readonly showToast?: (message: string, kind: 'success' | 'error' | 'info') => void;
+  /** Closes the surrounding Settings modal after sending a setup prompt to the AI panel. */
+  readonly onCloseSettings?: () => void;
 }
 
 export function FolderSettings(props: FolderSettingsProps) {
@@ -99,6 +103,8 @@ export function FolderSettings(props: FolderSettingsProps) {
         <ProjectSetupDialog
           mode="settings"
           projectPath={props.projectPath}
+          {...(props.showToast === undefined ? {} : { showToast: props.showToast })}
+          {...(props.onCloseSettings === undefined ? {} : { onPromptSent: props.onCloseSettings })}
           onClose={() => setReviewing(false)}
           onSaved={() => {
             setSetupVersion((version) => version + 1);
@@ -299,7 +305,7 @@ function FolderRow(props: {
         <KindIcon kind={props.kind} />
         <FolderTitle label={label} customized={props.customized} busy={props.busy} onReset={props.onReset} />
         <div className="app-folder-actions">
-          <button type="button" disabled={props.busy} onClick={props.onAdd} title={translate('settings.folders.addTip', { roots })}>
+          <button type="button" disabled={props.busy} onClick={props.onAdd} data-tooltip={translate('settings.folders.addTip', { roots })}>
             <PlusIcon size={12} />
             <span>{translate('settings.folders.add')}</span>
           </button>
@@ -328,7 +334,7 @@ function FolderRow(props: {
 /**
  * A row's title. At its defaults it is plain; once changed it is the app's blue
  * set label (ResetLabel, as CMS filters and style properties use), and clicking
- * it offers "Reset to default". The colour alone says the row was changed.
+ * it offers "Reset to default". The color alone says the row was changed.
  */
 export function FolderTitle(props: { readonly label: string; readonly customized: boolean; readonly busy: boolean; readonly onReset: () => void }) {
   return (

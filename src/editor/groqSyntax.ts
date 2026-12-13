@@ -6,7 +6,7 @@
 // as far as it can be and never loses a clause it was not understood in.
 
 import { assert } from '../../shared/core/assert';
-import { isDateValue, isDocumentId, isFieldPath, isItemId, LOOP_QUERY_LIMITS, type LoopCondition, type LoopLiteral, type LoopSort } from './loopQuery';
+import { GROQ_OPEN_END, isDateValue, isDocumentId, isFieldPath, isItemId, type LoopCondition, type LoopLiteral, type LoopSort } from './loopQuery';
 
 export interface GroqReading {
   readonly type: string;
@@ -20,13 +20,11 @@ export interface GroqReading {
   readonly projection: string | undefined;
 }
 
-const GROQ_CHARS_MAX = 50_000;
+// Where earlier versions ended a slice that only skipped a start; still read as open-ended.
+const GROQ_OPEN_END_BEFORE = 110_000;
 
 /** The query's parts, or undefined when its outer shape is not a list of one type. */
 export function readGroq(text: string): GroqReading | undefined {
-  if (text.length > GROQ_CHARS_MAX) {
-    return undefined;
-  }
   // Parameters (`$slug`) need values the fetch passes; those queries stay custom.
   if (/\$[A-Za-z_]/.test(stripStrings(text))) {
     return undefined;
@@ -74,7 +72,7 @@ function readFilter(text: string): FilterReading | undefined {
       rest.push(clause);
     }
   }
-  if (type === undefined || rest.length > LOOP_QUERY_LIMITS.conditionsMax) {
+  if (type === undefined) {
     return undefined;
   }
   // `_type == "x" && _id in ["a", "b"]`: picked documents, nothing else asked.
@@ -86,7 +84,7 @@ function readFilter(text: string): FilterReading | undefined {
   const only = rest[0];
   const inner = only === undefined || rest.length !== 1 ? undefined : unwrapped(only);
   const alternatives = inner === undefined ? [] : splitTop(inner, '||');
-  if (alternatives.length > 1 && alternatives.length <= LOOP_QUERY_LIMITS.conditionsMax) {
+  if (alternatives.length > 1) {
     return { type, match: 'any', conditions: alternatives.map(readCondition) };
   }
   return { type, match: 'all', conditions: rest.map(readCondition) };
@@ -119,17 +117,18 @@ function readTail(text: string): TailReading | undefined {
   if (slice) {
     const start = Number(slice[1]);
     const end = Number(slice[3]) + (slice[2] === '..' ? 1 : 0);
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start || start > LOOP_QUERY_LIMITS.offsetMax) {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start) {
       return undefined;
     }
     offset = start;
-    limit = end - start > LOOP_QUERY_LIMITS.limitMax ? undefined : end - start;
+    const open = start > 0 && (end === GROQ_OPEN_END || end === GROQ_OPEN_END_BEFORE);
+    limit = open ? undefined : end - start;
     rest = rest.slice(slice[0].length).trim();
   }
   if (rest === '') {
     return { sorts, offset, limit, projection: undefined };
   }
-  if (!rest.startsWith('{') || matching(rest, 0) !== rest.length - 1 || rest.length > LOOP_QUERY_LIMITS.projectionCharsMax) {
+  if (!rest.startsWith('{') || matching(rest, 0) !== rest.length - 1) {
     return undefined; // A projection before the order, a pipe after it, or a single document.
   }
   return { sorts, offset, limit, projection: rest };
@@ -137,9 +136,6 @@ function readTail(text: string): TailReading | undefined {
 
 function readOrder(text: string): readonly LoopSort[] | undefined {
   const keys = splitTop(text, ',');
-  if (keys.length > LOOP_QUERY_LIMITS.sortsMax) {
-    return undefined;
-  }
   const sorts: LoopSort[] = [];
   for (const key of keys) {
     const match = /^([A-Za-z_][\w.]*)(?:\s+(asc|desc))?$/i.exec(key);
@@ -260,7 +256,7 @@ function literalOf(form: 'reference' | 'value', text: string | undefined, number
     return text !== undefined && isDocumentId(text) ? { kind: 'reference', id: text } : undefined;
   }
   if (text !== undefined) {
-    return text.length <= LOOP_QUERY_LIMITS.valueCharsMax ? { kind: 'text', text } : undefined;
+    return { kind: 'text', text };
   }
   const value = Number(number);
   return Number.isFinite(value) ? { kind: 'number', number: value } : undefined;
@@ -270,10 +266,22 @@ function literalOf(form: 'reference' | 'value', text: string | undefined, number
 export function groqStringValue(literal: string): string | undefined {
   const quote = literal.charAt(0);
   if (quote === "'") {
-    const body = literal.slice(1, -1).replace(/\\'/g, "'").replace(/"/g, '\\"');
+    // One pass over escape pairs and bare double quotes: an escape is read whole, so the backslash of `\\` never pairs
+    // with the character after it, and only a bare `"` gains the backslash JSON needs.
+    const body = literal.slice(1, -1).replace(/\\[\s\S]|"/g, (token) => groqToJSONToken(token));
     return parseJSONString(`"${body}"`);
   }
   return quote === '"' ? parseJSONString(literal) : undefined;
+}
+
+// A single-quoted GROQ token as it reads inside a double-quoted JSON string.
+function groqToJSONToken(token: string): string {
+  if (token === '"') {
+    return '\\"';
+  }
+  assert(token.startsWith('\\'), 'groqToJSONToken: a token is a quote or an escape pair');
+  assert(token.length === 2, 'groqToJSONToken: an escape pair is two characters');
+  return token === "\\'" ? "'" : token;
 }
 
 function parseJSONString(text: string): string | undefined {
@@ -292,9 +300,6 @@ function pickedIds(clause: string): readonly string[] | undefined {
     return undefined;
   }
   const items = splitTop(list, ',');
-  if (items.length > LOOP_QUERY_LIMITS.selectionMax) {
-    return undefined;
-  }
   const ids: string[] = [];
   for (const item of items) {
     const id = groqStringValue(item);

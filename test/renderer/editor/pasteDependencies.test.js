@@ -282,6 +282,15 @@ test('a paste inside the file it was copied from is the ordinary paste', () => {
   assert.equal(plan.kind, 'same-file');
 });
 
+test('a name with a `$` declared in a file that does not parse blocks the paste', () => {
+  for (const name of ['$total', 'total$', 'total']) {
+    const copied = sourceOf(`---\n---\n<div>{${name}}</div>\n`, component);
+    const source = { ...copied.source, frontmatter: `const ${name} = 1;\nconst broken = (;` };
+    const plan = modules.planPaste(copied.node, source, modules.pasteTargetOf(model('<main />\n'), page));
+    assert.ok(JSON.stringify(plan).includes('"unreadable"'), `${name}: ${JSON.stringify(plan)}`);
+  }
+});
+
 test('names and placeholders', () => {
   assert.equal(modules.freeName('title', new Set(['title', 'title2'])), 'title3');
   assert.equal(modules.freeName('title', new Set()), 'title');
@@ -291,10 +300,10 @@ test('names and placeholders', () => {
   assert.equal(modules.placeholderFor('items', 'otheritems.map(x)'), "''", 'Only the name itself counts');
 });
 
-test('the What changed list says each thing in plain words, bounded', () => {
+test('the What changed list says every change in plain words, however many there are', () => {
   const translate = (key, params) => `${key}:${JSON.stringify(params ?? {})}`;
-  const many = Array.from({ length: 60 }, (_, index) => ({ kind: 'style', selector: `.c${index}` }));
+  const many = Array.from({ length: 5_000 }, (_, index) => ({ kind: 'style', selector: `.c${index}` }));
   const lines = modules.pasteChangeLines(many, translate);
-  assert.equal(lines.length, 41);
-  assert.match(lines[40], /editor\.paste\.change\.more:\{"count":20\}/);
+  assert.equal(lines.length, 5_000);
+  assert.match(lines[4_999], /editor\.paste\.change\.style:\{"selector":"\.c4999"\}/);
 });

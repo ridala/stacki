@@ -1,3 +1,4 @@
+import { PLATFORM_LIMITS } from '../../shared/core/limits';
 import { spawn } from 'node:child_process';
 import { PUBLISH_LIMITS } from '../../shared/properties/publishConfig';
 import type { PublishConfig } from '../../shared/properties/publishConfig';
@@ -7,17 +8,20 @@ import { checkWorkerReady, withWorkerAccount } from './publishWorkerConfig';
 import { described, type Described } from '../../shared/properties/i18n/messageRef';
 import { ok, type Result } from '../../shared/core/result';
 import { netlifyEnvironment, publishEnvironment } from './publishEnvironment';
+import { checkDeployScript } from './publishCustom';
 import { deployNetlify, netlifyBuildPlan } from './publishNetlifyDeploy';
 import { DescribedError } from '../../shared/properties/describedError';
 
 export { publishEnvironment };
 
-export async function runPublishScripts(root: string, scripts: readonly string[], environment: Readonly<Record<string, string>> = {}): Promise<void> {
-  if (scripts.length > PUBLISH_LIMITS.hooksMax) {
-    throw new DescribedError(described('publish.command.hooksLimit'));
-  }
+export async function runPublishScripts(
+  root: string,
+  scripts: readonly string[],
+  environment: Readonly<Record<string, string>> = {},
+  withheld: readonly string[] = [],
+): Promise<void> {
   for (const script of scripts) {
-    await runPublishCommand(root, { ...scriptCommand(script), environment });
+    await runPublishCommand(root, { ...scriptCommand(script), environment, withheld });
   }
 }
 
@@ -26,6 +30,10 @@ export async function runPublishScripts(root: string, scripts: readonly string[]
  * uses checkWorkerReady, the same check Add Worker ends with, so setup and Publish cannot disagree about a site.
  */
 export async function checkHostingReady(root: string, config: PublishConfig): Promise<Result<void, Described>> {
+  if (config.customHosting?.deploy === 'script') {
+    const script = await checkDeployScript(root, config.customHosting.script);
+    return script.ok ? ok(undefined) : script;
+  }
   if (config.hosting.provider === 'cloudflare-workers') {
     const ready = await checkWorkerReady(root);
     return ready.ok ? ok(undefined) : ready;
@@ -37,7 +45,12 @@ export async function checkHostingReady(root: string, config: PublishConfig): Pr
   return ok(undefined);
 }
 
-export async function deployHosting(root: string, config: PublishConfig): Promise<void> {
+export async function deployHosting(root: string, config: PublishConfig, environment: Readonly<Record<string, string>> = {}): Promise<void> {
+  if (config.customHosting?.deploy === 'script') {
+    // The same contract as the publish hooks: a package.json script by name, never a command from the settings file.
+    await runPublishScripts(root, [config.customHosting.script], environment);
+    return;
+  }
   if (config.hosting.provider === 'none') {
     throw new DescribedError(described('error.publish.chooseHosting'));
   }
@@ -74,8 +87,12 @@ export async function runPublishCommandOutput(root: string, command: ExecutableC
 
 async function runPublishProcess(root: string, command: ExecutableCommand, output: 'keep' | 'discard'): Promise<string> {
   const resolved = resolvePublishExecutable(root, command);
+  const inherited = command.executable === 'netlify' ? netlifyEnvironment() : publishEnvironment();
+  for (const name of command.withheld ?? []) {
+    delete inherited[name];
+  }
   const environment = {
-    ...(command.executable === 'netlify' ? netlifyEnvironment() : publishEnvironment()),
+    ...inherited,
     ...command.environment,
     CI: 'true',
     NO_COLOR: '1',
@@ -95,7 +112,7 @@ async function runPublishProcess(root: string, command: ExecutableCommand, outpu
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     // Logs may contain credentials from third-party hooks. Keep them out of IPC and UI errors.
-    let outputBytes = 0;
+    let keptBytes = 0;
     const printed: Buffer[] = [];
     let failure: Described | undefined;
     const stop = (problem: Described) => {
@@ -103,20 +120,19 @@ async function runPublishProcess(root: string, command: ExecutableCommand, outpu
       stopPublishProcess(child.pid);
       child.kill('SIGKILL');
     };
-    const collect = (chunk: Buffer) => {
-      outputBytes += chunk.length;
-      if (outputBytes > PUBLISH_LIMITS.outputBytesMax) {
-        stop(described('publish.command.outputLimit'));
-      }
-    };
+    // A build may log a line per page, so output is read and dropped however long it is. Only what is kept as the
+    // command's answer is held, up to what one string can hold.
     child.stdout.on('data', (chunk: Buffer) => {
-      collect(chunk);
-      // Bounded by the same output limit, which stops the command before more is kept.
       if (output === 'keep' && failure === undefined) {
-        printed.push(chunk);
+        keptBytes += chunk.length;
+        if (keptBytes > PLATFORM_LIMITS.stringUnitsMax) {
+          stop(described('publish.command.outputLimit'));
+        } else {
+          printed.push(chunk);
+        }
       }
     });
-    child.stderr.on('data', collect);
+    child.stderr.resume();
     const timer = setTimeout(() => stop(described('publish.command.timeLimit')), PUBLISH_LIMITS.commandTimeoutMs);
     child.once('error', () => {
       clearTimeout(timer);

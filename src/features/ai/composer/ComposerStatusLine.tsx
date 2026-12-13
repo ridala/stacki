@@ -8,15 +8,15 @@
 // first frame is right) and a pick only changes what is remembered. A live chat changes a setting by asking
 // the agent, and that change is remembered too once it went through. "Reset to defaults" forgets the set.
 import { AGENT_IDS, type AgentId } from '../../../../shared/properties/ai/agentIds';
-import { AGENT_PRESENTATION } from '../../../../shared/properties/ai/agentPresentation';
 import type { ChatId, ChatOption } from '../../../../shared/properties/ai/chatModel';
 import { usableSettings } from '../../../../shared/properties/ai/rememberedSettings';
 import { agentBadge } from '../agentSwitch';
 import { rememberChoice, resetRememberedSettings, setChatOption, type AiState } from '../aiStore';
+import { useCliUpdate } from './useCliUpdate';
 import type { ChatView } from '../chatReducer';
 import { AccountMenu } from './AccountMenu';
 import { ContextRing } from './ContextRing';
-import { optionById, type ComposerSettings } from './composerSettings';
+import { modeOption, type ComposerSettings } from './composerSettings';
 import { ModeMenu } from './ModeMenu';
 import { ModelMenu } from './ModelMenu';
 import { SignInChip } from './SignInChip';
@@ -58,10 +58,22 @@ export function ComposerStatusLine({
       return badge === undefined ? [] : [[id, badge]];
     }),
   );
-  const settings: ComposerSettings = { agent, chat: chatId, started, running, options, pick, reset, canReset: rememberedForAgent.length > 0, agentBadges };
+  const cliUpdate = useCliUpdate(state, agent);
+  const settings: ComposerSettings = {
+    agent,
+    chat: chatId,
+    started,
+    running,
+    options,
+    pick,
+    reset,
+    canReset: rememberedForAgent.length > 0,
+    agentBadges,
+    ...(cliUpdate === undefined ? {} : { cliUpdate }),
+  };
   const summary = state.chats.find((candidate) => candidate.id === chatId);
   const usage = view.usage ?? summary?.context;
-  const modeKnown = optionById(options, AGENT_PRESENTATION[agent].modes.optionId) !== undefined;
+  const modeKnown = modeOption(settings) !== undefined;
   return (
     <div className="ai-status-line">
       <ModelMenu settings={settings} />

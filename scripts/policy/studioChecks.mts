@@ -5,12 +5,25 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { runChild, type ChildResult } from './child.mts';
+import { POLICY_LIMITS } from './limits.mts';
 
 const STUDIO_SUITES_PER_BATCH = 20;
 const STUDIO_BATCHES_MAX = 50;
 
 export function studioAffected(files: readonly string[]): boolean {
   return files.some((file) => /^(studio|src|shared|electron)\//.test(file));
+}
+
+/**
+ * Whether a check of these files runs Studio's whole check: only at a finish or a commit (`whole`),
+ * and only when the files are what Studio is built from. After each agent edit (`skip`) it waits
+ * for the finish, which checks every changed file (decision D9, docs/engineering-plan.md).
+ */
+export function studioCheckWanted(files: readonly string[], scope: 'whole' | 'skip'): boolean {
+  if (scope === 'skip') {
+    return false;
+  }
+  return studioAffected(files);
 }
 
 export function checkStudio(root: string, format: 'write' | 'check'): ChildResult {
@@ -47,7 +60,9 @@ function verifyStudio(root: string): number {
   assert(batches.length <= STUDIO_BATCHES_MAX, 'verifyStudio: too many Studio test batches');
   const full = process.argv.includes('--full') ? [...batches, [tsx, 'scripts/build.ts']] : [];
   for (const argumentsList of [...commands, ...full]) {
-    const result = runChild(process.execPath, argumentsList, { cwd });
+    // A test batch has its own, longer limit: a slow runner needs minutes for the suites, which the 300 s limit cut off.
+    const timeoutMs = batches.includes(argumentsList) ? POLICY_LIMITS.studioBatchTimeoutMsMax : POLICY_LIMITS.childTimeoutMsMax;
+    const result = runChild(process.execPath, argumentsList, { cwd, timeoutMs });
     process.stdout.write(result.stdout);
     process.stderr.write(result.stderr);
     if (result.status !== 0) {

@@ -9,7 +9,9 @@ import { addCause, causeFromServerError, type AttentionCause } from './attention
 import { parseMessageRef } from '../../../vendor/stacki/shared/core/i18n/messageReference';
 import { receiveSharedPublish } from '../publishing/sharedPublish';
 import { reportActionToast } from '../../../vendor/stacki/src/ui/errorNotices';
-import { getEditorRole, subscribeRole } from '../roles/roleStore';
+import { noteToastEvent } from '../../../vendor/stacki/src/ui/toastRelevance';
+import { getEditorRole, getStudioRole, subscribeRole } from '../roles/roleStore';
+import { assertClientEditorEdit, clientActionRefusal } from '../roles/clientEditorGate';
 import { assertClientAction, assertClientSourceChange } from '../roles/clientPolicy';
 import { occurrenceOf, parsePeer, type Peer } from './presence';
 import { selectionOwner } from './selectionLock';
@@ -20,6 +22,8 @@ import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { useEffect, useState } from 'react';
 import { record, string, textChange } from '../../shared/validation';
+import { isDataFile, messageCharsMax, sourceFits } from '../../shared/dataFileLimit';
+import { dataFileTooLargeText } from '../cms/cmsSaveLimit';
 import type { Edit, TreeAction } from '../source/source';
 
 export const LOCAL = Symbol('local');
@@ -210,7 +214,8 @@ export class SharedDocument {
   }
   private receive(event: MessageEvent) {
     try {
-      const message = record(JSON.parse(string(event.data, 12_000_000)));
+      // A data file's whole draft can arrive in one message, so its bound is the data-file one (dataFileLimit.ts).
+      const message = record(JSON.parse(string(event.data, messageCharsMax(this.file))));
       if (this.receiveSignal(message)) {
         return;
       }
@@ -366,7 +371,7 @@ export class SharedDocument {
     if (ownAction) {
       this.undo.stopCapturing();
     }
-    Y.applyUpdate(this.doc, decode(string(message['update'], 12_000_000)), ownAction ? STRUCTURE : 'remote');
+    Y.applyUpdate(this.doc, decode(string(message['update'], messageCharsMax(this.file))), ownAction ? STRUCTURE : 'remote');
     if (ownAction) {
       this.undo.stopCapturing();
     }
@@ -388,6 +393,10 @@ export class SharedDocument {
     }
     this.page = page;
     this.occurrence = occurrence;
+    if (selection !== this.selected) {
+      // A toast about a field of the element that was selected leaves with it (toastRelevance.ts).
+      noteToastEvent('selection');
+    }
     this.selection = this.selected = selection;
     this.selectedOccurrence = occurrence;
     this.send({
@@ -458,10 +467,20 @@ export class SharedDocument {
     if (!this.ready || !this.canEdit(this.selection)) {
       return;
     }
-    if (getEditorRole() === 'client') {
-      const source = this.text.toString();
-      assertClientSourceChange(this.file, source, source.slice(0, edit.start) + edit.text + source.slice(edit.end));
+    const source = this.text.toString();
+    const next = source.slice(0, edit.start) + edit.text + source.slice(edit.end);
+    // A data file over its limit is refused before the edit is shared, with the sentence the server would send (dataFileLimit.ts).
+    // Every other file keeps the server's own check.
+    if (isDataFile(this.file)) {
+      if (!sourceFits(this.file, next)) {
+        reportActionToast(dataFileTooLargeText(), 'error', []);
+        return;
+      }
     }
+    if (getEditorRole() === 'client') {
+      assertClientSourceChange(this.file, source, next);
+    }
+    assertClientEditorEdit(getStudioRole(), this.file, source, next);
     const previous = this.text.toString().slice(edit.start, edit.end);
     const minimal = textChange(previous, edit.text);
     this.doc.transact(() => {
@@ -489,6 +508,10 @@ export class SharedDocument {
         throw new Error(studioTranslate('studio.collab.sourceProtected'));
       }
       assertClientAction(this.text.toString(), action);
+    }
+    const refused = clientActionRefusal(getStudioRole(), this.file, this.text.toString(), action);
+    if (refused !== undefined) {
+      throw refused;
     }
     if ('node' in action && !this.canEdit(action.node)) {
       return false;
@@ -546,6 +569,8 @@ export class SharedDocument {
     }
   }
   close() {
+    // The document's toasts (an Undo for one of its steps) end with it (toastRelevance.ts).
+    noteToastEvent('document');
     this.cursors.reset();
     this.stopRoleCapture();
     this.closed = true;

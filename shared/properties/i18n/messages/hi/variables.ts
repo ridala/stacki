@@ -58,6 +58,9 @@ export const messages = {
   'variables.panel.allFiles': 'सभी फ़ाइलें',
   'variables.panel.cssVariables': 'CSS वेरिएबल',
   'variables.panel.empty': 'इस प्रोजेक्ट की स्टाइलशीट या {tag} टैग में कोई CSS कस्टम प्रॉपर्टी नहीं मिली।',
+  'variables.panel.view': 'फ़ाइल दृश्य',
+  'variables.panel.viewList': 'सूची',
+  'variables.panel.viewTree': 'ट्री',
   'variables.saved': 'सहेजा गया',
   'variables.scope.page': 'यह पेज',
   'variables.scope.pageDetail': 'इस पेज के {tag} में घोषित है, इसलिए सिर्फ़ इसी पेज पर लागू होता है।',
@@ -87,4 +90,10 @@ export const messages = {
   'variables.undo.variable': 'वेरिएबल',
   'variables.visibility.blocked': 'वेरिएबल सुझाव फ़िल्टर नहीं हो रहे: {detail} उस फ़ाइल को ओवरराइट होने से बचाने के लिए छिपाना रोक दिया गया है।',
   'variables.visibility.saveFailed': 'कौन-से वेरिएबल छिपे हैं, यह सहेजा नहीं जा सका: {detail}',
+  'variables.error.libraryReadOnly': 'लाइब्रेरी की डिफ़ॉल्ट शैलियाँ केवल पढ़ने के लिए हैं। स्थानीय ओवरराइड सहेजने के लिए कोई मान संपादित करें।',
+  'variables.source.library': 'डिफ़ॉल्ट',
+  'variables.source.libraryDetail':
+    'इस लाइब्रेरी के डिफ़ॉल्ट मान। किसी मान को संपादित करने से node_modules बदले बिना आपकी स्टाइलशीट में स्थानीय ओवरराइड सहेजा जाता है।',
+  'variables.source.workspace': 'साझा',
+  'variables.source.workspaceDetail': 'साझा वर्कस्पेस पैकेज से आयात किया गया।',
 } as const satisfies CatalogOf<MessageKey>;

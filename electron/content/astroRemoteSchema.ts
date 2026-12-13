@@ -17,9 +17,11 @@
 // was, so it is left out of the form, and its value stays in the file untouched:
 // a write sets one top-level field and never the whole entry.
 
+import { csvFieldTypeOfPattern } from '../../shared/properties/cmsSources/csvFields';
 import { assert } from '../../shared/core/assert';
 import { toArray, toRecord } from '../../shared/core/record';
-import { REMOTE_SCHEMA_LIMITS, type RemoteOption, type RemoteRule, type RemoteSchemaField, type RemoteType } from '../../shared/properties/cmsRemoteSchema';
+import { parseVideoFile, type RemoteOption, type RemoteRule, type RemoteSchemaField, type RemoteType } from '../../shared/properties/cmsRemoteSchema';
+import { VIDEO_DEFAULT_FILE } from '../../shared/properties/mediaHosting';
 
 /** Each collection's entries as a reference to it offers them: id and title. */
 export type ReferenceTargets = ReadonlyMap<string, readonly RemoteOption[]>;
@@ -30,8 +32,7 @@ export function astroSchemaFields(schema: unknown, targets: ReferenceTargets): r
   if (root === undefined) {
     return [];
   }
-  const fields = objectFields(root, { root, targets, depth: 0 });
-  assert(fields.length <= REMOTE_SCHEMA_LIMITS.fieldsMax, 'A collection maps to bounded fields');
+  const fields = objectFields(root, { root, targets, open: new Map() });
   assert(new Set(fields.map((field) => field.name)).size === fields.length, 'Names are unique');
   return fields;
 }
@@ -40,10 +41,9 @@ export function astroSchemaFields(schema: unknown, targets: ReferenceTargets): r
 export function referencedCollections(schema: unknown): readonly string[] {
   const found = new Set<string>();
   const pending: unknown[] = [schema];
-  // Every node is visited once; the schema is bounded data from the config reader.
-  for (let visited = 0; pending.length > 0 && visited < REMOTE_SCHEMA_LIMITS.valueNodesMax;) {
+  // The schema is JSON from the config reader, a finite tree, so every node is visited once.
+  while (pending.length > 0) {
     const node = pending.pop();
-    visited += 1;
     const value = toRecord(node);
     const items = toArray(node);
     if (items !== undefined) {
@@ -56,14 +56,14 @@ export function referencedCollections(schema: unknown): readonly string[] {
       pending.push(...Object.values(value));
     }
   }
-  assert(found.size <= REMOTE_SCHEMA_LIMITS.valueNodesMax, 'Targets are bounded by the nodes read');
   return [...found];
 }
 
 interface MapContext {
   readonly root: Readonly<Record<string, unknown>>;
   readonly targets: ReferenceTargets;
-  readonly depth: number;
+  /** The groups and lists being mapped, by their schema node: a type that holds itself maps to itself. */
+  readonly open: Map<SchemaNode, RemoteType>;
 }
 
 type SchemaNode = Readonly<Record<string, unknown>>;
@@ -73,9 +73,6 @@ function objectFields(node: SchemaNode, context: MapContext): RemoteSchemaField[
   const required = new Set((toArray(node['required']) ?? []).filter(isString));
   const fields: RemoteSchemaField[] = [];
   for (const [name, property] of Object.entries(properties)) {
-    if (fields.length >= REMOTE_SCHEMA_LIMITS.fieldsMax) {
-      break;
-    }
     const field = fieldOf(name, toRecord(property), { listed: required.has(name) }, context);
     if (field !== undefined) {
       fields.push(field);
@@ -85,7 +82,7 @@ function objectFields(node: SchemaNode, context: MapContext): RemoteSchemaField[
 }
 
 function fieldOf(name: string, property: SchemaNode | undefined, placement: { readonly listed: boolean }, context: MapContext): RemoteSchemaField | undefined {
-  if (property === undefined || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name)) {
+  if (property === undefined || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) {
     return undefined;
   }
   const { node, nullable } = unwrapNullable(property);
@@ -99,7 +96,7 @@ function fieldOf(name: string, property: SchemaNode | undefined, placement: { re
   return {
     name,
     title: labelize(name),
-    description: description.slice(0, REMOTE_SCHEMA_LIMITS.descriptionCharsMax),
+    description,
     required,
     rules: rulesOf(node, type, { required }),
     type,
@@ -108,16 +105,23 @@ function fieldOf(name: string, property: SchemaNode | undefined, placement: { re
 
 // The control for one schema node, or undefined when none writes it faithfully.
 function typeOf(name: string, input: SchemaNode, context: MapContext): RemoteType | undefined {
-  if (context.depth >= REMOTE_SCHEMA_LIMITS.typeDepthMax) {
-    return undefined;
-  }
   const node = dereferenced(input, context.root);
   if (node === undefined) {
     return undefined;
   }
+  const open = context.open.get(node);
+  if (open !== undefined) {
+    return open;
+  }
   const reference = node['astroReference'];
   if (typeof reference === 'string') {
     return { kind: 'string', options: context.targets.get(reference) ?? [] };
+  }
+  // A video field, marked in the site's own schema: `z.string().meta({ stackiVideo: true })`, or the file its link
+  // names, `stackiVideo: 'play_1080p.mp4'`. A mark that names no plain file falls back to the default.
+  const video = node['stackiVideo'];
+  if (node['type'] === 'string' && (video === true || typeof video === 'string')) {
+    return { kind: 'string', options: [], video: { file: videoFileOf(video) } };
   }
   if (node['astroImage'] === true) {
     return { kind: 'string', options: [], asset: 'image' };
@@ -128,6 +132,15 @@ function typeOf(name: string, input: SchemaNode, context: MapContext): RemoteTyp
   const choices = toArray(node['enum']);
   if (choices !== undefined) {
     return enumType(choices);
+  }
+  // A CSV source's number and true/false columns are text on disk, read by the loader's csvNumber and csvBoolean,
+  // which JSON Schema shows by their patterns (cmsSources/csvFields.ts): they are edited as what they stand for.
+  const csvType = csvFieldTypeOfPattern(node['pattern']);
+  if (csvType === 'number') {
+    return { kind: 'number', options: [] };
+  }
+  if (csvType === 'boolean') {
+    return { kind: 'boolean', options: [] };
   }
   switch (node['type']) {
     case 'string':
@@ -167,7 +180,7 @@ const LONG_KEYS = /^(description|summary|bio|excerpt|abstract|intro|body|content
 function enumType(choices: readonly unknown[]): RemoteType | undefined {
   const values = choices.filter(isString);
   // An enum of numbers or mixed values has no string choice that writes it back.
-  if (values.length !== choices.length || values.length > REMOTE_SCHEMA_LIMITS.optionsMax) {
+  if (values.length !== choices.length) {
     return undefined;
   }
   return { kind: 'string', options: values.map((value) => ({ title: labelize(value), value })) };
@@ -178,8 +191,16 @@ function arrayType(name: string, node: SchemaNode, context: MapContext): RemoteT
   if (items === undefined) {
     return undefined;
   }
-  const member = typeOf(name, unwrapNullable(items).node, { ...context, depth: context.depth + 1 });
-  return member === undefined ? undefined : { kind: 'array', of: [member] };
+  const of: RemoteType[] = [];
+  const type: RemoteType = { kind: 'array', of };
+  context.open.set(node, type);
+  const member = typeOf(name, unwrapNullable(items).node, context);
+  context.open.delete(node);
+  if (member === undefined) {
+    return undefined;
+  }
+  of.push(member);
+  return type;
 }
 
 function objectType(name: string, node: SchemaNode, context: MapContext): RemoteType | undefined {
@@ -187,8 +208,14 @@ function objectType(name: string, node: SchemaNode, context: MapContext): Remote
   if (toRecord(node['properties']) === undefined) {
     return undefined;
   }
-  const fields = objectFields(node, { ...context, depth: context.depth + 1 });
-  return fields.length === 0 ? undefined : { kind: 'object', name, fields };
+  const fields: RemoteSchemaField[] = [];
+  const type: RemoteType = { kind: 'object', name, fields };
+  context.open.set(node, type);
+  for (const field of objectFields(node, context)) {
+    fields.push(field);
+  }
+  context.open.delete(node);
+  return fields.length === 0 ? undefined : type;
 }
 
 function rulesOf(node: SchemaNode, type: RemoteType, presence: { readonly required: boolean }): RemoteRule[] {
@@ -214,7 +241,6 @@ function rulesOf(node: SchemaNode, type: RemoteType, presence: { readonly requir
   if (type.kind === 'email') {
     rules.push({ level: 'error', kind: 'email' });
   }
-  assert(rules.length <= REMOTE_SCHEMA_LIMITS.rulesMax, 'A field states few rules');
   return rules;
 }
 
@@ -246,7 +272,7 @@ function unwrapNullable(node: SchemaNode): {
   return { node: { ...only, default: node['default'] ?? only['default'] }, nullable: true };
 }
 
-// A `$ref` into the root's `$defs`, followed once; a recursive type stops at the depth bound.
+// A `$ref` into the root's `$defs`, followed once; a recursive type is met again as an open one (`typeOf`).
 function dereferenced(node: SchemaNode, root: SchemaNode): SchemaNode | undefined {
   const reference = node['$ref'];
   if (typeof reference !== 'string') {
@@ -268,5 +294,17 @@ export function labelize(key: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
-  return (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, REMOTE_SCHEMA_LIMITS.titleCharsMax);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+// The file a video mark names: `true` takes the default, a plain file name is kept, anything else falls back.
+function videoFileOf(mark: unknown): string {
+  if (typeof mark !== 'string') {
+    return VIDEO_DEFAULT_FILE;
+  }
+  try {
+    return parseVideoFile(mark);
+  } catch {
+    return VIDEO_DEFAULT_FILE;
+  }
 }

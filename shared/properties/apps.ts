@@ -8,12 +8,14 @@
 //
 // The bounds live here, beside the parsers that enforce them (AGENTS.md §10):
 // no other module answers to them.
+import { PLATFORM_LIMITS } from '../core/limits';
 import { parseAppCommands, parseShortcutClaims, type AppCommand } from './appShortcuts';
 import { parseAppSettingDeclarations, type AppSettingDeclaration } from './appSettings';
 import { parseAppPermissionDeclarations, type AppPermissionDeclaration } from './appPermissions';
 import { parseSecretsAllowlist, type AppSecretAllowance } from './appSecrets';
 import { parseAppAuthProviders, parseAppNetwork, type AppAuthProvider, type AppNetworkHost } from './appAuth';
 import { assert } from '../core/assert';
+import { errorMessage } from '../core/errorText';
 import { record, text } from '../core/boundary';
 import { toArray } from '../core/record';
 import { parseGitHubLogin } from './projectRoles';
@@ -38,8 +40,8 @@ export const APP_LIMITS = {
   nameCharsMax: 60,
   descriptionCharsMax: 280,
   versionCharsMax: 32,
-  /** Installed apps in one project. */
-  appsMax: 50,
+  /** Installed apps in one project: however many it installs (AGENTS.md rule 11). */
+  appsMax: PLATFORM_LIMITS.arrayLengthMax,
   /** What a waiting update adds that the installed version lacked (`appManifestAdditions`), at most this many lines. */
   updateAdditionsMax: 64,
   updateAdditionCharsMax: 160,
@@ -56,8 +58,8 @@ export const APP_LIMITS = {
   pathDepthMax: 8,
   /** The manifest file's own size. */
   manifestBytesMax: 16 * 1024,
-  /** The lockfile's size: 50 apps of about 1 KiB each, with room. */
-  lockBytesMax: 256 * 1024,
+  /** The lockfile: it grows with the apps the project installs, so only the string ceiling bounds it. */
+  lockBytesMax: PLATFORM_LIMITS.stringUnitsMax,
   /**
    * The manifest's `window.width` and `window.height`. In panel mode the side panel
    * also clamps the width to its own range (ResizablePanel.tsx: 260 to 600 pixels).
@@ -394,7 +396,7 @@ export function parseSha256(input: unknown): string {
   return value;
 }
 
-function boundedText(input: unknown, charsMax: number, what: string): string {
+export function boundedText(input: unknown, charsMax: number, what: string): string {
   const value = text(input).trim();
   if (value.length === 0) {
     throw new Error(`${what} is empty`);
@@ -1092,17 +1094,6 @@ export function parseAppSummary(input: unknown): AppSummary {
   return { manifest, lock };
 }
 
-export function parseAppSummaries(input: unknown): readonly AppSummary[] {
-  const items = toArray(input);
-  if (items === undefined) {
-    throw new Error('Expected a list of apps');
-  }
-  if (items.length > APP_LIMITS.appsMax) {
-    throw new Error('Too many apps');
-  }
-  return items.map(parseAppSummary);
-}
-
 export function parseAppStaged(input: unknown): AppStaged {
   const value = record(input);
   const sizeBytes = value['sizeBytes'];
@@ -1221,10 +1212,13 @@ export function parseUpdateOutcomes(input: unknown): readonly AppUpdateOutcome[]
   return items.map(parseAppUpdateOutcome);
 }
 
+const APP_FAILURE_FALLBACK = 'The app operation failed.';
+
 /** A failure message, cut to the bound the wire allows. */
 export function appsFailureMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  const bounded = (message.trim() || 'The app operation failed.').slice(0, APP_LIMITS.messageCharsMax);
+  // The error's own sentence, never a printed object that could carry a stack to the client.
+  const message = errorMessage(error, APP_FAILURE_FALLBACK);
+  const bounded = (message.trim() || APP_FAILURE_FALLBACK).slice(0, APP_LIMITS.messageCharsMax);
   assert(bounded.length > 0, 'A failure message is never empty');
   return bounded;
 }

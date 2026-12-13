@@ -5,19 +5,16 @@ import { walk, safePath, editableSource, listedPath, readListedSource } from '..
 import type { createRooms } from '../collaboration/rooms';
 import { batchedRead } from '../../shared/batchedRead';
 import { string } from '../../shared/validation';
+import { savedSource } from '../../shared/dataFileRefusal';
 import { stopServiceAndWait } from '../../../vendor/stacki/electron/content/contentConfig';
 import { createHash } from 'node:crypto';
+import { PLATFORM_LIMITS } from '../../../vendor/stacki/shared/core/limits';
 import { SerialQueue } from '../../shared/serialQueue';
 import { PROJECT_FOLDERS_FILE } from '../../../vendor/stacki/shared/properties/projectFolders';
 
-export const CMS_SOURCE = /\.(astro|json|md|mdx|mdoc|markdown|css|[cm]?[jt]sx?|yaml|yml|toml|csv|ndjson)$/i;
-const SCAN_BYTES_MAX = 32_000_000;
+export const CMS_SOURCE = /\.(astro|json|md|mdx|mdoc|markdown|css|[cm]?[jt]sx?|yaml|yml|toml|csv|tsv|ndjson)$/i;
 export async function cmsSources(root: string, rooms?: ReturnType<typeof createRooms>) {
   const paths = [...(await walk(root, 'src')), ...(await walk(root, 'public'))];
-  if (paths.length > 2000) {
-    throw new Error('CMS scan exceeds 2,000 files');
-  }
-  let size = 0;
   const entries = await batchedRead(
     paths.filter((file) => CMS_SOURCE.test(file)),
     async (file) => {
@@ -25,12 +22,8 @@ export async function cmsSources(root: string, rooms?: ReturnType<typeof createR
       const source = (await editableSource(root, file))
         ? rooms
           ? await rooms.read(file)
-          : string(await readFile(await safePath(root, file), 'utf8'))
-        : await readListedSource(root, file, SCAN_BYTES_MAX);
-      size += Buffer.byteLength(source);
-      if (size > SCAN_BYTES_MAX) {
-        throw new Error('CMS scan exceeds 32 MB');
-      }
+          : savedSource(file, await readFile(await safePath(root, file), 'utf8'))
+        : await readListedSource(root, file, PLATFORM_LIMITS.stringUnitsMax);
       return [file, source] as const;
     },
   );

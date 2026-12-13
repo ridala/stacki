@@ -1,10 +1,15 @@
-// Where the next edit goes, as one compact dropdown at the end of a heading row (Frame settings has one, over its size,
-// background and layout; the Settings panel one, over its preview values): "This frame",
-// "All play frames" for each value the selected frame shares with others, a group's values when a group is selected,
-// and "All frames", each with how many frames it reaches. A choice that would reach exactly the frames another reaches
-// is left out. Both start at this frame (useDesktopComponentCanvas.ts); on the canvas root the background and classes
-// choose between this component's canvas and every component's. Pointing at a choice outlines on the canvas exactly the frames it changes.
+// Where the next edit goes, as one compact dropdown: Frame settings has one over its size, background and layout, the
+// Settings panel one over its preview values; each row says how many frames it reaches, and pointing at a row outlines
+// exactly those frames on the canvas. Frame settings offers two (boxScopes): "This frame", the selected box alone (a
+// group's box reaches the frames inside it), and "All frames", every box at the selected box's depth across the canvas.
+// A value set at This frame wins over the All-frames value on that frame, and the fields say so in the Style panel's
+// colors (ComponentCanvasPanel.tsx). The Settings panel's preview values also offer each split value the frame shows
+// ("All play frames") and a selected group's values (frameScopes). A row that would reach exactly the frames another
+// reaches is left out. A new selection starts Frame settings at All frames, This frame being the override, and the
+// preview values at the frame (useDesktopComponentCanvas.ts scopesAfterSelect); on the canvas root the background and
+// classes choose between this component's canvas and every component's.
 import { CANVAS_LIMITS, frameKey, keyPairs, scopeHolds } from '../../../../shared/properties/componentCanvas';
+import { boxPlaces, groupFrames, levelFrames, levelScope, placeOf, type CanvasBoxPlace } from './canvasGroups';
 import { assert } from '../../../../shared/core/assert';
 import Dropdown, { type DropdownOption } from '../../../ui/Dropdown';
 import { useTranslate } from '../../../lib/i18n/useTranslate';
@@ -12,6 +17,7 @@ import type { Translator } from '../../../lib/i18n/localeContext';
 import { COMPONENT_SCOPE, PROJECT_SCOPE, type CanvasOpen, type CanvasSection, type ComponentCanvasControl } from './componentCanvasSession';
 import type { ModelFrame } from './canvasModel';
 import { partLabel } from './frameLabel';
+import { CAPTION_LABEL_FOR } from '../../../ui/captionLabel';
 import './componentCanvas.css';
 
 export interface CanvasScope {
@@ -31,7 +37,6 @@ export interface CanvasScope {
  * left out, so every row changes something different.
  */
 export function frameScopes(frame: ModelFrame, frames: readonly string[], translate: Translator, group?: string): readonly CanvasScope[] {
-  assert(frames.length <= CANVAS_LIMITS.framesMax, 'A canvas has a bounded number of frames');
   const reach = (scope: string): readonly string[] => frames.filter((key) => scopeHolds(scope, key));
   const count = (scope: string): string => translate('componentCanvas.panel.frames', { count: reach(scope).length });
   const valueOf = (part: ModelFrame['parts'][number]): string =>
@@ -72,6 +77,47 @@ export function frameScopes(frame: ModelFrame, frames: readonly string[], transl
   return distinct;
 }
 
+/**
+ * Frame settings' scopes for the selected box: This frame (the box's own key: a group's, or the frame's) and All frames
+ * (every box at its depth, stored at the one key that reaches exactly their frames: canvasGroups.ts levelScope). All
+ * frames is left out where it would reach what This frame does (the box is alone at its depth) or where no one key
+ * reaches its frames.
+ */
+export function boxScopes(state: CanvasOpen, translate: Translator): readonly CanvasScope[] {
+  const frames = state.layout.frames.map((candidate) => candidate.key);
+  assert(frames.length <= CANVAS_LIMITS.framesMax, 'A canvas has a bounded number of frames');
+  const places = boxPlaces(groupFrames(state.layout.frames));
+  const place = selectedPlace(state, places);
+  const reach = (scope: string): readonly string[] => frames.filter((key) => scopeHolds(scope, key));
+  const row = (value: string, label: string): CanvasScope => {
+    const reached = reach(value);
+    return { value, label, hint: translate('componentCanvas.panel.frames', { count: reached.length }), frames: reached };
+  };
+  const own = row(place.key, translate('componentCanvas.panel.scope.frame'));
+  assert(
+    own.frames.join('\n') === [...place.frames].sort((left, right) => frames.indexOf(left) - frames.indexOf(right)).join('\n'),
+    'This frame reaches the frames inside the box',
+  );
+  const level = levelFrames(places, place.depth);
+  const wide = levelScope(places, frames, level);
+  if (wide === undefined || reach(wide).length === own.frames.length) {
+    return [own];
+  }
+  assert(reach(wide).length === level.length, 'All frames reaches every frame at the box’s depth');
+  return [own, row(wide, translate('componentCanvas.panel.scope.all'))];
+}
+
+/** Where the selected box sits: a selected group's box, else the selected frame's own box. */
+export function selectedPlace(state: Pick<CanvasOpen, 'frame' | 'picked' | 'subject'>, places: readonly CanvasBoxPlace[]): CanvasBoxPlace {
+  const box =
+    state.picked.kind === 'group' && state.subject === 'frame'
+      ? { kind: 'group' as const, key: state.picked.key }
+      : { kind: 'frame' as const, key: state.frame };
+  const place = placeOf(places, box);
+  assert(place !== undefined, 'The selected box is a box of the canvas');
+  return place;
+}
+
 /** The canvas root's scopes: this component's canvas, or every component's. */
 function rootScopes(translate: Translator, frames: readonly string[]): readonly CanvasScope[] {
   return [
@@ -90,20 +136,29 @@ export function sectionScopes(state: CanvasOpen, section: CanvasSection, transla
   if (frame === undefined) {
     return [];
   }
+  if (section === 'frame') {
+    return boxScopes(state, translate);
+  }
   return frameScopes(frame, frames, translate, state.picked.kind === 'group' && state.subject === 'frame' ? state.picked.key : undefined);
 }
 
-/** A section's heading row: its title, and the dropdown choosing where its edits go, at the row's end. */
+/**
+ * Where a section's edits go. `heading` (the Settings panel, over its preview values): the title, and the dropdown at the
+ * row's end. `field` (Frame settings): a field of the Props panel's own look, the title as its label above the dropdown
+ * at the card's full width, so it lines up with every field under it.
+ */
 export function CanvasSectionHeading({
   canvas,
   state,
   section,
   title,
+  look = 'heading',
 }: {
   readonly canvas: ComponentCanvasControl;
   readonly state: CanvasOpen;
   readonly section: CanvasSection;
   readonly title: string;
+  readonly look?: 'heading' | 'field';
 }) {
   const translate = useTranslate();
   const scopes = sectionScopes(state, section, translate);
@@ -119,25 +174,38 @@ export function CanvasSectionHeading({
     ...(scope.title === undefined ? {} : { title: scope.title }),
   }));
   const framesOf = (scope: string | undefined): readonly string[] | undefined => scopes.find((candidate) => candidate.value === scope)?.frames;
+  const listed = scopes.some((scope) => scope.value === value);
+  const dropdown = (
+    <Dropdown
+      className={look === 'field' ? 'component-canvas-scope is-field' : 'component-canvas-scope'}
+      menuClassName="component-canvas-scope-menu"
+      ariaLabel={translate('componentCanvas.panel.scope.label')}
+      value={value}
+      options={options}
+      menuWidthMin={200}
+      // The rows pointed at or arrowed to outline their frames; none once the menu closes or the pointer leaves the rows.
+      onHighlight={(scope) => canvas.showTargets(scope === undefined ? undefined : framesOf(scope))}
+      onChange={(scope) => {
+        canvas.showTargets(undefined);
+        canvas.setScope(section, scope);
+      }}
+    />
+  );
+  if (look === 'field') {
+    // One choice is still shown, so the card always says where its edits go.
+    return listed ? (
+      <div className="props-field component-canvas-scope-field">
+        <label htmlFor={CAPTION_LABEL_FOR} onClick={(event) => event.preventDefault()}>
+          {title}
+        </label>
+        {dropdown}
+      </div>
+    ) : undefined;
+  }
   return (
     <div className="component-canvas-heading-row">
       <span className="component-canvas-heading-title">{title}</span>
-      {scopes.length > 1 && scopes.some((scope) => scope.value === value) && (
-        <Dropdown
-          className="component-canvas-scope"
-          menuClassName="component-canvas-scope-menu"
-          ariaLabel={translate('componentCanvas.panel.scope.label')}
-          value={value}
-          options={options}
-          menuWidthMin={200}
-          // The rows pointed at or arrowed to outline their frames; none once the menu closes or the pointer leaves the rows.
-          onHighlight={(scope) => canvas.showTargets(scope === undefined ? undefined : framesOf(scope))}
-          onChange={(scope) => {
-            canvas.showTargets(undefined);
-            canvas.setScope(section, scope);
-          }}
-        />
-      )}
+      {scopes.length > 1 && listed && dropdown}
     </div>
   );
 }

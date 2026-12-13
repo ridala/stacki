@@ -9,6 +9,7 @@ import { createPasskeyProvider, parseAssertion, PASSKEY_REQUEST_LIMITS } from '.
 import { createPasskeyStore, inviteHash, PASSKEY_LIMITS, type KeyValueStorage, type PasskeyStore } from '../src/features/auth/providers/passkeyStore';
 import { parsePasskeyAdminCommand, runPasskeyAdmin } from '../src/features/auth/providers/passkeyAdmin';
 import { createAuthRuntime, mayEdit, mayManage } from '../src/features/auth/authRuntime';
+import { activeAuthRuntime, passkeyStoreFor } from '../src/cloudflare/activeAuthRuntime';
 import { authRoutes } from '../src/features/auth/authRoutes';
 import { encodeBase64url, utf8Bytes } from '../src/features/auth/providers/base64url';
 import { verifySession } from '../src/features/auth/session';
@@ -190,6 +191,21 @@ test('an invite enrols a passkey once, then the person signs in as passkey:<hand
   );
   assert.equal(replay?.status, 403);
   assert.equal(await sessionOf(replay ?? new Response()), undefined);
+});
+
+test('the passkey page runs its script after the elements it looks up, and hidden controls stay hidden', async () => {
+  const w = world();
+  for (const query of ['', `?invite=${(await invite(w)).code}`]) {
+    const { html } = await startFlow(w, query);
+    const script = html.indexOf('<script>');
+    assert.ok(script > 0, 'the page has its inline script');
+    for (const id of ['passkey', 'passkey-button', 'passkey-status']) {
+      const element = html.indexOf(`id="${id}"`);
+      assert.ok(element > 0 && element < script, `#${id} stands before the script that reads it`);
+    }
+    // The page styles `button, a` as inline-flex, which would otherwise show an element carrying `hidden`.
+    assert.match(html, /\[hidden\]\{display:none!important\}/);
+  }
 });
 
 test('an invite is single use, expires after seven days, can be revoked, and is stored only as a hash', async () => {
@@ -567,4 +583,36 @@ test('two simultaneous setups create exactly one first passkey', async () => {
   const results = await Promise.all(devices.map((device) => setupEnrol(w, device, SETUP_CODE)));
   assert.deepEqual(results.map((result) => result.status).sort(), [200, 400]);
   assert.equal((await w.store.credentialsOf('owner')).length, 1);
+});
+
+test('a runtime or store over Durable Object storage is never kept for the next instance', async () => {
+  // Every Durable Object instance in an isolate receives the same environment object, and each has its own storage.
+  const environment = {
+    STUDIO_ORIGIN: origin,
+    SESSION_SECRET: CONFORMANCE.secret,
+    GITHUB_CLIENT_ID: 'id',
+    GITHUB_CLIENT_SECRET: 'secret',
+    EDITOR_GITHUB_IDS: '',
+    EDITOR_ACCESS: 'repository',
+    GITHUB_APP_ID: '1',
+    GITHUB_INSTALLATION_ID: '2',
+    GITHUB_PRIVATE_KEY: 'k',
+    GITHUB_REPOSITORY: 'o/r',
+    GITHUB_BRANCH: 'main',
+  };
+  const worker = activeAuthRuntime(environment);
+  assert.equal(activeAuthRuntime(environment), worker, 'the Worker, which has no storage, keeps one runtime per environment');
+  const first = memoryStorage();
+  const second = memoryStorage();
+  const firstRuntime = activeAuthRuntime(environment, { storage: first.storage });
+  const secondRuntime = activeAuthRuntime(environment, { storage: second.storage });
+  assert.notEqual(firstRuntime, worker);
+  assert.notEqual(secondRuntime, firstRuntime, 'a second instance never receives the runtime bound to the first one\u2019s storage');
+  assert.equal(activeAuthRuntime(environment), worker, 'a runtime with storage does not replace the Worker\u2019s');
+
+  const invited = await passkeyStoreFor(first.storage).createInvite({ handle: 'client-acme', displayName: undefined, createdBy: 'passkey:owner', nowMs: 1 });
+  assert.ok(invited.ok);
+  assert.equal(second.data.size, 0, 'the first instance\u2019s store wrote to its own storage only');
+  assert.ok(await passkeyStoreFor(first.storage).peekInvite(invited.value.code, 2), 'a store made later over the same storage reads it');
+  assert.equal(await passkeyStoreFor(second.storage).peekInvite(invited.value.code, 2), undefined, 'and the second instance\u2019s store reads its own');
 });

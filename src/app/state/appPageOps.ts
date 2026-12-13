@@ -1,3 +1,4 @@
+import { pageFileSlug } from '../../../shared/properties/pageSlug';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { assertCanAddComponent } from '../../features/palette/componentVisibility';
 import { currentRole } from '../../lib/currentRole';
@@ -20,6 +21,7 @@ import { toComponentName } from '../../features/palette/componentName';
 import { cleanError } from '../../lib/cleanError';
 import { entrySampleKey, type ImportNeed } from '../../editor/dataSample';
 import { withCollectionQuery, withDataImport } from '../../editor/frontmatterAdditions';
+import { withEntryQuery, type EntryRead } from '../../editor/entryQuery';
 import type { FieldDefinition } from '../../features/props/propRules';
 import type { ComponentCreationSource } from '../../features/palette/PaletteDialogs';
 import { loadMoveStyleCandidates } from './componentStyleChoices';
@@ -51,6 +53,7 @@ import {
 } from './appShortcuts';
 import { useScopeSamples } from './scopeSamples';
 import { useDesktopProjectSources, useImportedValues } from './appImportedValues';
+import { useDesktopDynamicTags } from './appDynamicTags';
 import { newPropGesture, releasedRestGesture } from '../model/newPropGesture';
 import type { PropDeclaration } from '../../editor/propDeclaration';
 import { err, ok, type Result } from '../../../shared/core/result';
@@ -77,9 +80,10 @@ export function useShortcuts(
   useSampleValues(coreState, routes);
   useScopeSamples(coreState, routes);
   const importedValues = useImportedValues(coreState, routes);
+  const dynamicTagsScope = useDesktopDynamicTags(coreState);
   const projectSources = useDesktopProjectSources(coreState, routes);
   useQueryCleanup(routes, history);
-  return { ...insertItemScope, ...interactivePreview, ...routes, importedValues, projectSources };
+  return { ...insertItemScope, ...interactivePreview, ...routes, ...dynamicTagsScope, importedValues, projectSources };
 }
 
 // Changing the page’s layout.
@@ -194,7 +198,7 @@ export function usePageCreation(
           // Opening a page reports its own failures.
           void selectPage(page);
         }
-        showToast(translate('shell.pages.created', { name: `${name}.astro` }), 'success');
+        showToast(translate('shell.pages.created', { name: `${pageFileSlug(name)}.astro` }), 'success');
       } catch (error: unknown) {
         showToast(cleanError(error), 'error');
       }
@@ -401,6 +405,16 @@ export function useSelectionModel(
     }
     return added.name;
   };
+  // Choosing a collection entry for a prop typed `CollectionEntry<"…">`: its
+  // `getEntry` line is written here and held for the field's edit, as a
+  // collection's query is, and the field names what it reads as.
+  const ensureEntryQuery = (entry: EntryRead): string => {
+    const added = withEntryQuery(model ?? { imports: [], extraFrontmatter: '' }, entry);
+    if (model !== undefined && added.model !== model) {
+      holdForNextEdit(frontmatterGesture(model, { coalesceKey: undefined, urgency: false }, (shown) => withEntryQuery(shown, entry).model));
+    }
+    return added.name;
+  };
   // A prop declared from the binding picker of an open component: held for
   // the field's edit that binds it, so Create is one undo step, and answered
   // with the name the field binds.
@@ -431,6 +445,7 @@ export function useSelectionModel(
     createBoundProp,
     releaseRestProp,
     ensureCollectionQuery,
+    ensureEntryQuery,
     ensureDataImport,
     frontmatterCode,
     requestCollectionSample,

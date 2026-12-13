@@ -18,7 +18,7 @@ import MoreMenu from '../../ui/MoreMenu';
 import Dropdown from '../../ui/Dropdown';
 import Tooltip from '../../ui/Tooltip';
 import HistoryGraphLane, { HISTORY_ROW_HEIGHT, historyGraphWidth } from './HistoryGraphLane';
-import { buildHistoryGraph, HISTORY_COMMITS_MAX } from './historyGraph';
+import { buildHistoryGraph } from './historyGraph';
 import type { HistoryGraphRow } from './historyGraph';
 import { gitBranchColors, gitBranchColor, gitRefColor } from '../../lib/gitBranchColors';
 import { timelineCache, timelineKey } from './timelineCache';
@@ -123,7 +123,7 @@ function HistoryScope({
     <div className="history-graph-toolbar">
       {/* The branch name stays out of the label, where the narrow menu would cut it
           off, and is named in the tooltip instead. */}
-      <div className="history-graph-filter" title={scope === 'current' ? translate('history.scope.showing', { branch: branch ?? 'HEAD' }) : undefined}>
+      <div className="history-graph-filter" data-tooltip={scope === 'current' ? translate('history.scope.showing', { branch: branch ?? 'HEAD' }) : undefined}>
         <span>{translate('history.scope.label')}</span>
         {/* The app's own menu rather than a native select, so it looks and behaves
             like every other menu: a check at the row's end and no hover preview. */}
@@ -204,7 +204,7 @@ function useTimeline({ projectPath, branch, head }: HistoryTimelineProps, refere
     };
   }, [branch, head, projectPath, reference, key]);
   const loadOlder = useCallback(() => {
-    if (state.kind === 'loading' || state.commits.length >= HISTORY_COMMITS_MAX) {
+    if (state.kind === 'loading') {
       return;
     }
     void appendHistory({ projectPath, reference }, state, requestRef, setState);
@@ -232,19 +232,15 @@ async function appendHistory(
   setState({
     kind: 'ready',
     commits,
-    atEnd: result.value.atEnd || commits.length >= HISTORY_COMMITS_MAX,
+    atEnd: result.value.atEnd,
   });
 }
 
 function mergeCommits(previous: readonly HistoryCommit[], incoming: readonly HistoryCommit[]): readonly HistoryCommit[] {
   const commits = new Map(previous.map((commit) => [commit.hash, commit]));
   for (const commit of incoming) {
-    if (commits.size >= HISTORY_COMMITS_MAX) {
-      break;
-    }
     commits.set(commit.hash, commit);
   }
-  assert(commits.size <= HISTORY_COMMITS_MAX, 'History timeline: commit limit exceeded');
   return [...commits.values()];
 }
 
@@ -281,7 +277,7 @@ function CommitRow(props: CommitRowProps) {
             {/* The text is its own box: a flex row cannot ellipsize bare text. */}
             <span className="history-meta-text">
               {commitAuthor(commit, props.userEmail, translate)} · {relativeTime(commit.when, Date.now(), { translate, format })} ·{' '}
-              <span className="history-row-hash" title={commit.hash}>
+              <span className="history-row-hash" data-tooltip={commit.hash}>
                 {commit.shortHash}
               </span>
             </span>
@@ -312,7 +308,7 @@ function CommitRefs({ commit, current, colors }: { readonly commit: HistoryCommi
                 history-ref-branch-${color ?? 'tag'}`}
               style={color === undefined ? undefined : { color: gitBranchColor(color) }}
               key={reference}
-              title={reference}
+              data-tooltip={reference}
             >
               {reference.startsWith('tag: ') ? undefined : <BranchIcon size={10} />}
               {reference.replace(/^HEAD -> /, '')}

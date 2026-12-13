@@ -77,6 +77,16 @@ export function PreviewToolbar(props: PreviewToolbarProps) {
   );
 }
 
+/** The right panel's button on its own, for a role without the rest of the bar whose editor is collapsed. */
+export function InspectorOnlyBar({ inspector }: { readonly inspector: PreviewInspectorActions }) {
+  const translate = useTranslate();
+  return (
+    <ToolbarOverflow items={inspectorItems(inspector, translate)} childrenWidthPxMin={0}>
+      <div className="crumbs" />
+    </ToolbarOverflow>
+  );
+}
+
 function toolbarItems(props: PreviewToolbarProps, translate: Translator): readonly ToolbarItem[] {
   const devices: ToolbarItem = {
     id: 'devices',
@@ -228,11 +238,11 @@ function CrumbTrail({
             </span>
           )}
           {item.kind === 'folded' ? (
-            <span className="crumb crumb-more" title={foldedTitle(item, translate)} onClick={onExpand}>
+            <span className="crumb crumb-more" data-tooltip={foldedTitle(item, translate)} onClick={onExpand}>
               …
             </span>
           ) : (
-            <span className={`crumb ${index === crumbs.length - 1 ? 'last' : ''}`} title={item.crumb.label} onClick={() => onCrumb?.(item.crumb.id)}>
+            <span className={`crumb ${index === crumbs.length - 1 ? 'last' : ''}`} data-tooltip={item.crumb.label} onClick={() => onCrumb?.(item.crumb.id)}>
               {item.crumb.label}
             </span>
           )}

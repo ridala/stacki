@@ -7,7 +7,8 @@ import { definedFields, record } from '../../shared/core/boundary';
 import { assert } from '../../shared/core/assert';
 import { parseValidationResult, parseContentConfig, parseSampleEntry, parseSampleValue } from '../app/mainValidation';
 import { resolveImport } from '../content/cmsRefs';
-import { readContentConfig, validateEntry } from '../content/contentConfig';
+import { readContentConfig, runCollectionParser, validateEntry } from '../content/contentConfig';
+import type { SafeFetch } from '../lib/safeFetch/safeFetch';
 import { listEntriesSliced, writeEntry, countEntriesSliced, coveredPathsSliced } from '../content/contentEntries';
 import { createSliceClock } from '../lib/slicedWork';
 import { planRename, applyRename } from '../content/contentRefs';
@@ -15,35 +16,60 @@ import { astroRemoteService, firstImageField, type AstroRemoteService } from '..
 import { entryImage } from '../content/astroRecordReferences';
 import type { AstroRemoteEdit, AstroRemoteEditAnswer, AstroRemoteRead, AstroRemoteReadAnswer } from '../../shared/properties/astroContent';
 import type { RemoteResult } from '../../shared/properties/cmsRemote';
+import { wireRemoteDocument } from '../../shared/properties/cmsRemoteTypeWire';
 import { DescribedError } from '../../shared/properties/describedError';
 import { described } from '../../shared/properties/i18n/messageRef';
 import { errorMessage, toPosix } from '../lib/mainHelpers';
 import { collectionOf } from './cmsFiles';
 import type { MainHost } from './mainHost';
+import type { FeedNetwork } from '../content/sources/feed/feedSourceService';
 
 /** What the content handlers ask of the running preview. */
 export interface ContentPreview {
   /** Restart the dev server at this URL if its content config is newer than it (DevServers). */
   readonly restartForNewContentConfig: (devUrl: string) => Promise<boolean>;
+  /** The dev server previewing this project, if one runs: a sheet source's Refresh asks it to sync again. */
+  readonly devUrlOf?: (projectPath: string) => string | undefined;
+  /** Fetching feeds for a project's feed sources: Desktop only. Studio's server passes none and shows saved posts. */
+  readonly feedNetwork?: ((projectPath: string) => FeedNetwork) | undefined;
+  /** The guarded fetch a sheet source's preview and Refresh use: Desktop only. Studio's server passes none, so it never
+   *  reaches the web and shows each sheet's saved rows (plan decision 7). */
+  readonly sheetFetch?: SafeFetch | undefined;
+  /** Whether the project's packages are installing now (Desktop's install on open); Studio never installs. */
+  readonly dependenciesInstalling?: ((projectPath: string) => boolean) | undefined;
 }
 
 export function registerContentHandlers(host: Pick<MainHost, 'ipcMain' | 'noteAppWrite' | 'send' | 'shell'>, preview: ContentPreview): void {
   registerContentConfigHandlers(host);
   registerContentRenameHandlers(host, preview);
-  registerContentRemoteHandlers(host);
+  registerContentRemoteHandlers(host, preview);
 }
 
 // The CMS panel's reads and edits of content collections, answered as a
 // connected CMS's are (astroRemoteService.ts): an expected failure — a config
 // that will not load, an entry deleted meanwhile — is an answer the panel
 // shows, not a crash.
-function registerContentRemoteHandlers({ ipcMain, noteAppWrite, send, shell }: Pick<MainHost, 'ipcMain' | 'noteAppWrite' | 'send' | 'shell'>): void {
+function registerContentRemoteHandlers(
+  { ipcMain, noteAppWrite, send, shell }: Pick<MainHost, 'ipcMain' | 'noteAppWrite' | 'send' | 'shell'>,
+  preview: ContentPreview,
+): void {
   const service = (projectPath: string) =>
     astroRemoteService(projectPath, {
       readConfig: async () => parseContentConfig(await readContentConfig(projectPath)),
       trash: (file) => shell.trashItem(file),
+      runParser: (collection, text) => runCollectionParser(projectPath, { collection, text }),
+      sheetFetch: preview.sheetFetch,
+      refreshDevServer: (loaders) => refreshDevLoaders(preview.devUrlOf?.(projectPath), loaders),
+      feedNetwork: preview.feedNetwork?.(projectPath),
     });
-  ipcMain.handle('content:remoteRead', async (_event, { projectPath, request }) => answered(() => readRemote(service(projectPath), request)));
+  ipcMain.handle('content:remoteRead', async (_event, { projectPath, request }) => {
+    // While the project's packages install the config cannot be read; the panel says so calmly, and reads again
+    // when the install ends (handlers/dependencyHandlers.ts sends cms:changed).
+    if (preview.dependenciesInstalling?.(projectPath) === true) {
+      return { ok: false as const, ...described('cmsBackend.content.installing') };
+    }
+    return answered(() => readRemote(service(projectPath), request));
+  });
   ipcMain.handle('content:remoteEdit', async (_event, { projectPath, request }) => {
     const result = await answered(() => editRemote(service(projectPath), request));
     noteAppWrite();
@@ -59,11 +85,21 @@ function readRemote(service: AstroRemoteService, request: AstroRemoteRead): Prom
     case 'documents':
       return service.documents(request.collection, request.columns);
     case 'document':
-      return service.document(request.id);
+      return service.document(request.id).then(wireRemoteDocument);
     case 'template':
-      return service.template(request.collection);
+      return service.template(request.collection).then(wireRemoteDocument);
     case 'settings':
       return service.settings(request.collection);
+    case 'sourceStart':
+      return service.sourceStart();
+    case 'tablePreview':
+      return service.tablePreview(request.preview);
+    case 'sourcePlan':
+      return service.sourcePlan(request.plan);
+    case 'sheetRead':
+      return service.sheetRead(request.request);
+    case 'feed':
+      return service.feedRead(request.request);
     default: {
       const exhaustive: never = request;
       return exhaustive;
@@ -74,17 +110,31 @@ function readRemote(service: AstroRemoteService, request: AstroRemoteRead): Prom
 function editRemote(service: AstroRemoteService, request: AstroRemoteEdit): Promise<AstroRemoteEditAnswer> {
   switch (request.operation) {
     case 'write':
-      return service.write(request.write);
+      return service.write(request.write).then(wireRemoteDocument);
     case 'rename':
-      return service.rename(request.id, request.slug);
+      return service.rename(request.id, request.slug).then(wireRemoteDocument);
     case 'create':
       return service.create(request.collection);
     case 'delete':
       return service.remove(request.ids);
+    case 'move':
+      return service.move(request.move);
     case 'createCollection':
       return service.createCollection(request.name);
     case 'settings':
       return service.changeSettings(request.collection, request.change);
+    case 'sourceAdd':
+      return service.sourceAdd(request.spec, request.revision);
+    case 'sourceRemove':
+      return service.sourceRemove(request.collection, request.revision);
+    case 'tableEdit':
+      return service.tableEdit(request.collection, request.gesture);
+    case 'sourceRevert':
+      return service.sourceRevert(request.token, request.direction);
+    case 'sheetEdit':
+      return service.sheetEdit(request.request);
+    case 'feed':
+      return service.feedEdit(request.request);
     default: {
       const exhaustive: never = request;
       return exhaustive;
@@ -351,3 +401,24 @@ async function fetchSampleEntry(url: string): Promise<ReturnType<typeof parseSam
 function optionalText(input: unknown): string | undefined {
   return typeof input === 'string' && input.length > 0 ? input : undefined;
 }
+
+// Asks the project's dev server (Stacki's own preview, on this computer) to sync the named loaders' collections
+// again (`/__avb/refresh`, electron/preview/markerConfig.ts). No dev server running: nothing to refresh.
+async function refreshDevLoaders(devUrl: string | undefined, loaders: readonly string[]): Promise<void> {
+  if (devUrl === undefined) {
+    return;
+  }
+  assert(loaders.length > 0, 'A dev refresh names its loaders');
+  const response = await fetch(`${devUrl}/__avb/refresh`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ loaders }),
+    signal: AbortSignal.timeout(DEV_REFRESH_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new Error(`The dev server answered ${response.status}.`);
+  }
+}
+
+/** A dev server's content sync refetches remote sources: bounded like any fetch Stacki makes. */
+const DEV_REFRESH_TIMEOUT_MS = 30_000;

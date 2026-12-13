@@ -26,7 +26,8 @@ import Dropdown from '../../ui/Dropdown';
 import { ErrorToast } from '../../ui/ErrorToast';
 import { NoticeToast } from '../../ui/NoticeToast';
 import TipAnchor from '../../ui/TipAnchor';
-import { AstroIcon, BracesIcon, CmsIcon, PlusIcon, RefreshIcon, SanityIcon, TrashIcon } from '../../ui/Icons';
+import { ContentCollectionIcon } from '../../ui/ElementIcons';
+import { CmsIcon, PlusIcon, RefreshIcon, SanityIcon, TrashIcon } from '../../ui/Icons';
 import Popup from '../../ui/Popup';
 import { SkeletonRows } from '../../ui/Skeleton';
 import { useSettledMessage } from '../../ui/useSettledMessage';
@@ -59,6 +60,7 @@ import {
 } from './pageTemplateForm';
 import { DetailPopover, SampleTree } from './SampleTree';
 import './pageTemplate.css';
+import { CodeBraceButton } from '../../ui/CodeBraceButton';
 
 // A pause in typing before the files are worked out again, each plan being a read of the project.
 const PLAN_DELAY_MS = 250;
@@ -248,15 +250,13 @@ export function PageTemplateDialog({ projectPath, layouts, onClose, onCreate, co
             </div>
           )}
           <div className="modal-footer">
-            <button
-              className={`page-template-code-toggle ${showCode ? 'is-on' : ''}`}
-              title={translate('pages.template.showCode')}
-              aria-pressed={showCode}
-              disabled={planning.kind !== 'ready'}
+            <CodeBraceButton
+              className="page-template-code-toggle"
+              label={translate('pages.template.showCode')}
+              pressed={showCode}
+              availability={planning.kind === 'ready' ? 'enabled' : 'disabled'}
               onClick={() => setShowCode((shown) => !shown)}
-            >
-              <BracesIcon size={13} />
-            </button>
+            />
             <button onClick={close}>{translate('ui.cancel')}</button>
             <button className="primary" disabled={!ready} onClick={() => void create()}>
               {translate('pages.template.create')}
@@ -335,7 +335,7 @@ function SourceKindField({ form, set }: { readonly form: TemplateForm; readonly 
         livePreview={false}
         value={form.kind}
         options={[
-          { value: 'content-collection', label: translate('pages.template.source.collection'), icon: <AstroIcon size={13} /> },
+          { value: 'content-collection', label: translate('pages.template.source.collection'), icon: <ContentCollectionIcon size={13} /> },
           // i18n-ignore: Sanity is a product name.
           { value: 'sanity', label: 'Sanity', icon: <SanityIcon size={13} /> },
           { value: 'http-json', label: translate('pages.template.source.link'), icon: <CmsIcon size={13} /> },
@@ -784,7 +784,8 @@ function HttpFields({
           {form.url.trim().length > 0 && (
             <button
               className={`ghost page-template-refresh ${sampling.kind === 'loading' ? 'is-loading' : ''}`}
-              title={sampling.kind === 'loading' ? translate('pages.template.http.fetching') : translate('pages.template.http.refetch')}
+              data-tooltip={sampling.kind === 'loading' ? translate('pages.template.http.fetching') : translate('pages.template.http.refetch')}
+              aria-label={sampling.kind === 'loading' ? translate('pages.template.http.fetching') : translate('pages.template.http.refetch')}
               aria-busy={sampling.kind === 'loading'}
               disabled={key === undefined}
               onClick={refresh}
@@ -874,7 +875,12 @@ function HeaderFields({
           placeholder="API_TOKEN"
           onChange={(event) => change({ ...row, env: event.currentTarget.value })}
         />
-        <button className="ghost" title={translate('pages.template.header.remove')} onClick={remove}>
+        <button
+          className="ghost"
+          data-tooltip={translate('pages.template.header.remove')}
+          aria-label={translate('pages.template.header.remove')}
+          onClick={remove}
+        >
           <TrashIcon size={12} />
         </button>
       </div>

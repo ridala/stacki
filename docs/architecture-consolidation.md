@@ -1,5 +1,9 @@
 # Architecture consolidation — what changed and how to work with it
 
+> **Historical (October 2026).** This explains a branch that has long since merged. Many paths
+> below have moved, and the 800-line file and 70-line function limits it describes were removed
+> on 2026-11-01. For today's rules read AGENTS.md and `docs/enforcement.md`.
+
 **Branch:** `refactor/architecture-consolidation`, 183 commits on top of `main` at `cbd5168`.
 **Audience:** everyone who works on Stacki, from your first week to the person who reviews the
 editor core. Read the first two sections whatever your level; after that, follow the reading
@@ -27,7 +31,8 @@ This branch makes that promise hold, and makes the codebase easier to change saf
    commit, push, and in CI, for people and for coding agents alike.
    ([§5](#5-change-3--the-rules-are-checked-for-you))
 4. **No more giant files.** The largest files (up to 8,900 lines) were split; no source file
-   may now exceed 800 lines, and no function 70. ([§6](#6-change-4--smaller-files))
+   may now exceed 800 lines, and no function 70 (both limits were removed on 2026-11-01).
+   ([§6](#6-change-4--smaller-files))
 5. **Faster app and faster test loop**, plus several user-visible style-panel bugs fixed.
    ([§7](#7-change-5--performance-and-the-test-loop), [§8](#8-bugs-fixed-along-the-way))
 
@@ -357,7 +362,7 @@ assistant can hold in context. ESLint's `max-lines` now holds every source file 
 
 - **Canvas.** The canvas script used to re-walk the whole page on every DOM change, including
   its own. It now ignores its own writes and throttles style-only changes. On a 2,000-node page
-  a style-panel colour probe went from about 1.7 s of CPU (three full walks) to a single computed
+  a style-panel color probe went from about 1.7 s of CPU (three full walks) to a single computed
   style.
 - **Re-renders.** Hovering a row in the navigator, each chunk of dev-server output, and every
   canvas report used to re-render the whole app. Now a hover re-renders only the canvas, and a

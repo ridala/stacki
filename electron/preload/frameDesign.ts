@@ -52,8 +52,24 @@ function announceLeaving(): void {
   });
 }
 
+// A site can ship its own in-page editor for a CMS's preview (Sanity's visual editing, and outlines a site draws
+// beside it to look like Stacki's). On the canvas they print a second, dead tag over the editor's own: one with a
+// component's name and no way to open it. Hidden here only; the site is unchanged anywhere else.
+const SITE_EDITOR_OVERLAY_CSS = 'sanity-visual-editing, [data-stacki-pick], [data-stacki-marks], [data-stacki-bubble] { display: none !important; }';
+
+function hideSiteEditorOverlays(): void {
+  if (document.getElementById('avb-site-overlays')) {
+    return;
+  }
+  const style = document.createElement('style');
+  style.id = 'avb-site-overlays';
+  style.textContent = SITE_EDITOR_OVERLAY_CSS;
+  (document.head || document.documentElement)?.appendChild(style);
+}
+
 function showDesignCursor(): void {
   const injectDesignStyle = () => {
+    hideSiteEditorOverlays();
     if (document.getElementById('avb-design-style')) {
       return;
     }
@@ -249,6 +265,21 @@ function forwardShortcut(event: KeyboardEvent): void {
     return;
   }
 
+  // ⌘⌥G and ⌘⌥A wrap the selection in a div and an <a> (src/editor/wrapShortcuts.ts WRAP_SHORTCUTS, held to this
+  // list by test/electron/preload/frameDesign.test.js; the preload imports nothing). Matched on the physical key:
+  // Option turns G into "©" and A into "å". A field, handled above, keeps them to type.
+  const wrapCodes = 'KeyG KeyA';
+  if (mod && event.altKey && !event.shiftKey && wrapCodes.split(' ').includes(event.code)) {
+    event.preventDefault();
+    try {
+      // i18n-ignore: a keyboard chord's canonical text; key names are not translated.
+      window.parent.postMessage({ type: 'avb:shortcut', name: 'wrap', shortcut: `Mod+Alt+${event.code.slice('Key'.length)}` }, '*');
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+
   // Editing the selected node from the canvas. Undo, copy and paste
   // already survive an iframe-focused canvas because they're native
   // menu accelerators, which fire whatever holds focus; delete and
@@ -263,7 +294,7 @@ function forwardShortcut(event: KeyboardEvent): void {
   const isAddToChat = mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'l';
   // The rail's panel chords, Option and a letter (src/app/railShortcuts.ts RAIL_SHORTCUTS, held to this list by
   // test/renderer/app/railSettings.test.js; the preload imports nothing). A field, handled above, keeps them to type.
-  const panelCodes = 'KeyE KeyP KeyN KeyK KeyD KeyV KeyG KeyC KeyB KeyO KeyF KeyS KeyU KeyZ KeyA KeyR KeyM KeyI KeyQ';
+  const panelCodes = 'KeyE KeyP KeyN KeyK KeyD KeyV KeyG KeyC KeyB KeyO KeyF KeyS KeyU KeyZ KeyA KeyR KeyM KeyI KeyQ KeyT KeyX KeyY KeyL KeyH KeyJ';
   if (event.altKey && !mod && !event.shiftKey && panelCodes.split(' ').includes(event.code)) {
     event.preventDefault();
     try {

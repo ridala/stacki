@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { errorMessage } from '../../../vendor/stacki/shared/core/errorText';
 import { createHash, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
@@ -30,6 +31,8 @@ import { MEDIA_HTTP_LIMITS, type MediaFetch } from '../../../vendor/stacki/elect
 import { mediaService, type MediaService } from '../../../vendor/stacki/electron/content/media/mediaService';
 import { storeFor } from '../../../vendor/stacki/electron/content/media/mediaStore';
 import { accountConnectionDraft, discoverMediaAccounts } from '../../../vendor/stacki/electron/content/media/mediaAccounts';
+import { videoUploadTicketFor } from '../../../vendor/stacki/electron/content/media/bunnyStreamStore';
+import { parseVideoTitle } from '../../../vendor/stacki/shared/properties/mediaHosting';
 import { parseMediaAccountConnect, parseMediaAccountKey } from '../../../vendor/stacki/shared/properties/mediaAccounts';
 import {
   MEDIA_CONNECTION_HEADER,
@@ -91,7 +94,13 @@ export function mediaHostingRoutes(root: string, options: MediaHostingOptions = 
     send(
       response,
       await attempt(async () => {
-        const service = serviceOf(deployed ? trustedTarget(request) : local.target(request));
+        const target = deployed ? trustedTarget(request) : local.target(request);
+        // A video field's upload is signed here, with the library's key; the browser sends the file to Bunny itself.
+        if (operation === 'videoUpload') {
+          const title = parseVideoTitle(record(JSON.parse(await readBody()))['title']);
+          return videoUploadTicketFor(target.connection, target.secret, { ...storeOptions, title });
+        }
+        const service = serviceOf(target);
         if (operation === 'upload' || operation === 'replace') {
           return transfer(service, operation, request);
         }
@@ -214,9 +223,10 @@ async function attempt<T>(run: () => Promise<T>): Promise<MediaResult<T>> {
   try {
     return { ok: true, value: await run() };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     // i18n-ignore: the Studio server has no language; this reply is relayed to the client as received.
-    return { ok: false, message: message.slice(0, MESSAGE_CHARS_MAX) || 'The media host did not answer.' };
+    const fallback = 'The media host did not answer.';
+    // The error's own sentence, never a printed object that could carry a stack to the client.
+    return { ok: false, message: errorMessage(error, fallback).slice(0, MESSAGE_CHARS_MAX) || fallback };
   }
 }
 
@@ -230,7 +240,7 @@ async function bodyBytes(request: IncomingMessage, maximum: number): Promise<Uin
     }
     size += value.length;
     if (size > maximum) {
-      throw new Error(`This file is larger than ${maximum / 1024 / 1024} MB.`);
+      throw new Error(`This file is larger than ${Math.floor(maximum / 1024 / 1024)} MB.`);
     }
     chunks.push(value);
   }

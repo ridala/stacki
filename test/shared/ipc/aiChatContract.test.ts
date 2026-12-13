@@ -15,6 +15,7 @@ import {
   parseChatTranscript,
   parseCompactStarted,
   parseDiffReply,
+  parseExternalSessionPage,
   parseMentionReply,
   parseSteerReply,
   parseReviewOutcome,
@@ -68,7 +69,7 @@ test('good payloads parse for every AI channel', () => {
 
 test('each bad payload shape is refused before main acts', () => {
   const bad: readonly (readonly [string, () => unknown])[] = [
-    ['ai:chatCreate', () => parseIpcPayload('ai:chatCreate', { projectPath, agent: 'gemini' })],
+    ['ai:chatCreate', () => parseIpcPayload('ai:chatCreate', { projectPath, agent: 'copilot' })],
     ['ai:chatUpdate', () => parseIpcPayload('ai:chatUpdate', { projectPath, chat: 'c123', title: 'x' })],
     ['ai:chatUpdate', () => parseIpcPayload('ai:chatUpdate', { projectPath, chat, title: '   ' })],
     ['ai:chatUpdate', () => parseIpcPayload('ai:chatUpdate', { projectPath, chat, title: 'x'.repeat(AI_LIMITS.titleCharsMax + 1) })],
@@ -98,15 +99,20 @@ test('each bad payload shape is refused before main acts', () => {
         }),
     ],
     ['ai:prompt', () => parseIpcPayload('ai:prompt', { projectPath, chat, text: 'hi', attachments: [{ kind: 'url', href: 'x' }] })],
+    ['ai:elicitation', () => parseIpcPayload('ai:elicitation', { projectPath, chat, request: 'e1', answer: { kind: 'cancel' } })],
+    [
+      'ai:elicitation',
+      () => parseIpcPayload('ai:elicitation', { projectPath, chat, request: `e${'1'.repeat(24)}`, answer: { kind: 'submit', values: { layout: 1 } } }),
+    ],
     ['ai:permission', () => parseIpcPayload('ai:permission', { projectPath, chat, request: '3', answer: { kind: 'cancel' } })],
     ['ai:permission', () => parseIpcPayload('ai:permission', { projectPath, chat, request: 'p3', answer: { kind: 'always' } })],
     ['ai:review', () => parseIpcPayload('ai:review', { projectPath, chat, turn: 'turn', path: 'a', action: { kind: 'keep' } })],
     ['ai:review', () => parseIpcPayload('ai:review', { projectPath, chat, turn, path: 'a', action: { kind: 'delete' } })],
     ['ai:setOption', () => parseIpcPayload('ai:setOption', { projectPath, chat, option: 'model', value: 'x'.repeat(AI_LIMITS.idCharsMax + 1) })],
-    ['ai:remember', () => parseIpcPayload('ai:remember', { projectPath, agent: 'gemini', action: { kind: 'reset' } })],
+    ['ai:remember', () => parseIpcPayload('ai:remember', { projectPath, agent: 'copilot', action: { kind: 'reset' } })],
     ['ai:prewarm', () => parseIpcPayload('ai:prewarm', { projectPath, agent: 'claude', action: 'start' })],
     ['ai:prewarm', () => parseIpcPayload('ai:prewarm', { projectPath, agent: 'claude' })],
-    ['ai:prewarm', () => parseIpcPayload('ai:prewarm', { projectPath, agent: 'gemini', action: 'warm' })],
+    ['ai:prewarm', () => parseIpcPayload('ai:prewarm', { projectPath, agent: 'copilot', action: 'warm' })],
     ['ai:remember', () => parseIpcPayload('ai:remember', { projectPath, agent: 'claude', action: { kind: 'forget' } })],
     ['ai:remember', () => parseIpcPayload('ai:remember', { projectPath, agent: 'claude', action: { kind: 'set', option: '', value: 'x' } })],
     [
@@ -246,7 +252,6 @@ test('each bad new payload is refused before main acts', () => {
     ['rename a chat id', () => parseIpcPayload('ai:sections', { projectPath, action: { kind: 'rename', section: chat, name: 'x' } })],
     ['diff without turn', () => parseIpcPayload('ai:diff', { projectPath, chat, path: 'a' })],
     ['diff with NUL path', () => parseIpcPayload('ai:diff', { projectPath, chat, turn, path: 'a\0b' })],
-    ['mentions query too long', () => parseIpcPayload('ai:mentions', { projectPath, query: 'x'.repeat(AI_LIMITS.mentionQueryCharsMax + 1), kinds: [] })],
     ['mentions unknown kind', () => parseIpcPayload('ai:mentions', { projectPath, query: '', kinds: ['folder'] })],
     ['mentions repeated kind', () => parseIpcPayload('ai:mentions', { projectPath, query: '', kinds: ['file', 'file'] })],
     ['archived as text', () => parseIpcPayload('ai:chatUpdate', { projectPath, chat, archived: 'yes' })],
@@ -275,6 +280,44 @@ test('the new replies parse and their bad shapes are refused', () => {
     assert.deepEqual(parseAiResult({ ok: false, error: { code, message: 'm' } }, parseCompactStarted), { ok: false, error: { code, message: 'm' } });
   }
   assert.throws(() => parseAiResult({ ok: false, error: { code: 'nope', message: 'm' } }, parseCompactStarted));
+});
+
+// Opening a session started outside Stacki: the listing and the import take an agent and an opaque, bounded session id,
+// and the page that comes back is held to the same bounds main's own parser holds.
+test('earlier sessions: listing and importing take bounded ids, and the page reply is bounded', () => {
+  assert.deepEqual(parseIpcPayload('ai:externalSessions', { projectPath, agent: 'claude' }), { projectPath, agent: 'claude' });
+  assert.equal(parseIpcPayload('ai:externalSessions', { projectPath, agent: 'claude', cursor: 'offset:50' }).cursor, 'offset:50');
+  const imported = parseIpcPayload('ai:chatImport', { projectPath, agent: 'claude', sessionId: 'a1', title: '  Fix the hero ' });
+  assert.equal(imported.sessionId, 'a1');
+  assert.equal(imported.title, 'Fix the hero');
+  const bad: readonly (readonly [string, () => unknown])[] = [
+    ['list for an unknown agent', () => parseIpcPayload('ai:externalSessions', { projectPath, agent: 'copilot' })],
+    ['list with a numeric cursor', () => parseIpcPayload('ai:externalSessions', { projectPath, agent: 'claude', cursor: 50 })],
+    ['list with a long cursor', () => parseIpcPayload('ai:externalSessions', { projectPath, agent: 'claude', cursor: 'x'.repeat(AI_LIMITS.idCharsMax + 1) })],
+    ['import without a session', () => parseIpcPayload('ai:chatImport', { projectPath, agent: 'claude' })],
+    ['import an empty session id', () => parseIpcPayload('ai:chatImport', { projectPath, agent: 'claude', sessionId: '' })],
+    ['import a long session id', () => parseIpcPayload('ai:chatImport', { projectPath, agent: 'claude', sessionId: 'x'.repeat(AI_LIMITS.idCharsMax + 1) })],
+    ['import with a blank title', () => parseIpcPayload('ai:chatImport', { projectPath, agent: 'claude', sessionId: 'a1', title: '   ' })],
+  ];
+  for (const [name, parse] of bad) {
+    assert.throws(parse, Error, name);
+  }
+  const page = parseExternalSessionPage({
+    sessions: [
+      { sessionId: 'a1', title: 'Fix the hero', updatedAt: 1_700_000_000_000 },
+      { sessionId: 'b2', title: undefined, updatedAt: undefined },
+    ],
+    nextCursor: 'offset:50',
+  });
+  assert.equal(page.sessions.length, 2);
+  assert.equal(page.sessions[1]?.title, undefined);
+  assert.equal(page.nextCursor, 'offset:50');
+  const full = Array.from({ length: AI_LIMITS.sessionListPageMax }, (_, index) => ({ sessionId: `s${index}` }));
+  assert.equal(parseExternalSessionPage({ sessions: full }).sessions.length, AI_LIMITS.sessionListPageMax);
+  assert.throws(() => parseExternalSessionPage({ sessions: [...full, { sessionId: 'one-more' }] }), /exceeds limit/);
+  assert.throws(() => parseExternalSessionPage({ sessions: [{ sessionId: '' }] }), /non-empty/);
+  assert.throws(() => parseExternalSessionPage({ sessions: [{ sessionId: 'a1', updatedAt: -1 }] }));
+  assert.throws(() => parseExternalSessionPage({ sessions: 'all' }), /expected array/);
 });
 
 // The chooser's allowance: "Pick frames" fills the draft's free attachment slots, so these bounds are what it offers.

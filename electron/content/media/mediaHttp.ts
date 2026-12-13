@@ -5,20 +5,20 @@
 import { DescribedError } from '../../../shared/properties/describedError';
 import { described, type Described } from '../../../shared/properties/i18n/messageRef';
 import { assert } from '../../../shared/core/assert';
+import { PLATFORM_LIMITS } from '../../../shared/core/limits';
 
 /** The platform fetch, injected so tests can play a host without a network. */
 export type MediaFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export const MEDIA_HTTP_LIMITS = {
-  // A listing page, an error body or an order manifest; S3 pages of 1,000
-  // keys are about 300 KB of XML.
+  // An error body or an API answer about one thing. A folder's listing grows with the folder and is read whole
+  // (readListing).
   responseBytesMax: 8 * 1024 * 1024,
-  // One uploaded, copied or downloaded file. Bigger media belongs in the
-  // host's own uploader; reading it whole into memory here would not scale.
-  fileBytesMax: 100 * 1024 * 1024,
+  // One uploaded, copied or downloaded file is read whole into memory, and 2 GiB is the largest file Node reads.
+  fileBytesMax: 2 ** 31 - 1,
   requestTimeoutMs: 30_000,
-  // A 100 MB transfer at a slow 1 MB/s, with room to spare.
-  transferTimeoutMs: 5 * 60_000,
+  // The largest file at a slow 1 MB/s, with room to spare.
+  transferTimeoutMs: 60 * 60_000,
   errorCharsMax: 300,
 } as const satisfies Record<string, number>;
 
@@ -33,7 +33,7 @@ export class MediaHostError extends DescribedError {
 }
 
 export interface MediaRequest {
-  readonly method: 'GET' | 'PUT' | 'DELETE' | 'HEAD';
+  readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'HEAD';
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body?: Uint8Array | undefined;
@@ -128,6 +128,11 @@ export async function readText(response: Response): Promise<string> {
   return new TextDecoder().decode(await readBounded(response, MEDIA_HTTP_LIMITS.responseBytesMax));
 }
 
+/** A listing of the person's own files, however many there are: bounded only by the longest string there is. */
+export async function readListing(response: Response): Promise<string> {
+  return new TextDecoder().decode(await readBounded(response, PLATFORM_LIMITS.stringUnitsMax));
+}
+
 /** Throws the host's refusal unless the response succeeded; a 404 is allowed when asked. */
 export async function expectOk(response: Response, describe: (status: number, body: string) => Described | string): Promise<void> {
   if (response.ok) {
@@ -161,9 +166,4 @@ export function statusProblem(status: number, detail = ''): Described {
     return described('cmsBackend.media.status.server', { status, detail: said });
   }
   return described('cmsBackend.media.status.refused', { status, detail: said });
-}
-
-/** The English sentence of `statusProblem` without the host's words. */
-export function statusSentence(status: number): string {
-  return statusProblem(status).message;
 }

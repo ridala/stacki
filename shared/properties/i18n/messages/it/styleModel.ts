@@ -162,6 +162,15 @@ export const messages = {
   'styleModel.embed.card.followCanvasFollow': 'Segui la dimensione del canvas (0)',
   'styleModel.embed.card.followCanvasHold': 'Smetti di seguire la dimensione del canvas (0)',
   'styleModel.embed.card.other': 'Altro',
+  'styleModel.embed.card.pinNamed': 'Fissa {location}',
+  'styleModel.embed.card.pinRowTip': 'Fissa: continua a scrivere gli stili qui mentre selezioni altri elementi (Shift+Enter)',
+  'styleModel.embed.card.pinnedTip': 'Gli stili sono fissati su {location}. Fai clic per sbloccare',
+  'styleModel.embed.card.pinQueryElsewhereTip':
+    'Fissato su {location}, ma questa query è scritta in {current}, quindi gli stili vanno lì. Fai clic per sbloccare',
+  'styleModel.embed.card.pinUnreachableTip':
+    'Fissato su {location}, che non può contenere stili per questa selezione, quindi gli stili vanno in {current}. Fai clic per sbloccare',
+  'styleModel.embed.card.unpinNamed': 'Sblocca {location}',
+  'styleModel.embed.card.unpinRowTip': 'Fissato: gli stili vanno qui. Fai clic per sbloccare (Shift+Enter)',
   'styleModel.embed.card.context': 'Contesto dello stile',
   'styleModel.embed.card.editQuery': 'Modifica {query}',
   'styleModel.embed.card.fetching': 'Recupero degli embed…',
@@ -299,6 +308,9 @@ export const messages = {
   'styleModel.inline.branch.whenSet': 'quando {name} è impostato',
   'styleModel.inline.label': 'Stili inline',
   'styleModel.inline.reason.componentUnreadable': 'Impossibile leggere il componente che scrive questo stile.',
+  'styleModel.inline.reason.componentDrops': '{file} non passa lo stile al suo elemento, quindi qui uno stile in linea verrebbe ignorato.',
+  'styleModel.inline.reason.componentWrites':
+    '{file} scrive da sé lo stile di questo elemento, quindi uno stile solo per questa istanza andrebbe perso o sostituirebbe quello del componente.',
   'styleModel.inline.reason.fromProp': 'Un ramo prende un valore da una prop invece che da un testo, quindi si modifica nelle Impostazioni.',
   'styleModel.inline.reason.onlyChain': 'Qui si può modificare solo una catena di condizioni, ciascuna con un testo o un template.',
   'styleModel.inline.reason.rendersNothing': 'Questo attributo style non produce nulla.',

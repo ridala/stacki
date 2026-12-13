@@ -24,7 +24,14 @@
 // agent's asking mode; the adapter's environment is the person's shell
 // environment with Stacki's own variables and any host agent session's removed.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { claudeSessionMeta, claudeSubscriptionEnvironment } from '../../lib/claudeSubscriptionOnly';
+import {
+  claudeBillingEnvironment,
+  claudeSessionMeta,
+  claudeSubscriptionEnvironment,
+  SUBSCRIPTION_BILLING,
+  type ClaudeBilling,
+} from '../../lib/claudeSubscriptionOnly';
+import { withoutClaudeApiKeys } from '../../../shared/properties/ai/claudeApiKey';
 import type { SessionPermit, SessionVerdict } from './agentSetup';
 import { CLAUDE_RAW_MESSAGE_METHOD, parseClaudeSessionSignal, type ClaudeBillingSignal } from '../../../shared/properties/ai/claudeBilling';
 import fs from 'node:fs';
@@ -37,6 +44,7 @@ import type {
   AgentAvailability,
   AiAgentsReply,
   AiFailure,
+  ExternalSessionPage,
   PermissionAnswer,
   PrewarmAction,
   PromptAttachment,
@@ -51,6 +59,7 @@ import {
   parsePermissionRequest,
   parsePromptResult,
   parseReadFileRequest,
+  parseSessionListResult,
   parseSessionNotification,
   parseSessionResult,
   parseSteerResult,
@@ -59,11 +68,16 @@ import {
   type AcpSession,
   type AcpToolCall,
   type AcpUpdate,
+  type JsonRpcId,
 } from '../../../shared/properties/ai/acpWire';
 import { canCompact, isDangerousMode } from '../../../shared/properties/ai/agentPresentation';
 import { AGENTS, AGENT_IDS, parseAgentId, type AgentId } from '../../../shared/properties/ai/agentIds';
 import { autoCompactEnvironment } from '../../../shared/properties/ai/autoCompact';
 import { AI_LIMITS } from '../../../shared/properties/ai/aiLimits';
+import { toRecord } from '../../../shared/core/record';
+import { parseElicitationRequest, type ElicitationAnswer, type ElicitationId } from '../../../shared/properties/ai/elicitation';
+import { acpMcpServers, type AcpMcpServer } from '../../../shared/properties/mcpAcp';
+import type { McpServerConfig } from '../../../shared/properties/mcpConfig';
 import {
   parseChatOption,
   toTurnId,
@@ -71,6 +85,7 @@ import {
   type ChatContext,
   type ChatEvent,
   type ChatId,
+  type ChatImageId,
   type ChatOption,
   type CompactionStatus,
   type PermissionRequestId,
@@ -92,17 +107,32 @@ import { described, noticeText } from './aiMessages';
 import { stopProcessTree } from '../../lib/nodeTools';
 import { AcpConnection, METHOD_NOT_FOUND, type AcpAnswer, type AcpRequestFailure } from './acpConnection';
 import { installAdapter, runNpm, type NpmRunner } from './agentInstaller';
-import { ADAPTERS, FALLBACK_OPTIONS, findCli, installedEntry, type CliFileSystem } from './agentRegistry';
-import { realFileSystem, runnableCliPath } from './windowsCommand';
+import { withInstructionFiles } from './agentInstructions';
+import {
+  agentLaunch,
+  askModeOf,
+  cliVersionMinOf,
+  FALLBACK_OPTIONS,
+  findCli,
+  installedCliVersion,
+  installedEntry,
+  realCliFileSystem,
+  type CliFileSystem,
+} from './agentRegistry';
+import { isOlderVersion } from './cliVersion';
+import { realFileSystem, resolveWindowsCommand, runnableCliPath, type CommandLine } from './windowsCommand';
 import { ChangeLedger, parseLedgerTurns, serializeLedger, type LedgerDiff, type LedgerFiles, type TrackingMode } from './changeLedger';
 import { chatOption, CompactionCalls, eventsForUpdate, toolPaths } from './chatEvents';
-import { withAgentTitle, type ChatRecord, type ChatStore } from './chatStore';
+import { withAgentTitle, type ChatIndex, type ChatRecord, type ChatStore } from './chatStore';
 import { EventPump } from './eventPump';
+import { CANCELLED_ELICITATION, ElicitationBroker } from './elicitationBroker';
 import { ParallelWrites, type TurnWrites } from './parallelWrites';
 import { cancelled, PermissionBroker } from './permissionBroker';
 import { buildPrompt, inside, type BuiltPrompt } from './promptBlocks';
 import { segmentsOfSent, sentTypedText } from '../../../shared/properties/ai/sentMessage';
 import { PinPictures, type PinPictureFiles } from './pinPictures';
+import { ReplayRecorder } from './replayRecorder';
+import { ReplaySieve, heldTurns } from './replaySieve';
 import { PIN_LIMITS, pinQuestionsOf } from '../../../shared/properties/ai/commentPinBrief';
 import type { PinBrief } from '../../../shared/properties/ai/commentPinBrief';
 import {
@@ -130,7 +160,7 @@ export const NEW_CHAT_TITLE = 'New chat';
  * it send warnings as `notice` updates, and `_meta.terminal_output_delta` makes it stream a command's
  * output. NOT `_meta.jetbrains` (the adapters send background-task data, the recommended effort and
  * native subagent sessions only to JetBrains AIR clients, and Stacki does not impersonate one), NOT
- * `session.configOptions.boolean` (toggles stay two-choice selects) and NOT `elicitation`.
+ * `session.configOptions.boolean` (toggles stay two-choice selects). Codex also gets form elicitation.
  */
 export const CLIENT_CAPABILITIES = {
   fs: { readTextFile: true, writeTextFile: true },
@@ -159,6 +189,15 @@ const SIGN_IN_MESSAGE = /API Error: 401\b|authentication_error|Invalid authentic
 /** How the host's own prompt of a turn was made: a person's message, or Stacki asking the agent to compact. */
 type TurnPurpose = 'message' | 'compaction';
 
+/**
+ * What a chat's session updates are: news, or history a `session/load` replays, ignored or recorded into the transcript.
+ * A recorded replay with a sieve is a catch-up: only the turns the chat does not hold are kept (replaySieve.ts).
+ */
+type Replay =
+  | { readonly kind: 'live' }
+  | { readonly kind: 'ignore' }
+  | { readonly kind: 'record'; readonly recorder: ReplayRecorder; readonly sieve: ReplaySieve | undefined };
+
 export interface AgentHostDeps {
   readonly userData: string;
   readonly store: ChatStore;
@@ -172,8 +211,15 @@ export interface AgentHostDeps {
    * person's login shell sets (lib/loginShellSettings.ts). Nothing else gets these. Absent: `environment`.
    */
   readonly agentEnvironment?: (agent: AgentId) => Promise<Readonly<Record<string, string | undefined>>>;
+  /** The project's `.mcp.json` servers, read when a session of an agent that takes them from the client opens. Absent: none. */
+  readonly projectMcpServers?: (root: string) => readonly { readonly name: string; readonly config: McpServerConfig }[];
   /** Asked before an agent's process starts or takes a message (agentSetup.ts `permit`). Absent: always allowed. */
   readonly permit?: (agent: AgentId) => Promise<SessionPermit>;
+  /**
+   * Who pays for Claude, read each time a Claude process or session starts: the person's own choice, kept by main
+   * (claudeBillingStore.ts). Absent: the subscription. It is the only way a key reaches a process.
+   */
+  readonly claudeBilling?: () => ClaudeBilling;
   /** What a running Claude session says about who pays (agentSetup.ts `sessionSignal`). Absent: nothing is watched. */
   readonly sessionSignal?: (agent: AgentId, signal: ClaudeBillingSignal) => Promise<SessionVerdict>;
   readonly now: () => number;
@@ -196,6 +242,8 @@ export interface AgentHostDeps {
    */
   readonly currentBranch?: (root: string) => Promise<string | undefined>;
   readonly spawnAdapter?: (entry: string, root: string, environment: Readonly<Record<string, string | undefined>>) => ChildProcess;
+  /** Starts an agent whose own CLI speaks ACP (agentRegistry.ts, `native`); tests start a stand-in agent instead. */
+  readonly spawnNative?: (command: CommandLine, root: string, environment: Readonly<Record<string, string | undefined>>) => ChildProcess;
   readonly npm?: NpmRunner;
   /** The installed adapter's entry; tests point it at a stand-in adapter. */
   readonly entryOf?: (agent: AgentId) => string | undefined;
@@ -216,18 +264,35 @@ class AgentProcess {
   /** When a turn or startup work last finished here (the host's clock): the order idle processes are evicted in. */
   lastUsedAt = 0;
 
+  readonly agent: AgentId;
+  readonly root: string;
+  /** The CLI file the adapter was told to run, as `findCli` answered it. */
+  readonly cli: string;
+  /** The environment the agent started with: what a `${NAME}` in a server it is given expands from. */
+  readonly environment: Readonly<Record<string, string | undefined>>;
+
   constructor(
-    readonly agent: AgentId,
-    readonly root: string,
+    identity: {
+      readonly agent: AgentId;
+      readonly root: string;
+      readonly cli: string;
+      readonly environment: Readonly<Record<string, string | undefined>>;
+    },
     readonly child: ChildProcess,
     readonly connection: AcpConnection,
     readonly ready: Promise<Result<AcpInitialize, AiFailure>>,
     /** Session id → the chat it belongs to. */
     readonly sessions: Map<string, ChatId>,
-  ) {}
+  ) {
+    this.agent = identity.agent;
+    this.root = identity.root;
+    this.cli = identity.cli;
+    this.environment = identity.environment;
+  }
 
   noteStderr(chunk: string): void {
-    this.stderr = (this.stderr + chunk).slice(-AI_LIMITS.stderrCharsMax);
+    // A key a program quotes back is left out before it is kept: the text can reach an error the person reads or a log.
+    this.stderr = (this.stderr + withoutClaudeApiKeys(chunk)).slice(-AI_LIMITS.stderrCharsMax);
     assert(this.stderr.length <= AI_LIMITS.stderrCharsMax, 'AgentProcess.noteStderr: bounded');
   }
 
@@ -248,13 +313,18 @@ class AgentProcess {
 
 class ChatRuntime {
   sessionId: string | undefined = undefined;
-  /** Session updates are replayed history while a `session/load` runs. */
-  replaying = false;
+  /**
+   * What session updates are while a `session/load` runs: replayed history. A chat's own history is already in its
+   * transcript, so it is ignored; a session opened from outside Stacki has none there yet, so it is recorded.
+   */
+  replay: Replay = { kind: 'live' };
   turn: TurnId | undefined = undefined;
   purpose: TurnPurpose | undefined = undefined;
   options: readonly ChatOption[] = [];
   /** How modes are set: as the `mode` config option, or (an agent that offers session modes only) with `session/set_mode`. */
   modeStyle: 'option' | 'session' = 'option';
+  /** How models are set: as a config option, or (an agent that offers session models only) with `session/set_model`. */
+  modelStyle: 'option' | 'session' = 'option';
   /** The slash commands the agent advertised last, without the slash. */
   commands: ReadonlySet<string> = new Set();
   /** Ids of tool calls that are compactions, so an update naming only the id is never shown as a tool. */
@@ -283,6 +353,12 @@ class ChatRuntime {
   pinsOnly: boolean | undefined = undefined;
   /** A close of the chat's last session still on its way: the next message waits for it before resuming. */
   closing: Promise<unknown> | undefined = undefined;
+  /** A catch-up with the session as it was continued elsewhere, while one runs: a message waits for it, a second open joins it. */
+  catchingUp: Promise<void> | undefined = undefined;
+
+  noteCatchingUp(catchingUp: Promise<void> | undefined): void {
+    this.catchingUp = catchingUp;
+  }
 
   /** `history` says whether the chat had a conversation before this run's first message: if so it is not one made for pins. */
   notePromptKind(kind: 'pins' | 'other', history: 'none' | 'earlier'): void {
@@ -361,18 +437,20 @@ class ChatRuntime {
     });
   }
 
-  bind(sessionId: string, modeStyle: 'option' | 'session'): void {
+  bind(sessionId: string, styles: { readonly mode: 'option' | 'session'; readonly model: 'option' | 'session' }): void {
     assert(sessionId.length > 0, 'ChatRuntime.bind: a session has an id');
     this.sessionId = sessionId;
-    this.modeStyle = modeStyle;
+    this.modeStyle = styles.mode;
+    this.modelStyle = styles.model;
   }
 
-  startReplay(): void {
-    this.replaying = true;
+  startReplay(replay: Exclude<Replay, { readonly kind: 'live' }>): void {
+    assert(this.replay.kind === 'live', 'ChatRuntime.startReplay: one replay at a time');
+    this.replay = replay;
   }
 
   endReplay(): void {
-    this.replaying = false;
+    this.replay = { kind: 'live' };
   }
 
   setOptions(options: readonly ChatOption[]): void {
@@ -500,6 +578,7 @@ export class AgentHost {
   private stops = 0;
   private readonly installFailures = new Map<AgentId, string>();
   private readonly permissions = new PermissionBroker();
+  private readonly elicitations = new ElicitationBroker();
   /** What the replies running now write, so those that run at the same time keep their reviews apart. */
   private readonly parallel = new ParallelWrites();
   private readonly pump: EventPump;
@@ -509,6 +588,8 @@ export class AgentHost {
   private remembered: RememberedSettings | undefined;
   /** Agents being asked for their settings now, by process key: one probe at a time each. */
   private readonly probing = new Set<string>();
+  /** The CLI (`cliIdentity`) each agent's settings were read from in this run. */
+  private readonly listedWith = new Map<AgentId, string>();
   /** The one empty session an agent started early, waiting for the next new chat (sessionPool.ts). */
   private readonly slot = new WarmSlot<AgentProcess>();
   private readonly timings = new StartupTimings();
@@ -545,10 +626,14 @@ export class AgentHost {
     }
     const trusted = this.deps.store.readIndex(root).trusted;
     const options = AGENT_IDS.map((agent) => ({ agent, options: this.optionsOf(agent) }));
-    // An agent that has never reported its settings is asked once, in the background, so the
-    // new-chat row lists its real models and efforts. Only in a trusted project: nothing runs before.
+    // Each agent is asked for its settings once a run, in the background, and again when its CLI changed: the model
+    // list is the CLI's own, so a saved one goes stale with an update or a new model. The saved one is shown meanwhile.
+    // Only in a trusted project: nothing runs before.
     for (const availability of agents) {
-      if (trusted && availability.state === 'ready' && this.loadKnownOptions()[availability.agent] === undefined) {
+      if (trusted && availability.state === 'ready' && this.needsListing(availability.agent)) {
+        if (this.listedWith.has(availability.agent)) {
+          this.dropWarm(availability.agent); // A session started early by the CLI used before holds its old list.
+        }
         void this.probe(availability.agent, root);
       }
     }
@@ -594,17 +679,18 @@ export class AgentHost {
   }
 
   availability(agent: AgentId, root: string | undefined): AgentAvailability {
-    const spec = ADAPTERS[agent];
+    const launch = agentLaunch(agent);
     if (this.installing.has(agent)) {
       return { agent, state: 'installing' };
     }
     if (this.cliPath(agent) === undefined) {
       return { agent, state: 'missing-cli' };
     }
-    if (this.entry(agent) === undefined) {
+    // An agent whose CLI speaks ACP has no adapter to install: a found CLI is all it needs.
+    if (launch.kind === 'adapter' && this.entry(agent) === undefined) {
       const failure = this.installFailures.get(agent);
       return failure === undefined
-        ? { agent, state: 'needs-install', adapterVersion: spec.version, downloadMegabytes: spec.installMegabytes }
+        ? { agent, state: 'needs-install', adapterVersion: launch.spec.version, downloadMegabytes: launch.spec.installMegabytes }
         : { agent, state: 'failed', message: failure };
     }
     if (this.signIn.has(agent)) {
@@ -614,7 +700,33 @@ export class AgentHost {
     if (crashes !== undefined && crashes.count > AI_LIMITS.restartsMax) {
       return { agent, state: 'failed', message: crashes.lastMessage };
     }
-    return { agent, state: 'ready', adapterVersion: spec.version, running: root !== undefined && this.processes.has(processKey(agent, root)) };
+    const outdated = this.outdatedCli(agent);
+    return {
+      agent,
+      state: 'ready',
+      adapterVersion: launch.kind === 'adapter' ? launch.spec.version : undefined,
+      running: root !== undefined && this.processes.has(processKey(agent, root)),
+      ...(outdated === undefined ? {} : { outdatedCli: outdated }),
+    };
+  }
+
+  /** The installed CLI's version when it is older than the adapter's models need; undefined when it is not or cannot be read. */
+  private outdatedCli(agent: AgentId): string | undefined {
+    const min = cliVersionMinOf(agent);
+    const cli = min === undefined ? undefined : this.cliPath(agent);
+    const version = cli === undefined ? undefined : installedCliVersion(agent, cli, this.deps.cliFileSystem ?? realCliFileSystem);
+    return min !== undefined && version !== undefined && isOlderVersion(version, min) ? version : undefined;
+  }
+
+  /** The CLI in use, as one text that changes when another one is used or this one is updated. */
+  private cliIdentity(agent: AgentId): string {
+    const cli = this.cliPath(agent) ?? '';
+    return `${cli}\0${installedCliVersion(agent, cli, this.deps.cliFileSystem ?? realCliFileSystem) ?? ''}`;
+  }
+
+  /** Whether the agent has not been asked for its settings by this run of the app with the CLI now in use. */
+  private needsListing(agent: AgentId): boolean {
+    return this.loadKnownOptions()[agent] === undefined || this.listedWith.get(agent) !== this.cliIdentity(agent);
   }
 
   async install(agent: AgentId, root: string): Promise<Result<AgentAvailability, AiFailure>> {
@@ -625,12 +737,13 @@ export class AgentHost {
     this.installFailures.delete(agent);
     this.crashes.delete(processKey(agent, root));
     this.signIn.delete(agent);
-    if (this.entry(agent) !== undefined) {
+    const launch = agentLaunch(agent);
+    if (launch.kind === 'native' || this.entry(agent) !== undefined) {
       return ok(this.publishStatus(agent, root));
     }
     this.installing.add(agent);
     this.publishStatus(agent, root);
-    const installed = await installAdapter(this.deps.userData, ADAPTERS[agent], this.deps.environment(), this.deps.npm ?? runNpm);
+    const installed = await installAdapter(this.deps.userData, launch.spec, this.deps.environment(), this.deps.npm ?? runNpm);
     this.installing.delete(agent);
     if (!installed.ok) {
       this.installFailures.set(agent, installed.error);
@@ -675,6 +788,9 @@ export class AgentHost {
     runtime.notePromptKind(options.pins === undefined ? 'other' : 'pins', history);
     // The clock for the first-token timing starts at the send, so a cold start is inside it.
     this.timings.noteSend(chat, this.deps.now());
+    // A session continued elsewhere is caught up first: the reply hears the whole conversation, and the transcript
+    // shows what was said there before this message.
+    await this.catchUpOnce(runtime);
     const started = await this.startTurn(runtime, record);
     if (!started.ok) {
       runtime.release();
@@ -694,7 +810,7 @@ export class AgentHost {
     const now = this.deps.now();
     this.emit(runtime, [
       { kind: 'turn-start', turn, at: now },
-      userEvent(turn, now, { text, attachments: built.value.shown ?? attachments, sent: built.value.sent, mode: undefined }, this.deps.thumbnail),
+      userEvent(turn, now, { text, attachments: built.value.shown ?? attachments, sent: built.value.sent, mode: undefined }, this.pictureCopies(runtime)),
     ]);
     if (record.title === NEW_CHAT_TITLE) {
       // The title is made of what the person typed: selected code and its place would only name the file.
@@ -764,12 +880,12 @@ export class AgentHost {
     if (!outcome.ok) {
       // The reason goes to the log (the shape only, never the message text) so a new adapter reply is diagnosable.
       console.warn(`[ai] ${runtime.agent}: unreadable steering answer: ${outcome.error.message}; answer=${JSON.stringify(answer.value)?.slice(0, 200)}`);
-      this.emit(runtime, [userEvent(turn, this.deps.now(), { text, attachments, sent: built.value.sent, mode: 'steer' }, this.deps.thumbnail)]);
+      this.emit(runtime, [userEvent(turn, this.deps.now(), { text, attachments, sent: built.value.sent, mode: 'steer' }, this.pictureCopies(runtime))]);
       return err({ code: 'delivered', ...described('ai.error.misunderstood', { agent: AGENTS[runtime.agent].label }) });
     }
     switch (outcome.value.outcome) {
       case 'steered': {
-        this.emit(runtime, [userEvent(turn, this.deps.now(), { text, attachments, sent: built.value.sent, mode: 'steer' }, this.deps.thumbnail)]);
+        this.emit(runtime, [userEvent(turn, this.deps.now(), { text, attachments, sent: built.value.sent, mode: 'steer' }, this.pictureCopies(runtime))]);
         return ok({ turn, outcome: 'steered' });
       }
       case 'promptRequired': {
@@ -784,7 +900,7 @@ export class AgentHost {
       case 'startedNewTurn':
         // An adapter that ignores the opt-in began a turn on its own; Stacki cannot follow it, so say so. The message is
         // still delivered, so it is shown and never queued for a second send.
-        this.emit(runtime, [userEvent(turn, this.deps.now(), { text, attachments, sent: built.value.sent, mode: 'steer' }, this.deps.thumbnail)]);
+        this.emit(runtime, [userEvent(turn, this.deps.now(), { text, attachments, sent: built.value.sent, mode: 'steer' }, this.pictureCopies(runtime))]);
         return err({ code: 'delivered', ...described('ai.error.separateTurn', { agent: AGENTS[runtime.agent].label }) });
       default: {
         const exhaustive: never = outcome.value.outcome;
@@ -815,6 +931,8 @@ export class AgentHost {
     }
     const turn = toTurnId(`t${randomBytes(8).toString('hex')}`);
     runtime.claim(turn, 'compaction');
+    // Compacting the copy this process holds would leave out what was said elsewhere: the session is caught up first.
+    await this.catchUpOnce(runtime);
     const started = await this.startTurn(runtime, record);
     if (!started.ok) {
       runtime.release();
@@ -842,6 +960,7 @@ export class AgentHost {
       return;
     }
     this.permissions.cancel(chat);
+    this.elicitations.cancelChat(chat);
     const process = this.processes.get(processKey(runtime.agent, root));
     if (process !== undefined && runtime.sessionId !== undefined) {
       process.connection.notify('session/cancel', { sessionId: runtime.sessionId });
@@ -868,6 +987,21 @@ export class AgentHost {
     }
     // A repeat of the person's own answer is a success: the first one stands and already ran.
     if (this.permissions.answer(chat, request, answer) === 'unknown') {
+      return err({ code: 'busy', ...described('ai.error.requestAnswered') });
+    }
+    return ok({ answered: true });
+  }
+
+  answerElicitation(root: string, chat: ChatId, request: ElicitationId, answer: ElicitationAnswer): Result<{ readonly answered: true }, AiFailure> {
+    const runtime = this.chats.get(chat);
+    if (runtime === undefined || runtime.root !== root) {
+      return err({ code: 'chat-missing', ...described('ai.error.chatNotRunning') });
+    }
+    const result = this.elicitations.answer(chat, request, answer);
+    if (result === 'invalid') {
+      return err({ code: 'agent-failed', ...described('ai.turn.error') });
+    }
+    if (result === 'expired') {
       return err({ code: 'busy', ...described('ai.error.requestAnswered') });
     }
     return ok({ answered: true });
@@ -912,6 +1046,11 @@ export class AgentHost {
     return outcome;
   }
 
+  /** Whether a session of `agent` answered "authentication required" and no sign-in has happened since. */
+  needsSignIn(agent: AgentId): boolean {
+    return this.signIn.has(agent);
+  }
+
   /** The person signed in through the guided setup: the agent no longer waits on a sign-in. */
   noteSignedIn(agent: AgentId): void {
     this.signIn.delete(agent);
@@ -933,6 +1072,21 @@ export class AgentHost {
     }
   }
 
+  /**
+   * Who pays for Claude changed (the person turned API billing on or off, or removed the key). Every Claude process
+   * is let go, one with a turn running too: its environment was made for the old choice, and a turn must not go on
+   * being charged after the person switched back. The next message starts a fresh process, which resumes the chat.
+   */
+  billingChanged(): void {
+    this.dropWarm('claude');
+    for (const process of [...this.processes.values()]) {
+      if (process.agent === 'claude') {
+        this.stop(process);
+      }
+    }
+    assert(![...this.processes.values()].some((process) => process.agent === 'claude'), 'billingChanged: no Claude process outlives the change');
+  }
+
   /** A chat being deleted: its turn is stopped and its runtime forgotten. */
   forget(root: string, chat: ChatId): void {
     this.cancel(root, chat);
@@ -945,6 +1099,270 @@ export class AgentHost {
     this.chats.delete(chat);
   }
 
+  /**
+   * One page of `agent`'s sessions in this project that no chat holds: those started in a terminal, an editor or another
+   * app. Only the agent knows its sessions, so asking starts its process, and the project must be trusted first, as for
+   * a message. An agent that cannot both list and load sessions answers `unsupported`.
+   */
+  async externalSessions(root: string, agent: AgentId, cursor: string | undefined): Promise<Result<ExternalSessionPage, AiFailure>> {
+    const trusted = this.trustedIndex(root);
+    if (!trusted.ok) {
+      return trusted;
+    }
+    const started = await this.ensureProcess(agent, root);
+    if (!started.ok) {
+      return started;
+    }
+    const process = started.value;
+    const ready = await process.ready;
+    if (!ready.ok) {
+      return ready;
+    }
+    if (!ready.value.list || !ready.value.loadSession) {
+      return err({ code: 'unsupported', ...described('ai.error.cannotOpenSessions', { agent: AGENTS[agent].label }) });
+    }
+    const answer = await process.connection.request('session/list', { cwd: root, ...(cursor === undefined ? {} : { cursor }) }, AI_LIMITS.requestMsMax);
+    if (!answer.ok) {
+      return err(failureOf(answer.error, agent, process.stderr));
+    }
+    const page = parseSessionListResult(answer.value);
+    if (!page.ok) {
+      console.warn(`[ai] ${agent}: unreadable session list: ${page.error.message}`);
+      return err({ code: 'agent-failed', ...described('ai.error.misunderstood', { agent: AGENTS[agent].label }) });
+    }
+    // Every chat's session is the agent's too: listed again, it would open the same conversation twice.
+    const held = new Set(trusted.value.chats.flatMap((record) => (record.sessionId === undefined ? [] : [record.sessionId])));
+    const sessions = page.value.sessions
+      .filter((session) => !held.has(session.sessionId))
+      .map((session) => ({ sessionId: session.sessionId, title: session.title, updatedAt: session.updatedAtMs }));
+    assert(sessions.length <= AI_LIMITS.sessionListPageMax, 'externalSessions: one page is bounded');
+    return ok({ sessions, nextCursor: page.value.nextCursor });
+  }
+
+  /**
+   * Opens the agent's session `sessionId` as `chat`, a chat made for it that has neither a session nor a transcript yet.
+   * The agent replays the session's history (`session/load`), which becomes the chat's turns (replayRecorder.ts), and
+   * the chat continues that same session from then on. A session left unrestricted asks again, as a fork does: full
+   * access is never carried into Stacki silently. On a failure the chat is the caller's to remove.
+   */
+  async importSession(root: string, chat: ChatId, sessionId: string): Promise<Result<{ readonly imported: true }, AiFailure>> {
+    const opened = this.openChat(root, chat);
+    if (!opened.ok) {
+      return opened;
+    }
+    const { record, runtime } = opened.value;
+    assert(record.sessionId === undefined, 'importSession: the chat is new, without a session');
+    if (runtime.turn !== undefined || runtime.sessionId !== undefined) {
+      return err({ code: 'busy', ...described('ai.error.stillAnswering') });
+    }
+    const started = await this.ensureProcess(runtime.agent, root);
+    if (!started.ok) {
+      return started;
+    }
+    const process = started.value;
+    const ready = await process.ready;
+    if (!ready.ok) {
+      return ready;
+    }
+    if (!ready.value.loadSession) {
+      return err({ code: 'unsupported', ...described('ai.error.cannotOpenSessions', { agent: AGENTS[runtime.agent].label }) });
+    }
+    const recorder = new ReplayRecorder({ newTurn: () => toTurnId(`t${randomBytes(8).toString('hex')}`), now: () => this.deps.now() });
+    const params = { cwd: root, mcpServers: this.sessionMcpServers(process, ready.value), ...this.sessionMeta(runtime.agent, root), sessionId };
+    runtime.startReplay({ kind: 'record', recorder, sieve: undefined });
+    const loaded = await this.openSession(process, runtime, 'session/load', params, sessionId, AI_LIMITS.sessionLoadMsMax);
+    runtime.endReplay();
+    if (!loaded.ok) {
+      // What the replay sent so far reaches the transcript now, before the caller removes the chat, never after.
+      this.pump.flush();
+      return loaded;
+    }
+    this.emit(runtime, recorder.finish());
+    this.pump.flush();
+    await this.askAgainWhenUnrestricted(process, runtime);
+    this.deps.store.update(root, chat, (current) => ({ ...current, updatedAt: Math.max(current.createdAt, this.deps.now()) }));
+    // The history is in: only a later change to the session is news for a catch-up.
+    await this.noteSessionSeen(process, runtime);
+    assert(runtime.sessionId === sessionId, 'importSession: the chat continues the session it opened');
+    return ok({ imported: true });
+  }
+
+  /**
+   * Brings `chat` up to date with its agent session when the session was continued outside Stacki (the Claude app, a
+   * terminal): the turns added there join the transcript, and the agent's process holds the whole conversation again,
+   * so the next reply hears it. Asked when a chat is shown; a message asks the same before it is sent (`prompt`).
+   * Nothing waits for it and nothing it finds is an error: a chat that cannot catch up stays as it was.
+   *
+   * No tokens: the agent's session list and its replay (`session/load`) read the session's stored history, and
+   * neither sends anything to the model.
+   */
+  async catchUp(root: string, chat: ChatId): Promise<void> {
+    const record = this.deps.store.find(root, chat);
+    if (record === undefined || record.sessionId === undefined || !this.trustedIndex(root).ok) {
+      return;
+    }
+    const runtime = this.runtimeFor(root, record);
+    // A running reply is writing the session itself; its end is the next moment to look.
+    if (runtime.turn !== undefined) {
+      return;
+    }
+    await this.catchUpOnce(runtime);
+  }
+
+  // One catch-up per chat at a time: a second asker waits for the one running.
+  private catchUpOnce(runtime: ChatRuntime): Promise<void> {
+    const running = runtime.catchingUp;
+    if (running !== undefined) {
+      return running;
+    }
+    const started = this.catchUpSession(runtime).finally(() => runtime.noteCatchingUp(undefined));
+    runtime.noteCatchingUp(started);
+    return started;
+  }
+
+  private async catchUpSession(runtime: ChatRuntime): Promise<void> {
+    const record = this.deps.store.find(runtime.root, runtime.chat);
+    const sessionId = record?.sessionId;
+    if (record === undefined || sessionId === undefined) {
+      return;
+    }
+    // Each step's time goes to the log, so a slow catch-up shows which step to make faster.
+    const startedAt = this.deps.now();
+    const started = await this.ensureProcess(runtime.agent, runtime.root);
+    if (!started.ok) {
+      return; // A message reports why the agent will not start; a look only stops.
+    }
+    const process = started.value;
+    const ready = await process.ready;
+    if (!ready.ok || !ready.value.list || !ready.value.loadSession) {
+      return;
+    }
+    const readyAt = this.deps.now();
+    const seen = record.sessionSeen?.sessionId === sessionId ? record.sessionSeen.updatedAt : undefined;
+    const updatedAt = await this.sessionUpdatedAt(process, runtime.root, sessionId, seen);
+    const listedAt = this.deps.now();
+    if (updatedAt === undefined) {
+      return;
+    }
+    if (seen !== undefined && updatedAt <= seen) {
+      console.debug(`[ai] ${runtime.agent}: session unchanged: startMs=${readyAt - startedAt} listMs=${listedAt - readyAt}`);
+      return;
+    }
+    if ((await this.releaseSession(process, runtime, ready.value)) === 'held') {
+      return;
+    }
+    const closedAt = this.deps.now();
+    const sieve = new ReplaySieve(heldTurns(this.deps.store.read(runtime.root, runtime.chat).events));
+    const recorder = new ReplayRecorder({ newTurn: () => toTurnId(`t${randomBytes(8).toString('hex')}`), now: () => this.deps.now() });
+    const params = { cwd: runtime.root, mcpServers: this.sessionMcpServers(process, ready.value), ...this.sessionMeta(runtime.agent, runtime.root), sessionId };
+    runtime.startReplay({ kind: 'record', recorder, sieve });
+    const loaded = await this.openSession(process, runtime, 'session/load', params, sessionId, AI_LIMITS.sessionLoadMsMax);
+    runtime.endReplay();
+    const loadedAt = this.deps.now();
+    if (!loaded.ok) {
+      // The turns kept before the failure are whole and stay; the turns still waiting for the replay's end are dropped,
+      // since an unfinished replay cannot tell whether they are new. The next message resumes the session as usual.
+      this.pump.flush();
+      return;
+    }
+    this.emit(runtime, sieve.take(recorder.finish()));
+    // The turns after a compaction wait for the end of the replay, which tells whether they are new (replaySieve.ts).
+    const finished = sieve.finish();
+    this.emit(runtime, finished.events);
+    const added = finished.turns;
+    this.pump.flush();
+    console.debug(
+      `[ai] ${runtime.agent}: caught up with the session, ${added} turn(s) added: startMs=${readyAt - startedAt} listMs=${listedAt - readyAt} ` +
+        `closeMs=${closedAt - listedAt} loadMs=${loadedAt - closedAt} totalMs=${this.deps.now() - startedAt}`,
+    );
+    await this.askAgainWhenUnrestricted(process, runtime);
+    // The time listed before the load is the one to keep: loading a session leaves it as it was, and another listing
+    // would only add a step to every catch-up.
+    this.deps.store.update(runtime.root, runtime.chat, (current) => {
+      if (current.sessionId !== sessionId) {
+        return current;
+      }
+      const touched = added > 0 ? Math.max(current.updatedAt, this.deps.now()) : current.updatedAt;
+      return { ...current, updatedAt: touched, sessionSeen: { sessionId, updatedAt } };
+    });
+    assert(runtime.sessionId === sessionId, 'catchUpSession: the chat holds its session again');
+  }
+
+  /**
+   * The chat's session as this process holds it in memory knows nothing of what was added elsewhere, so it is closed
+   * before the session is loaded again. `held` when it cannot be: the agent has no `session/close`, or the close failed.
+   */
+  private async releaseSession(process: AgentProcess, runtime: ChatRuntime, init: AcpInitialize): Promise<'released' | 'held'> {
+    const sessionId = runtime.sessionId;
+    if (sessionId === undefined || process.sessions.get(sessionId) !== runtime.chat) {
+      return 'released';
+    }
+    if (!init.close) {
+      return 'held';
+    }
+    runtime.unbind();
+    process.sessions.delete(sessionId);
+    const closed = await process.connection.request('session/close', { sessionId }, AI_LIMITS.requestMsMax);
+    return closed.ok ? 'released' : 'held';
+  }
+
+  /**
+   * The session's last change as the agent lists it for the project, or undefined when it is not listed. The Claude
+   * adapter lists the newest first, so the search ends at a page whose oldest session is older than `seen`: the one
+   * sought would be above it had it changed.
+   */
+  private async sessionUpdatedAt(process: AgentProcess, root: string, sessionId: string, seen: number | undefined): Promise<number | undefined> {
+    let cursor: string | undefined = undefined;
+    for (let page = 0; page < AI_LIMITS.sessionListPagesMax; page++) {
+      const answer = await process.connection.request('session/list', { cwd: root, ...(cursor === undefined ? {} : { cursor }) }, AI_LIMITS.requestMsMax);
+      if (!answer.ok) {
+        return undefined;
+      }
+      const listed = parseSessionListResult(answer.value);
+      if (!listed.ok) {
+        return undefined;
+      }
+      const found = listed.value.sessions.find((session) => session.sessionId === sessionId);
+      if (found !== undefined) {
+        return found.updatedAtMs;
+      }
+      const oldest = listed.value.sessions.at(-1)?.updatedAtMs;
+      if (seen !== undefined && oldest !== undefined && oldest < seen) {
+        return undefined;
+      }
+      cursor = listed.value.nextCursor;
+      if (cursor === undefined) {
+        return undefined;
+      }
+    }
+    return undefined;
+  }
+
+  /** After Stacki itself wrote to the session (a reply, an import, a catch-up), its new time is no news: it is the chat's mark. */
+  private async noteSessionSeen(process: AgentProcess, runtime: ChatRuntime): Promise<void> {
+    const sessionId = runtime.sessionId;
+    const ready = await process.ready;
+    if (sessionId === undefined || !ready.ok || !ready.value.list || !ready.value.loadSession) {
+      return;
+    }
+    const updatedAt = await this.sessionUpdatedAt(process, runtime.root, sessionId, undefined);
+    if (updatedAt === undefined) {
+      return;
+    }
+    this.deps.store.update(runtime.root, runtime.chat, (current) =>
+      current.sessionId === sessionId ? { ...current, sessionSeen: { sessionId, updatedAt } } : current,
+    );
+  }
+
+  // A session that was left unrestricted (opened from outside, or switched there elsewhere) asks again in Stacki:
+  // full access is never carried in silently.
+  private async askAgainWhenUnrestricted(process: AgentProcess, runtime: ChatRuntime): Promise<void> {
+    const mode = runtime.options.find((option) => option.category === 'mode' || option.id === 'mode');
+    if (mode !== undefined && isDangerousMode(runtime.agent, mode.currentValue)) {
+      await this.applyAskMode(process, runtime);
+    }
+  }
+
   acknowledge(chars: number): void {
     this.pump.acknowledge(chars);
   }
@@ -953,6 +1371,7 @@ export class AgentHost {
   stopAll(): void {
     this.stops += 1;
     this.permissions.cancel(undefined);
+    this.elicitations.cancelChat(undefined);
     this.pump.flush();
     this.releaseWarm();
     for (const process of [...this.processes.values()]) {
@@ -973,14 +1392,11 @@ export class AgentHost {
   // The checks every message to a chat begins with: allowed here, still exists, not full. Trust is remembered
   // when Settings does not ask first (opening the panel counts as yes).
   private openChat(root: string, chat: ChatId): Result<{ readonly record: ChatRecord; readonly runtime: ChatRuntime }, AiFailure> {
-    if (!this.deps.store.readIndex(root).trusted && this.deps.askBeforeTrust?.() !== true) {
-      this.deps.store.trust(root);
+    const trusted = this.trustedIndex(root);
+    if (!trusted.ok) {
+      return trusted;
     }
-    const index = this.deps.store.readIndex(root);
-    if (!index.trusted) {
-      return err({ code: 'not-trusted', ...described('ai.error.notTrusted') });
-    }
-    const record = index.chats.find((candidate) => candidate.id === chat);
+    const record = trusted.value.chats.find((candidate) => candidate.id === chat);
     if (record === undefined) {
       return err({ code: 'chat-missing', ...described('ai.error.chatMissing') });
     }
@@ -988,6 +1404,23 @@ export class AgentHost {
       return err({ code: 'read-only', ...described('ai.error.chatFull') });
     }
     return ok({ record, runtime: this.runtimeFor(root, record) });
+  }
+
+  // The project's chat index, once agents may work in it: nothing starts an agent before that.
+  private trustedIndex(root: string): Result<ChatIndex, AiFailure> {
+    if (!this.deps.store.readIndex(root).trusted && this.deps.askBeforeTrust?.() !== true) {
+      this.deps.store.trust(root);
+    }
+    const index = this.deps.store.readIndex(root);
+    if (!index.trusted) {
+      return err({ code: 'not-trusted', ...described('ai.error.notTrusted') });
+    }
+    return ok(index);
+  }
+
+  // What a message of this chat keeps of each image it was sent with.
+  private pictureCopies(runtime: { readonly root: string; readonly chat: ChatId }): PictureCopies {
+    return { thumbnail: this.deps.thumbnail, keep: (image) => this.deps.store.saveImage(runtime.root, runtime.chat, image) };
   }
 
   // The blocks of a message for this agent: what it accepts (embedded files) and advertises (slash commands) decide them.
@@ -1028,8 +1461,29 @@ export class AgentHost {
   }
 
   // The settings of a session: for Claude, the subscription ones and reading this project's pin pictures without asking.
+  /**
+   * The servers a session is given: the project's `.mcp.json`, for an agent that takes them from the client
+   * (agentRegistry.ts, `sessionMcpServers`); none for one that reads its own configuration. A server that cannot be
+   * sent (a secret with no value, a remote kind the agent does not take) is left out, and the log names it.
+   */
+  private sessionMcpServers(process: AgentProcess, init: AcpInitialize): readonly AcpMcpServer[] {
+    const launch = agentLaunch(process.agent);
+    if (launch.kind === 'adapter' || !launch.spec.sessionMcpServers || this.deps.projectMcpServers === undefined) {
+      return [];
+    }
+    const plan = acpMcpServers(this.deps.projectMcpServers(process.root), process.environment, init.mcp);
+    for (const skipped of plan.skipped) {
+      console.warn(`[ai] ${process.agent}: the MCP server "${skipped.name}" was not given to the session (${skipped.reason})`);
+    }
+    return plan.servers;
+  }
+
   private sessionMeta(agent: AgentId, root: string): ReturnType<typeof claudeSessionMeta> {
-    return claudeSessionMeta(agent, agent === 'claude' ? [this.pictures.readRule(root)] : []);
+    return claudeSessionMeta(agent, agent === 'claude' ? [this.pictures.readRule(root)] : [], this.billing());
+  }
+
+  private billing(): ClaudeBilling {
+    return this.deps.claudeBilling?.() ?? SUBSCRIPTION_BILLING;
   }
 
   // A turn's end removes the pictures its pins had, unless a pin asked the person something: the answer may start
@@ -1085,16 +1539,24 @@ export class AgentHost {
       // Waited out before the look below, so replies starting together after a crash still share one new process.
       await delay(AI_LIMITS.restartDelayMsMin * 2 ** (crashed.count - 1));
     }
-    const running = this.processes.get(key);
+    const found = this.cliPath(agent);
+    let running = this.processes.get(key);
+    // An update can put the CLI in a new file (the native installer does), while a running adapter still starts the
+    // old one. It is replaced as soon as it is idle; a chat on it resumes in the new one.
+    if (running !== undefined && found !== undefined && running.cli !== found && !this.isBusy(running)) {
+      this.stop(running);
+      running = undefined;
+    }
     if (running !== undefined) {
       const ready = await running.ready;
       return ready.ok ? ok(running) : ready;
     }
-    const cli = this.cliPath(agent);
+    const cli = found;
     if (cli === undefined) {
       return err({ code: 'missing-cli', ...described('ai.error.missingCli', { agent: AGENTS[agent].label }) });
     }
-    const entry = this.entry(agent);
+    // A native agent's entry is its CLI; an adapter agent's is the installed adapter.
+    const entry = agentLaunch(agent).kind === 'native' ? cli : this.entry(agent);
     if (entry === undefined) {
       return err({ code: 'not-installed', ...described('ai.error.installFirst', { agent: AGENTS[agent].label }) });
     }
@@ -1130,13 +1592,21 @@ export class AgentHost {
     readonly cli: string;
     readonly agentEnvironment: Readonly<Record<string, string | undefined>>;
   }): AgentProcess {
-    const runnable = runnableAdapterCli(cli, this.deps.environment());
-    const environment = {
-      ...adapterEnvironment(pinsEnvironment(agent, claudeSubscriptionEnvironment(agent, agentEnvironment)), ADAPTERS[agent].cliVariable, runnable),
-      ...autoCompactEnvironment(agent, this.deps.autoCompactPercent?.()),
-    };
+    const launch = agentLaunch(agent);
+    const shell = pinsEnvironment(agent, claudeBillingEnvironment(agent, claudeSubscriptionEnvironment(agent, agentEnvironment), this.billing()));
     const spawnedAt = this.deps.now();
-    const child = (this.deps.spawnAdapter ?? spawnAdapter)(entry, root, environment);
+    let child: ChildProcess;
+    if (launch.kind === 'adapter') {
+      const environment = {
+        ...adapterEnvironment(shell, launch.spec.cliVariable, runnableAdapterCli(cli, this.deps.environment())),
+        ...autoCompactEnvironment(agent, this.deps.autoCompactPercent?.()),
+      };
+      child = (this.deps.spawnAdapter ?? spawnAdapter)(entry, root, environment);
+    } else {
+      assert(entry === cli, 'spawnProcess: a native agent runs the CLI that was found');
+      const environment = withInstructionFiles(agent, agentProcessEnvironment(shell), this.deps.userData);
+      child = (this.deps.spawnNative ?? spawnNativeAgent)({ command: cli, args: launch.spec.args }, root, environment);
+    }
     let spawnMs: number | undefined;
     child.once('spawn', () => {
       spawnMs = this.deps.now() - spawnedAt;
@@ -1148,7 +1618,7 @@ export class AgentHost {
     const connection = new AcpConnection(
       { input: child.stdout, output: child.stdin },
       {
-        onRequest: (method, params) => (process === undefined ? Promise.resolve(METHOD_NOT_FOUND) : this.handleRequest(process, method, params)),
+        onRequest: (method, params, id) => (process === undefined ? Promise.resolve(METHOD_NOT_FOUND) : this.handleRequest(process, method, params, id)),
         onNotification: (method, params) => {
           if (process !== undefined) {
             this.handleNotification(process, method, params);
@@ -1168,7 +1638,7 @@ export class AgentHost {
         'initialize',
         {
           protocolVersion: ACP_PROTOCOL_VERSION,
-          clientCapabilities: CLIENT_CAPABILITIES,
+          clientCapabilities: agent === 'codex' ? { ...CLIENT_CAPABILITIES, elicitation: { form: {} } } : CLIENT_CAPABILITIES,
           // i18n-ignore: the client name sent to the agent, a brand.
           clientInfo: { name: 'stacki', title: 'Stacki', version: this.deps.version },
         },
@@ -1196,7 +1666,7 @@ export class AgentHost {
         }
         return ok(parsed.value);
       });
-    process = new AgentProcess(agent, root, child, connection, ready, sessions);
+    process = new AgentProcess({ agent, root, cli, environment: agentProcessEnvironment(shell) }, child, connection, ready, sessions);
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => {
       if (process !== undefined) {
@@ -1219,7 +1689,7 @@ export class AgentHost {
     }
     const init = ready.value;
     const stored = record.sessionId;
-    const base = { cwd: runtime.root, mcpServers: [], ...this.sessionMeta(runtime.agent, runtime.root) };
+    const base = { cwd: runtime.root, mcpServers: this.sessionMcpServers(process, init), ...this.sessionMeta(runtime.agent, runtime.root) };
     if (stored !== undefined && init.resumeSession) {
       const resumedAt = this.deps.now();
       const resumed = await this.openSession(process, runtime, 'session/resume', { ...base, sessionId: stored }, stored);
@@ -1230,7 +1700,7 @@ export class AgentHost {
     }
     if (stored !== undefined && init.loadSession) {
       const loadedAt = this.deps.now();
-      runtime.startReplay();
+      runtime.startReplay({ kind: 'ignore' });
       const loaded = await this.openSession(process, runtime, 'session/load', { ...base, sessionId: stored }, stored);
       runtime.endReplay();
       if (loaded.ok) {
@@ -1320,12 +1790,13 @@ export class AgentHost {
     method: string,
     params: Readonly<Record<string, unknown>>,
     sessionId: string | undefined,
+    timeoutMs: number = AI_LIMITS.requestMsMax,
   ): Promise<Result<AcpSession, AiFailure>> {
     // Map first: a load replays its history as updates before it answers.
     if (sessionId !== undefined) {
       process.sessions.set(sessionId, runtime.chat);
     }
-    const answer = await process.connection.request(method, params, AI_LIMITS.requestMsMax);
+    const answer = await process.connection.request(method, params, timeoutMs);
     if (!answer.ok) {
       if (sessionId !== undefined) {
         process.sessions.delete(sessionId);
@@ -1344,7 +1815,7 @@ export class AgentHost {
     this.signIn.delete(runtime.agent);
     process.sessions.set(session.sessionId, runtime.chat);
     const settings = sessionSettings(session);
-    runtime.bind(session.sessionId, settings.legacyModes ? 'session' : 'option');
+    runtime.bind(session.sessionId, { mode: settings.legacyModes ? 'session' : 'option', model: settings.legacyModels ? 'session' : 'option' });
     this.deps.store.update(runtime.root, runtime.chat, (current) => ({ ...current, sessionId: session.sessionId }));
     if (settings.options.length > 0) {
       // Only a brand-new session reports the agent's own defaults; a resumed one reports that chat's values.
@@ -1357,7 +1828,7 @@ export class AgentHost {
 
   // A fork whose original ran unrestricted asks again: full access is never carried into a new conversation silently.
   private async applyAskMode(process: AgentProcess, runtime: ChatRuntime): Promise<void> {
-    const ask = ADAPTERS[runtime.agent].askMode;
+    const ask = askModeOf(runtime.agent);
     const mode = runtime.options.find((option) => option.category === 'mode' || option.id === 'mode');
     if (mode === undefined || mode.currentValue === ask || !mode.choices.some((choice) => choice.value === ask)) {
       return;
@@ -1372,6 +1843,9 @@ export class AgentHost {
   private changeSetting(process: AgentProcess, runtime: ChatRuntime, option: string, value: string): Promise<Result<unknown, AcpRequestFailure>> {
     if (runtime.modeStyle === 'session' && option === 'mode') {
       return process.connection.request('session/set_mode', { sessionId: runtime.sessionId, modeId: value }, AI_LIMITS.requestMsMax);
+    }
+    if (runtime.modelStyle === 'session' && option === LEGACY_MODEL_OPTION) {
+      return process.connection.request('session/set_model', { sessionId: runtime.sessionId, modelId: value }, AI_LIMITS.requestMsMax);
     }
     return process.connection.request('session/set_config_option', { sessionId: runtime.sessionId, configId: option, value }, AI_LIMITS.requestMsMax);
   }
@@ -1395,6 +1869,7 @@ export class AgentHost {
       stop = failure.code === 'sign-in' ? 'sign-in' : 'error';
     }
     this.permissions.cancel(runtime.chat);
+    this.elicitations.cancelChat(runtime.chat);
     const events: ChatEvent[] = [];
     // A compaction has an end whatever happened: a row left "in progress" under a finished turn would spin forever.
     const at = this.deps.now();
@@ -1433,6 +1908,8 @@ export class AgentHost {
       this.releasePinPictures(runtime, turn);
     }
     runtime.release();
+    // The reply wrote to the session: that change is Stacki's own, not one a catch-up should load again for.
+    void this.noteSessionSeen(process, runtime);
     this.closeFinishedPinSession(process, runtime);
     this.releaseAwake(process);
   }
@@ -1566,6 +2043,10 @@ export class AgentHost {
   }
 
   private handleNotification(process: AgentProcess, method: string, params: unknown): void {
+    if (method === '$/cancel_request') {
+      this.elicitations.cancelRequest(process.connection, toRecord(params)?.['requestId']);
+      return;
+    }
     if (method === CLAUDE_RAW_MESSAGE_METHOD) {
       this.watchBilling(process, params);
       return;
@@ -1587,10 +2068,14 @@ export class AgentHost {
         parsed.value.update.commands.map((command) => command.name),
       );
     }
-    if (runtime === undefined || runtime.replaying) {
+    if (runtime === undefined || runtime.replay.kind === 'ignore') {
       return;
     }
     const update = parsed.value.update;
+    if (runtime.replay.kind === 'record') {
+      this.recordReplayed(runtime, runtime.replay, update);
+      return;
+    }
     if (update.kind === 'message' && update.role !== 'user') {
       const line = this.timings.noteFirstToken(runtime.chat, this.deps.now());
       if (line !== undefined) {
@@ -1605,7 +2090,7 @@ export class AgentHost {
     }
     if (update.kind === 'config') {
       const incoming = update.options.map(chatOption);
-      this.updateOptions(runtime, runtime.modeStyle === 'session' ? keepLegacyMode(runtime.options, incoming) : incoming);
+      this.updateOptions(runtime, keepLegacyOptions(runtime, runtime.options, incoming));
       return;
     }
     if (update.kind === 'mode') {
@@ -1632,6 +2117,66 @@ export class AgentHost {
     }
   }
 
+  /**
+   * One update of a session's history, replayed while it is opened from outside Stacki. The chat-wide ones (commands,
+   * settings, the mode) apply as they would live; the conversation becomes transcript turns (replayRecorder.ts). The
+   * agent's title, the change ledger, the timings and background tracking are left out: none of it happened here. A
+   * catch-up's sieve keeps only the turns the chat does not hold.
+   */
+  private recordReplayed(runtime: ChatRuntime, replay: Extract<Replay, { readonly kind: 'record' }>, update: AcpUpdate): void {
+    switch (update.kind) {
+      case 'commands':
+        runtime.noteCommands(update.commands.map((command) => command.name));
+        return;
+      case 'config':
+        this.updateOptions(runtime, update.options.map(chatOption));
+        return;
+      case 'mode':
+      case 'info':
+      case 'usage':
+        return;
+      case 'message':
+      case 'tool-call':
+      case 'tool-call-update':
+      case 'compaction':
+      case 'compaction-summary':
+      case 'plan':
+      case 'notice':
+      case 'unknown-update':
+        break;
+      default: {
+        const exhaustive: never = update;
+        return exhaustive;
+      }
+    }
+    // No times: a replayed text or call carries none, and the moment it is recorded would show as its duration.
+    const events = replay.recorder.take(update, (replayed, turn) =>
+      eventsForUpdate(replayed, turn, { compactions: runtime.compactionCalls }).flatMap((event) => this.refineReplayed(runtime, replay, replayed, event)),
+    );
+    this.emit(runtime, replay.sieve === undefined ? events : replay.sieve.take(events));
+  }
+
+  // A replayed event goes through the chat's rules, except a compaction during a catch-up: the runtime drops a
+  // compaction it has already seen, which keeps repeated live reports out, but a catch-up's sieve needs the compaction
+  // every time the session replays from it (replaySieve.ts), whether or not an earlier load of this process saw it.
+  private refineReplayed(
+    runtime: ChatRuntime,
+    replay: Extract<Replay, { readonly kind: 'record' }>,
+    update: AcpUpdate,
+    event: ChatEvent,
+  ): readonly ChatEvent[] {
+    if (event.kind === 'tool') {
+      return [event];
+    }
+    if (event.kind === 'compaction') {
+      if (replay.sieve !== undefined) {
+        runtime.noteCompaction(event.id, event.status);
+        return [event];
+      }
+    }
+    return this.refine(runtime, update, event);
+  }
+
   // The per-chat rules that decide whether an event is stored as it came, changed, or dropped.
   private refine(runtime: ChatRuntime, update: AcpUpdate, event: ChatEvent): readonly ChatEvent[] {
     if (event.kind === 'tool') {
@@ -1649,8 +2194,10 @@ export class AgentHost {
     return [event];
   }
 
-  private async handleRequest(process: AgentProcess, method: string, params: unknown): Promise<AcpAnswer> {
+  private async handleRequest(process: AgentProcess, method: string, params: unknown, id: JsonRpcId): Promise<AcpAnswer> {
     switch (method) {
+      case 'elicitation/create':
+        return process.agent === 'codex' ? this.requestElicitation(process, params, id) : METHOD_NOT_FOUND;
       case 'session/request_permission':
         return this.requestPermission(process, params);
       case 'fs/read_text_file':
@@ -1660,6 +2207,28 @@ export class AgentHost {
       default:
         return METHOD_NOT_FOUND;
     }
+  }
+
+  private requestElicitation(process: AgentProcess, params: unknown, rpcId: JsonRpcId): AcpAnswer | Promise<AcpAnswer> {
+    const parsed = parseElicitationRequest(params);
+    if (!parsed.ok) {
+      return err({ code: -32602, message: parsed.error });
+    }
+    const { sessionId, form } = parsed.value;
+    const runtime = this.runtimeOfSession(process, sessionId);
+    if (runtime?.turn === undefined) {
+      return CANCELLED_ELICITATION;
+    }
+    const asked = this.elicitations.ask(runtime.chat, form, process.connection, rpcId, (request, outcome) => {
+      this.emit(runtime, [{ kind: 'elicitation-closed', request, outcome }]);
+      this.pump.flush();
+    });
+    if (asked === undefined) {
+      return CANCELLED_ELICITATION;
+    }
+    this.emit(runtime, [{ kind: 'elicitation', turn: runtime.turn, request: asked.id, form }]);
+    this.pump.flush();
+    return asked.answer;
   }
 
   private requestPermission(process: AgentProcess, params: unknown): Promise<AcpAnswer> {
@@ -2011,14 +2580,18 @@ export class AgentHost {
         this.releaseAwake(process.value);
         return;
       }
+      // `ensureProcess` answers only once the process is ready, so this read waits for nothing.
+      const ready = await process.value.ready;
+      const servers = ready.ok ? this.sessionMcpServers(process.value, ready.value) : [];
       const startedAt = this.deps.now();
-      const params = { cwd: root, mcpServers: [], ...this.sessionMeta(agent, root) };
+      const params = { cwd: root, mcpServers: servers, ...this.sessionMeta(agent, root) };
       const answer = await process.value.connection.request('session/new', params, AI_LIMITS.requestMsMax);
       const session = answer.ok ? parseSessionResult(answer.value, undefined) : undefined;
       if (session?.ok === true) {
         const options = session.value.options.map(chatOption);
         if (options.length > 0) {
           const before = JSON.stringify(this.optionsOf(agent));
+          this.listedWith.set(agent, this.cliIdentity(agent));
           this.rememberOptions(agent, options, 'defaults');
           // Only news is published, so starting early never makes the panel redraw.
           if (JSON.stringify(this.optionsOf(agent)) !== before) {
@@ -2181,7 +2754,7 @@ export class AgentHost {
    * never the history an adapter replays or re-announces while a session loads, before any prompt of ours.
    */
   private applyAgentTitle(runtime: ChatRuntime, raw: string): void {
-    if (runtime.replaying || !runtime.hasPrompted) {
+    if (runtime.replay.kind !== 'live' || !runtime.hasPrompted) {
       return;
     }
     let applied: string | undefined;
@@ -2221,7 +2794,11 @@ export class AgentHost {
   }
 
   private entry(agent: AgentId): string | undefined {
-    return this.deps.entryOf === undefined ? installedEntry(this.deps.userData, ADAPTERS[agent]) : this.deps.entryOf(agent);
+    if (this.deps.entryOf !== undefined) {
+      return this.deps.entryOf(agent);
+    }
+    const launch = agentLaunch(agent);
+    return launch.kind === 'adapter' ? installedEntry(this.deps.userData, launch.spec) : undefined;
   }
 
   private cliPath(agent: AgentId): string | undefined {
@@ -2264,6 +2841,31 @@ function spawnAdapter(entry: string, root: string, environment: Readonly<Record<
   });
 }
 
+/**
+ * Starts the person's own CLI as an ACP agent. On Windows an npm .cmd shim (Gemini CLI) cannot be started without a
+ * shell, so it becomes the Node command it runs (windowsCommand.ts); a native .exe (Antigravity) is started as is.
+ */
+function spawnNativeAgent(command: CommandLine, root: string, environment: Readonly<Record<string, string | undefined>>): ChildProcess {
+  const resolved = resolveWindowsCommand(command, {
+    platform: process.platform,
+    environment,
+    home: os.homedir(),
+    execPath: process.execPath,
+    fileSystem: realFileSystem(fs),
+  });
+  // A shim that cannot be resolved is started as named: the spawn then fails, and the process's exit says so.
+  const started = resolved.ok ? resolved.value : { command, environment: {} };
+  return spawn(started.command.command, [...started.command.args], {
+    cwd: root,
+    env: { ...environment, ...started.environment },
+    stdio: ['pipe', 'pipe', 'pipe'],
+    detached: process.platform !== 'win32',
+    windowsHide: true,
+    // A command line built for cmd.exe is already quoted: Node must not quote it again (agentSetup.ts does the same).
+    windowsVerbatimArguments: started.command.argumentStyle === 'verbatim',
+  });
+}
+
 // Variables a host agent session sets for its own children: an adapter that
 // inherited them (Stacki run from a Claude Code terminal) would act as that session's child.
 const HOST_SESSION_VARIABLES =
@@ -2283,12 +2885,11 @@ export function pinsEnvironment(agent: AgentId, environment: Readonly<Record<str
   return { ...environment, [SUBAGENT_CAP_VARIABLE]: String(PIN_LIMITS.subagentsAtOnceMax) };
 }
 
-/** The adapter's environment: the person's shell's, without Stacki's own variables, plus where their CLI is. */
-export function adapterEnvironment(
-  shell: Readonly<Record<string, string | undefined>>,
-  cliVariable: string,
-  cli: string,
-): Readonly<Record<string, string | undefined>> {
+/**
+ * An agent process's environment: the person's shell's, without Stacki's own variables, Electron's, or a host agent
+ * session's. A native agent (agentRegistry.ts) gets exactly this: it is the person's own program, not Node run by Electron.
+ */
+export function agentProcessEnvironment(shell: Readonly<Record<string, string | undefined>>): Readonly<Record<string, string | undefined>> {
   const environment: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(shell)) {
     if (key.startsWith('STACKI_') || key.startsWith('ELECTRON_') || key.startsWith('VITE_') || HOST_SESSION_VARIABLES.test(key)) {
@@ -2296,6 +2897,17 @@ export function adapterEnvironment(
     }
     environment[key] = value;
   }
+  assert(!Object.keys(environment).some((key) => key.startsWith('ELECTRON_')), 'agentProcessEnvironment: no Electron variable reaches an agent');
+  return environment;
+}
+
+/** The adapter's environment: the agent's (agentProcessEnvironment), run as Node by Electron, plus where their CLI is. */
+export function adapterEnvironment(
+  shell: Readonly<Record<string, string | undefined>>,
+  cliVariable: string,
+  cli: string,
+): Readonly<Record<string, string | undefined>> {
+  const environment: Record<string, string | undefined> = { ...agentProcessEnvironment(shell) };
   environment['ELECTRON_RUN_AS_NODE'] = '1';
   environment[cliVariable] = cli;
   // The adapter starts Claude sessions with `promptSuggestions: true` (adapter dist/v1/acp-agent.js:7571), which makes the CLI spend one
@@ -2351,6 +2963,12 @@ export interface PromptOptions {
   readonly pins?: PinBrief | undefined;
 }
 
+/** What a sent image leaves in its chat: a small preview in the transcript, and the full copy beside it. */
+interface PictureCopies {
+  readonly thumbnail: AgentHostDeps['thumbnail'];
+  readonly keep: (image: Extract<PromptAttachment, { readonly kind: 'image' }>) => ChatImageId | undefined;
+}
+
 function userEvent(
   turn: TurnId,
   at: number,
@@ -2360,7 +2978,7 @@ function userEvent(
     readonly sent: readonly SentPart[] | undefined;
     readonly mode: 'steer' | undefined;
   },
-  thumbnail: AgentHostDeps['thumbnail'],
+  copies: PictureCopies,
 ): ChatEvent {
   return {
     kind: 'user',
@@ -2368,9 +2986,11 @@ function userEvent(
     text: sent.text,
     attachments: sent.attachments.map((attachment): ChatAttachmentName => {
       if (attachment.kind === 'image') {
-        const preview = thumbnail?.(attachment);
+        const preview = copies.thumbnail?.(attachment);
         if (preview !== undefined && preview.length <= AI_LIMITS.thumbnailCharsMax) {
-          return { kind: 'image', name: attachment.name, thumbnail: preview };
+          // The full copy is kept only beside a preview: without one the transcript draws nothing to open it from.
+          const original = copies.keep(attachment);
+          return { kind: 'image', name: attachment.name, thumbnail: preview, ...(original === undefined ? {} : { original }) };
         }
         return { kind: 'image', name: attachment.name };
       }
@@ -2382,39 +3002,70 @@ function userEvent(
   };
 }
 
+/** The id of the option made of an agent's session models (`sessionSettings`). */
+const LEGACY_MODEL_OPTION = 'model';
+
 // The settings a session reports. An agent that offers modes only as session modes (no `mode` config option)
 // gets a `mode` option made of them, so the composer's mode menu works the same; `legacyModes` says to set it
-// with `session/set_mode`.
-function sessionSettings(session: AcpSession): { readonly options: readonly ChatOption[]; readonly legacyModes: boolean } {
+// with `session/set_mode`. Session models (Gemini CLI) become a `model` option the same way, set with
+// `session/set_model` (`legacyModels`).
+function sessionSettings(session: AcpSession): { readonly options: readonly ChatOption[]; readonly legacyModes: boolean; readonly legacyModels: boolean } {
   const options = session.options.map(chatOption);
   const offersMode = options.some((option) => option.category === 'mode' || option.id === 'mode');
-  const first = session.modes[0];
-  if (offersMode || first === undefined) {
-    return { options, legacyModes: false };
+  const offersModel = options.some((option) => option.category === 'model' || option.id === LEGACY_MODEL_OPTION);
+  const firstMode = session.modes[0];
+  const firstModel = session.models[0];
+  const legacyModes = !offersMode && firstMode !== undefined;
+  const legacyModels = !offersModel && firstModel !== undefined;
+  const made: ChatOption[] = [];
+  if (legacyModels) {
+    made.push({
+      id: LEGACY_MODEL_OPTION,
+      name: 'Model', // i18n-ignore: a session-model option name, data like the adapters' own option names.
+      category: 'model',
+      currentValue: session.currentModelId ?? firstModel.id,
+      choices: session.models.map((candidate) => ({ value: candidate.id, name: candidate.name, description: candidate.description })),
+    });
   }
-  const mode: ChatOption = {
-    id: 'mode',
-    name: 'Mode', // i18n-ignore: a legacy-mode option name, data like the adapters' own option names.
-    category: 'mode',
-    currentValue: session.currentModeId ?? first.id,
-    choices: session.modes.map((candidate) => ({ value: candidate.id, name: candidate.name, description: candidate.description })),
-  };
-  return { options: [...options, mode], legacyModes: true };
+  if (legacyModes) {
+    made.push({
+      id: 'mode',
+      name: 'Mode', // i18n-ignore: a legacy-mode option name, data like the adapters' own option names.
+      category: 'mode',
+      currentValue: session.currentModeId ?? firstMode.id,
+      choices: session.modes.map((candidate) => ({ value: candidate.id, name: candidate.name, description: candidate.description })),
+    });
+  }
+  assert(made.length <= 2, 'sessionSettings: at most a mode and a model option are made');
+  return { options: [...options, ...made], legacyModes, legacyModels };
 }
 
 // The options after the agent accepted one change. Some agents answer with every option; others only announce
 // the change in an update. A mode set through `session/set_mode` answers nothing but success.
 function optionsAfterChange(runtime: ChatRuntime, change: { readonly option: string; readonly value: string }, answer: unknown): readonly ChatOption[] {
-  const reply = runtime.modeStyle === 'session' && change.option === 'mode' ? undefined : parseSessionResult(answer, runtime.sessionId);
+  const legacy = (runtime.modeStyle === 'session' && change.option === 'mode') || (runtime.modelStyle === 'session' && change.option === LEGACY_MODEL_OPTION);
+  const reply = legacy ? undefined : parseSessionResult(answer, runtime.sessionId);
   const options =
     reply?.ok === true && reply.value.options.length > 0 ? reply.value.options.map(chatOption) : withValue(runtime.options, change.option, change.value);
-  return runtime.modeStyle === 'session' ? keepLegacyMode(runtime.options, options) : options;
+  return keepLegacyOptions(runtime, runtime.options, options);
 }
 
-// A config update names every option the agent has, and a session-mode agent's list has no `mode` in it.
-function keepLegacyMode(current: readonly ChatOption[], incoming: readonly ChatOption[]): readonly ChatOption[] {
-  const mode = current.find((option) => option.id === 'mode');
-  return mode === undefined || incoming.some((option) => option.id === 'mode') ? incoming : [...incoming, mode];
+// A config update names every option the agent has, and a session-mode (or session-model) agent's list has no
+// `mode` (or `model`) in it: the ones made of session modes and models are kept.
+function keepLegacyOptions(
+  runtime: Pick<ChatRuntime, 'modeStyle' | 'modelStyle'>,
+  current: readonly ChatOption[],
+  incoming: readonly ChatOption[],
+): readonly ChatOption[] {
+  const kept: ChatOption[] = [...incoming];
+  const legacyIds = [...(runtime.modeStyle === 'session' ? ['mode'] : []), ...(runtime.modelStyle === 'session' ? [LEGACY_MODEL_OPTION] : [])];
+  for (const id of legacyIds) {
+    const option = current.find((candidate) => candidate.id === id);
+    if (option !== undefined && !kept.some((candidate) => candidate.id === id)) {
+      kept.push(option);
+    }
+  }
+  return kept;
 }
 
 function titleFrom(text: string, attachments: readonly PromptAttachment[]): string {

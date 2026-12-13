@@ -77,7 +77,7 @@ export function AppDetailsItem(props: {
     <li className="apps-details-item" data-tone={props.tone}>
       <span className="apps-details-item-label">
         {props.tone === 'warning' && <span className="apps-details-dot" aria-hidden="true" />}
-        <span className="apps-details-item-text" title={title}>
+        <span className="apps-details-item-text" data-tooltip={title}>
           {props.label}
         </span>
         {props.hint !== undefined && <AppDetailsHint label={title ?? translate('apps.details.thisRow')} text={props.hint} />}
@@ -87,7 +87,7 @@ export function AppDetailsItem(props: {
   );
 }
 
-/** A label, its description beneath it in a muted colour, and its control (if any) in the right-hand column. */
+/** A label, its description beneath it in a muted color, and its control (if any) in the right-hand column. */
 export function AppDetailsRow(props: {
   readonly label: ReactNode;
   readonly description?: ReactNode;

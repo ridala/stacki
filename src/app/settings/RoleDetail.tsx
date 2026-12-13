@@ -8,7 +8,14 @@
 // last-admin refusal behave exactly as they did inline.
 import { useId, useMemo, type KeyboardEvent } from 'react';
 import { assert } from '../../../shared/core/assert';
-import { APPS_ACCESS_GROUP, sameLogin, type ProjectRole } from '../../../shared/properties/projectRoles';
+import {
+  ADMIN_ROLE_ID,
+  APPS_ACCESS_GROUP,
+  LEFT_PANEL_ACCESS_GROUP,
+  RIGHT_PANEL_ACCESS_GROUP,
+  sameLogin,
+  type ProjectRole,
+} from '../../../shared/properties/projectRoles';
 import CommitAvatar from '../../features/history/CommitAvatar';
 import { ChevronLeftIcon, CloseIcon, SearchIcon } from '../../ui/Icons';
 import { Switch } from '../../ui/Switch';
@@ -22,6 +29,9 @@ import { RoleAppPermissions } from './RoleAppPermissions';
 import { useInstalledApps } from './RoleAppPicker';
 import { RoleComponents } from './RoleComponents';
 import { RolePinnedApps } from './RolePinnedApps';
+import { RoleCanvasControls, matchingCanvasRows } from './RoleCanvasControls';
+import { RoleRightPanel } from './RoleRightPanel';
+import { readOnlyRole } from './roleCanvasModel';
 import { permissionCounts, permissionGroups, matchesQuery, type PermissionGroupView, type RoleSection } from './roleDetailModel';
 import type { RoleCardActions } from './RoleCard';
 
@@ -63,7 +73,7 @@ export function RoleDetail(props: {
           type="button"
           className="app-role-back"
           aria-label={translate('settings.roles.detail.back')}
-          title={translate('settings.roles.detail.back')}
+          data-tooltip={translate('settings.roles.detail.back')}
           onClick={props.back}
         >
           <ChevronLeftIcon size={14} />
@@ -132,6 +142,9 @@ function sectionCount(role: ProjectRole, section: RoleSection, tree: ComponentTr
     case 'components':
       return translate('settings.roles.components.count', { visible: tree.visible, total: tree.total });
     case 'permissions': {
+      if (readOnlyRole(role)) {
+        return translate('roles.permissions.readOnly');
+      }
       const { granted, total } = permissionCounts(role);
       return translate('settings.roles.permissions.count', { granted, total });
     }
@@ -187,6 +200,8 @@ function MembersView(props: ViewProps & { readonly currentLogin: string | undefi
   const shown = role.members.filter((member) => matchesQuery(member, props.query));
   return (
     <div className="app-role-members">
+      {/* The add field comes first: the list below it runs to the dialog's bottom edge, and the suggestions open over it. */}
+      {editable && <MemberInvite role={role} projectPath={props.projectPath} addMember={actions.addMember} addInvited={actions.addInvitedMember} />}
       <ul className="app-role-people-list app-role-detail-list" aria-label={translate('settings.roles.members.list', { name: role.name })}>
         {shown.map((member) => (
           <li key={member} className="app-role-chip">
@@ -199,7 +214,7 @@ function MembersView(props: ViewProps & { readonly currentLogin: string | undefi
               <button
                 type="button"
                 aria-label={translate('settings.roles.members.remove', { member })}
-                title={translate('settings.roles.members.removeTip')}
+                data-tooltip={translate('settings.roles.members.removeTip')}
                 onClick={() => actions.removeMember(member)}
               >
                 <CloseIcon size={10} />
@@ -210,7 +225,6 @@ function MembersView(props: ViewProps & { readonly currentLogin: string | undefi
         {role.members.length === 0 && <li className="app-role-none">{translate('settings.roles.members.none')}</li>}
       </ul>
       {role.members.length > 0 && shown.length === 0 && <NoMatch query={props.query} />}
-      {editable && <MemberInvite role={role} projectPath={props.projectPath} addMember={actions.addMember} addInvited={actions.addInvitedMember} />}
     </div>
   );
 }
@@ -241,19 +255,29 @@ function PermissionsView(props: ViewProps) {
   const appsShown =
     query.trim() === '' ||
     apps.some((app) => matchesQuery(app.manifest.name, query) || app.manifest.permissions.some((permission) => matchesQuery(permission.label, query)));
-  const nothing = groups.length === 0 && !appsShown;
+  // Admin's access is fixed, so it has no canvas controls (and no Permissions row to reach this view by).
+  const canvas = role.id === ADMIN_ROLE_ID ? [] : matchingCanvasRows(role, query, translate);
+  const nothing = groups.length === 0 && canvas.length === 0 && !appsShown;
   const appSections = (
     <RoleAppPermissions role={role} installed={installed} editable={editable} query={query} change={actions.setAppPermissions} access={actions.setAppAccess} />
+  );
+  // The two panel sections lead, then what can be done on the page, then everything else.
+  const right = groups.find((group) => group.key === RIGHT_PANEL_ACCESS_GROUP);
+  const left = groups.find((group) => group.key === LEFT_PANEL_ACCESS_GROUP);
+  const rest = groups.filter((group) => group !== right && group !== left);
+  const drawn = (group: PermissionGroupView) => (
+    <div key={group.key} className="app-role-group-block">
+      <PermissionGroup group={group} role={role} editable={editable} actions={actions} />
+      {group.key === APPS_ACCESS_GROUP && appSections}
+    </div>
   );
   return (
     <div className="app-role-detail-list app-role-access">
       {nothing && <NoMatch query={query} />}
-      {groups.map((group) => (
-        <div key={group.key} className="app-role-group-block">
-          <PermissionGroup group={group} role={role} editable={editable} actions={actions} />
-          {group.key === APPS_ACCESS_GROUP && appSections}
-        </div>
-      ))}
+      {right !== undefined && <RoleRightPanel group={right} role={role} editable={editable} actions={actions} />}
+      {left !== undefined && drawn(left)}
+      {canvas.length > 0 && <RoleCanvasControls role={role} editable={editable} actions={actions} rows={canvas} />}
+      {rest.map(drawn)}
       {/* A search that matches only an app's own permissions still shows the apps, after the groups. */}
       {!groups.some((group) => group.key === APPS_ACCESS_GROUP) && appSections}
     </div>
@@ -279,12 +303,12 @@ function PermissionGroup(props: {
           label={translate('settings.roles.permissions.allLabel', { group: group.label })}
           checked={group.state === 'on'}
           mixed={group.state === 'mixed'}
-          disabled={!props.editable}
+          disabled={!props.editable || group.features.length === 0}
           onToggle={() => actions.toggleGroup(group.features, group.state === 'on' ? 'withdraw' : 'grant')}
         />
       </div>
       {group.rows.map((row) => (
-        <div key={row.feature} className="app-role-toggle">
+        <div key={row.feature} className="app-role-toggle" data-tooltip={row.withheld ? translate('roles.permissions.locked') : undefined}>
           <span className="app-role-toggle-icon" aria-hidden="true">
             <FeatureIcon feature={row.feature} size={14} />
           </span>
@@ -292,7 +316,7 @@ function PermissionGroup(props: {
           <Switch
             label={row.label}
             checked={row.checked}
-            disabled={!props.editable}
+            disabled={!props.editable || row.withheld}
             onToggle={() => actions.toggle(row.feature, row.checked ? 'withdraw' : 'grant')}
           />
         </div>

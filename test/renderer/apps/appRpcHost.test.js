@@ -99,7 +99,7 @@ function recordingHost() {
 
 const request = (id, method, params) => ({ stacki: 'app', v: 1, id, method, params });
 const context = (host, role = roles.ADMIN_VIEW, overlays = []) => ({ host, role: () => role, setOverlay: (appId, items) => overlays.push([appId, items]) });
-const client = { id: 'client', name: 'Client', isAdmin: false, features: new Set(['panel:apps', 'app:heat-map', 'panel:pages']) };
+const client = { id: 'client', name: 'Client', isAdmin: false, editorOff: new Set(), features: new Set(['panel:apps', 'app:heat-map', 'panel:pages']) };
 
 test('non-app messages are ignored; malformed ones and newer versions are answered', async () => {
   const { host } = recordingHost();
@@ -203,8 +203,8 @@ test('every method calls the one host command it maps to', async () => {
     ['node.remove', { nodeId: 'n0', label: 'Resolve pin' }, ['remove', 'n0', 'Resolve pin']],
     ['node.duplicate', { nodeId: 'n0' }, ['duplicate', 'n0', undefined]],
     ['storage.get', { key: 'pins/a' }, ['storageGet', 'heat-map', 'project', 'pins/a']],
-    ['storage.set', { key: 'pins/a', value: '{}', scope: 'local' }, ['storageSet', 'heat-map', 'local', 'pins/a', '{}']],
-    ['storage.remove', { key: 'pins/a' }, ['storageSet', 'heat-map', 'project', 'pins/a', undefined]],
+    ['storage.set', { key: 'pins/a', value: '{}', scope: 'local' }, ['storageSet', 'heat-map', 'local', 'pins/a', '{}', 'app']],
+    ['storage.remove', { key: 'pins/a' }, ['storageSet', 'heat-map', 'project', 'pins/a', undefined, 'app']],
     ['storage.keys', {}, ['storageKeys', 'heat-map', 'project']],
     ['history.undo', undefined, ['undo']],
     ['history.redo', undefined, ['redo']],

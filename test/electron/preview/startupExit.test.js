@@ -9,11 +9,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { DevServers } = require('#dist/electron/handlers/devServers.js');
 const { setToolPathHome } = require('#dist/electron/lib/nodeTools.js');
+const { waitFor } = require('../../helpers/waitFor.js');
 setToolPathHome(os.homedir());
 
 async function fixture(context, failures) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'stacki-startup-exit-'));
-  context.after(() => fs.rm(directory, { recursive: true, force: true }));
   const bin = path.join(directory, 'astro.mjs');
   await fs.writeFile(
     bin,
@@ -32,7 +32,18 @@ async function fixture(context, failures) {
   const servers = new DevServers({ send: (channel, payload) => events.push({ channel, payload }) });
   // Keep the real process/retry logic; this CLI fixture needs no dependency installation.
   servers.installedBin = async () => bin;
-  context.after(() => servers.stop());
+  // One hook, the server first: Node skips the hooks after one that throws, and Windows refuses to remove the folder a
+  // live process works in, so a separate removal that failed would leave the server running and the suite waiting.
+  context.after(async () => {
+    const child = servers.current()?.proc;
+    try {
+      await servers.pause();
+    } catch (error) {
+      child?.kill('SIGKILL');
+      throw error;
+    }
+    await fs.rm(directory, { recursive: true, force: true });
+  });
   return { directory, events, servers };
 }
 
@@ -50,7 +61,14 @@ test('startup retries stay loading, while an exit after readiness is reported', 
   const exited = once(child, 'exit');
   child.kill();
   await exited;
-  assert.equal(events.filter((event) => event.channel === 'dev:exit').length, 1);
+  // The verdict follows the process's output being read (devServerExit.ts), so it is waited for, not assumed at `exit`.
+  const exits = await waitFor({
+    what: 'the exit after readiness to be reported',
+    read: () => events.filter((event) => event.channel === 'dev:exit'),
+    until: (found) => found.length > 0,
+  });
+  assert.equal(exits.length, 1);
+  assert.match(exits[0].payload.log, /ended by SIGTERM/, 'the log the stopped screen shows says how the server ended');
   assert.equal(servers.current(), undefined);
 });
 

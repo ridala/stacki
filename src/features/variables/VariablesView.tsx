@@ -150,10 +150,10 @@ function VariablesWindowHeader({ state }: { readonly state: ReturnType<typeof us
   return (
     <>
       <div className="vars-window-heading">
-        <button className="ghost cms-back" title={translate('ui.close')} onClick={state.onClose}>
+        <button className="ghost cms-back" data-tooltip={translate('ui.close')} aria-label={translate('ui.close')} onClick={state.onClose}>
           <CloseIcon size={13} />
         </button>
-        <span className="cms-detail-title" title={state.group?.label}>
+        <span className="cms-detail-title" data-tooltip={state.group?.label}>
           {state.group?.label}
         </span>
         <VariableScopeBadge scope={state.group?.scope} />
@@ -169,7 +169,7 @@ function VariablesWindowHeader({ state }: { readonly state: ReturnType<typeof us
         spellCheck={false}
         onChange={(event) => state.setQuery(event.target.value)}
       />
-      <span className="cms-detail-path" title={state.file?.rel}>
+      <span className="cms-detail-path" data-tooltip={state.file?.rel}>
         {state.file?.rel}
       </span>
     </>
@@ -313,7 +313,8 @@ function useVariableSave(model: VariableModel, writeWithUndo: VariableHistory) {
   // held arrow is one step, however many writes it took.
   const writeOnce = useCallback(
     async (cell: VariableCell, value: string): Promise<boolean> => {
-      return writeWithUndo(cell.file, 'variables.undo.value', `var:${cell.file}:${cell.name}`, async () => {
+      const targetFile = filesRef.current.find((entry) => entry.rel === cell.file)?.overrideTarget ?? cell.file;
+      return writeWithUndo(targetFile, 'variables.undo.value', `var:${targetFile}:${cell.name}`, async () => {
         const result = await bridge('setCssVariable', {
           projectPath: project.path,
           file: cell.file,

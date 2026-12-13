@@ -59,6 +59,9 @@ export const messages = {
   'variables.panel.allFiles': 'Tous les fichiers',
   'variables.panel.cssVariables': 'variables CSS',
   'variables.panel.empty': 'Aucune propriété personnalisée CSS trouvée dans les feuilles de style ou les balises {tag} de ce projet.',
+  'variables.panel.view': 'Affichage des fichiers',
+  'variables.panel.viewList': 'Liste',
+  'variables.panel.viewTree': 'Arborescence',
   'variables.saved': 'Enregistré',
   'variables.scope.page': 'Cette page',
   'variables.scope.pageDetail': 'Déclarée dans un {tag} de cette page, elle ne s’applique que sur cette page.',
@@ -88,4 +91,11 @@ export const messages = {
   'variables.undo.variable': 'la variable', // review
   'variables.visibility.blocked': 'Les suggestions de variables ne sont pas filtrées : {detail} Le masquage est suspendu pour ne pas écraser ce fichier.',
   'variables.visibility.saveFailed': 'Impossible d’enregistrer les variables masquées : {detail}',
+  'variables.error.libraryReadOnly':
+    'Les styles par défaut de la bibliothèque sont en lecture seule. Modifiez une valeur pour enregistrer une surcharge locale.',
+  'variables.source.library': 'Par défaut',
+  'variables.source.libraryDetail':
+    'Valeurs par défaut de cette bibliothèque. Modifier une valeur enregistre une surcharge locale dans votre feuille de style sans toucher à node_modules.',
+  'variables.source.workspace': 'Partagé',
+  'variables.source.workspaceDetail': 'Importé depuis un paquet partagé de l’espace de travail.',
 } as const satisfies CatalogOf<MessageKey>;

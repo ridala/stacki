@@ -27,10 +27,6 @@ export interface TextMatch {
   readonly count: number;
 }
 
-/** Matches one search may list before it stops: a site-wide search for "a" must still answer. */
-export const MATCHES_MAX = 2_000;
-const NODES_MAX = 20_000;
-
 /** The query as a pattern, or undefined for an empty query. */
 export function findPattern(options: Pick<FindOptions, 'query' | 'caseSensitive' | 'wholeWord'>): RegExp | undefined {
   if (options.query.length === 0) {
@@ -60,14 +56,19 @@ export function findInTree(nodes: readonly PageNode[], options: FindOptions): re
   }
   const found: TextMatch[] = [];
   const pending: { readonly node: PageNode; readonly path: readonly number[] }[] = nodes.map((node, index) => ({ node, path: [index] })).reverse();
-  for (let visited = 0; pending.length > 0 && found.length < MATCHES_MAX; visited++) {
-    assert(visited < NODES_MAX, 'findInTree: a file stays inside the tree bound');
+  while (pending.length > 0) {
     const entry = pending.pop();
     assert(entry !== undefined, 'findInTree: the stack holds an entry');
-    found.push(...ownMatches(entry.node, entry.path, pattern, options));
+    for (const match of ownMatches(entry.node, entry.path, pattern, options)) {
+      found.push(match);
+    }
     if ('children' in entry.node && Array.isArray(entry.node.children)) {
       const children: readonly PageNode[] = entry.node.children;
-      pending.push(...children.map((child, index) => ({ node: child, path: [...entry.path, index] })).reverse());
+      for (let index = children.length - 1; index >= 0; index--) {
+        const node = children[index];
+        assert(node !== undefined, 'findInTree: the child exists');
+        pending.push({ node, path: [...entry.path, index] });
+      }
     }
   }
   return found;
@@ -97,6 +98,7 @@ function ownMatches(node: PageNode, path: readonly number[], pattern: RegExp, op
         return count === 0 ? [] : [{ path, place: { kind: 'attribute', name, tag: node.name }, value: value.value, count }];
       });
     case 'map':
+    case 'function':
     case 'raw-line':
     case 'comment':
     case 'cond':
@@ -111,7 +113,7 @@ function ownMatches(node: PageNode, path: readonly number[], pattern: RegExp, op
 }
 
 /** The replacement as a fix plan, so it is written by the audit's edit path; undefined where only code matched. */
-export function replacementFinding(file: string, match: TextMatch, pattern: RegExp, replacement: string): AuditFinding | undefined {
+export function replacementFix(file: string, match: TextMatch, pattern: RegExp, replacement: string): Pick<AuditFinding, 'fix'> | undefined {
   const after = replacedIn(match.value, pattern, replacement);
   let edit: AuditEdit;
   switch (match.place.kind) {
@@ -129,26 +131,19 @@ export function replacementFinding(file: string, match: TextMatch, pattern: RegE
     }
   }
   return {
-    id: `replace|${file}|${match.path.join('.')}|${match.place.kind === 'attribute' ? match.place.name : 'text'}`,
-    check: 'placeholder-text',
-    file,
-    fileKind: 'page',
-    element: undefined,
-    detail: after,
-    source: 'static',
     // i18n-ignore: the fix label is an identity for the undo step; the Find panel draws its own translated buttons.
     fix: { label: 'Replace', before: match.value, after, file, edits: [edit] },
   };
 }
 
-/** Every string in a content entry's data that matches, by its key path; nested data is searched to a bound. */
+/** Every string in a content entry's data that matches, by its key path. */
 export function findInData(
   data: unknown,
   pattern: RegExp,
 ): readonly { readonly keys: readonly (string | number)[]; readonly value: string; readonly count: number }[] {
   const found: { keys: readonly (string | number)[]; value: string; count: number }[] = [];
   const pending: { readonly value: unknown; readonly keys: readonly (string | number)[] }[] = [{ value: data, keys: [] }];
-  for (let visited = 0; pending.length > 0 && found.length < MATCHES_MAX && visited < NODES_MAX; visited++) {
+  while (pending.length > 0) {
     const entry = pending.pop();
     assert(entry !== undefined, 'findInData: the stack holds an entry');
     if (typeof entry.value === 'string') {

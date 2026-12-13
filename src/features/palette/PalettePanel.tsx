@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ScanComponent } from '../../../shared/properties/projectScan';
+import type { ScanComponent, ScanFrameworkComponent } from '../../../shared/properties/projectScan';
 import type { TrailingSlash } from '../../editor/pageState';
 import type { ComponentUsageFile } from './paletteModel';
 import type { ComponentCreateOptions, ComponentCreationSource, UsageAnchor, UsagePopup } from './PaletteDialogs';
@@ -17,6 +17,7 @@ import { componentRuleFile } from '../../../shared/properties/componentAccess';
 import { groupPaletteComponents, parseComponentUsage, prettyComponentName } from './paletteModel';
 import {
   CanvasIcon,
+  ChevronRightIcon,
   CopyIcon,
   ElementComponentIcon,
   GearIcon,
@@ -39,10 +40,14 @@ import { useDelayedTooltip } from '../../ui/delayedTooltip';
 import FittedTooltip from '../../ui/FittedTooltip';
 import { can } from '../../../shared/properties/projectRoles';
 import { useCurrentRole } from '../../lib/useCurrentRole';
+import { useScrolledSlice } from '../../ui/growingSlice';
+import type { RoleView } from '../../../shared/properties/projectRoles';
 import { currentRole } from '../../lib/currentRole';
 import { useTranslate, useTranslateDescribed, useTranslateRich } from '../../lib/i18n/useTranslate';
 import { PanelHeader } from '../../ui/PanelHeader';
 import Popup from '../../ui/Popup';
+import { answerComponentRequest, type ComponentRequest } from '../../ui/componentPick';
+import { ComponentPickBanner, pickableFile, useComponentPick } from './ComponentPickBanner';
 
 interface BuildComponentAction {
   /** A project switch dismisses any confirmation that belonged to the previous project. */
@@ -73,6 +78,10 @@ interface PalettePanelProps {
   readonly buildComponent?: BuildComponentAction;
   /** The component canvas, for the "…" menu's Open canvas. Absent (Studio, for now): the row is left out. */
   readonly canvas?: PaletteCanvas | undefined;
+  /** Non-Astro UI components (React/Vue/Svelte) found in the project or workspace that can be wrapped on demand. */
+  readonly frameworkComponents?: readonly ScanFrameworkComponent[] | undefined;
+  readonly onWrapFrameworkComponent?: (component: ScanFrameworkComponent) => Promise<void>;
+  readonly onWrapFrameworkWithAI?: (component: ScanFrameworkComponent) => Promise<void>;
 }
 
 /** What the "…" menu needs of the component canvas: whether it can open on a component, and opening it. */
@@ -97,14 +106,32 @@ export default function PalettePanel(props: PalettePanelProps) {
   useCreateRequest(props.createRequest ?? 0, props.createFrom, setCreating);
   // The panel is the manual way to add, so it lists what this role may add by hand, an admin's search-hidden ones too, and
   // its own box only narrows that list. A new component's name is still checked against every component (PalettePopups).
-  const listed = useOfferedComponents('browse', props.components);
+  const offered = useOfferedComponents('browse', props.components);
+  // While a Switch component… waits on the panel, it lists only what can replace an imported component: no layouts.
+  const pick = useComponentPick();
+  const listed = useMemo(() => (pick === undefined ? offered : offered.filter((component) => pickableFile(component) !== undefined)), [offered, pick]);
   const list = useMemo(() => rankInsertItems(listed, query), [listed, query]);
   const groups = useMemo(() => groupPaletteComponents(list), [list]);
+  const unwrappedFramework = useMemo(() => {
+    const all = (props.frameworkComponents ?? []).filter((entry) => entry.wrapped !== true);
+    const trimmed = query.trim().toLowerCase();
+    if (trimmed.length === 0) {
+      return all;
+    }
+    return all.filter(
+      (entry) =>
+        entry.name.toLowerCase().includes(trimmed) ||
+        entry.file.toLowerCase().includes(trimmed) ||
+        (entry.packageName?.toLowerCase().includes(trimmed) ?? false),
+    );
+  }, [props.frameworkComponents, query]);
   return (
     <div className="panel-section grow">
       <PaletteHeader source={props.createFrom} setCreating={setCreating} tooltip={tooltip} buildComponent={props.buildComponent} />
+      <ComponentPickBanner pick={pick} />
       <PaletteSearch query={query} setQuery={setQuery} />
       <PaletteList
+        pick={pick}
         groups={groups}
         query={query}
         componentCount={listed.length}
@@ -117,6 +144,9 @@ export default function PalettePanel(props: PalettePanelProps) {
         preview={preview}
         openUsage={usage.open}
         onRename={setRenaming}
+        frameworkComponents={unwrappedFramework}
+        {...(props.onWrapFrameworkComponent === undefined ? {} : { onWrapFrameworkComponent: props.onWrapFrameworkComponent })}
+        {...(props.onWrapFrameworkWithAI === undefined ? {} : { onWrapFrameworkWithAI: props.onWrapFrameworkWithAI })}
       />
       <PalettePopups
         props={props}
@@ -276,7 +306,7 @@ function BuildComponentButton({ action }: { readonly action: BuildComponentActio
         aria-label={label}
         aria-haspopup="dialog"
         aria-disabled={busy}
-        title={label}
+        data-tooltip={label}
         onClick={() => {
           if (!busy) {
             setOpen(true);
@@ -352,50 +382,212 @@ interface PaletteListProps {
   readonly openUsage: (component: ScanComponent, anchor: HTMLElement) => Promise<void>;
   /** Opens the rename and move dialog on a component, focused on the name or on the folder. */
   readonly onRename: (request: RenameRequest) => void;
+  readonly frameworkComponents: readonly ScanFrameworkComponent[];
+  readonly onWrapFrameworkComponent?: (component: ScanFrameworkComponent) => Promise<void>;
+  readonly onWrapFrameworkWithAI?: (component: ScanFrameworkComponent) => Promise<void>;
+  /** An open Switch component… (src/ui/componentPick.ts): a click on a row answers it. */
+  readonly pick: ComponentRequest | undefined;
 }
+
+/** How long after a click that picked a double-click still belongs to it, not to an insert. */
+const PICK_DOUBLE_CLICK_MS = 1000;
 
 interface RenameRequest {
   readonly component: ScanComponent;
   readonly focus: 'name' | 'folder';
 }
 
+/** Components drawn first, and appended each time the list's end comes near (src/ui/growingSlice.ts); search covers every one. */
+const PALETTE_BATCH = 200;
+
+/** The groups cut after the first `count` components: whole groups while they fit, then the front of the group that straddles. */
+export function groupsUpTo(groups: PaletteListProps['groups'], count: number): PaletteListProps['groups'] {
+  const drawn: (readonly [string, readonly ScanComponent[]])[] = [];
+  let left = count;
+  for (const [folder, items] of groups) {
+    if (left > 0) {
+      drawn.push([folder, items.length <= left ? items : items.slice(0, left)]);
+      left -= items.length;
+    }
+  }
+  return drawn;
+}
+
 function PaletteList(props: PaletteListProps) {
-  const itemCount = props.groups.reduce((count, [, items]) => count + items.length, 0);
+  const itemCount = useMemo(() => props.groups.reduce((count, [, items]) => count + items.length, 0), [props.groups]);
+  // One role subscription for the whole list, however many rows it draws: a row that subscribed would add a listener each.
+  const role = useCurrentRole();
+  const slice = useScrolledSlice(`${props.query}|${props.pick === undefined ? 'browse' : 'pick'}`, itemCount, PALETTE_BATCH);
+  const drawn = useMemo(() => groupsUpTo(props.groups, slice.shown), [props.groups, slice.shown]);
+  // A folder's files and the files under its path are read once per list, not once per header.
+  const byFolder = useMemo(() => folderFiles(props.allComponents), [props.allComponents]);
+  const hasFramework = props.frameworkComponents.length > 0;
   return (
     <div className="panel-body" onMouseLeave={props.preview.cancel}>
-      {props.groups.map(([folder, items]) => (
+      {drawn.map(([folder, items]) => (
         <React.Fragment key={folder || '__root'}>
           {folder && (
             <div className="palette-folder">
               {folder}
-              <FolderRoles folder={folder} props={props} />
+              <FolderRoles folder={folder} props={props} role={role} byFolder={byFolder} />
             </div>
           )}
           {items.map((component) => (
-            <PaletteItem key={component.path} component={component} props={props} />
+            <PaletteItem key={component.path} component={component} props={props} role={role} />
           ))}
         </React.Fragment>
       ))}
-      {itemCount === 0 && <PaletteEmpty count={props.componentCount} query={props.query} />}
+      {slice.more && <div className="palette-sentinel" ref={slice.sentinelRef} aria-hidden="true" />}
+      {itemCount === 0 && !hasFramework && <PaletteEmpty count={props.componentCount} query={props.query} />}
+      {hasFramework && (
+        <FrameworkComponentsSection
+          components={props.frameworkComponents}
+          defaultExpanded={props.componentCount === 0 || props.query.trim().length > 0}
+          onWrap={props.onWrapFrameworkComponent}
+          onWrapWithAI={props.onWrapFrameworkWithAI}
+        />
+      )}
     </div>
   );
 }
 
-function PaletteItem({ component, props }: { readonly component: ScanComponent; readonly props: PaletteListProps }) {
+function FrameworkComponentsSection({
+  components,
+  defaultExpanded,
+  onWrap,
+  onWrapWithAI,
+}: {
+  readonly components: readonly ScanFrameworkComponent[];
+  readonly defaultExpanded: boolean;
+  readonly onWrap: PaletteListProps['onWrapFrameworkComponent'];
+  readonly onWrapWithAI: PaletteListProps['onWrapFrameworkWithAI'];
+}) {
+  const translate = useTranslate();
+  const allowed = can(useCurrentRole(), 'component:create');
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [wrapping, setWrapping] = useState<string | undefined>(undefined);
+  const open = expanded || defaultExpanded;
+
+  return (
+    <div className="palette-framework-section">
+      <button
+        type="button"
+        className="palette-framework-toggle"
+        aria-expanded={open}
+        data-tooltip={translate('palette.framework.note')}
+        onClick={() => setExpanded((previous) => !previous)}
+      >
+        <span className={open ? 'palette-framework-chevron is-open' : 'palette-framework-chevron'}>
+          <ChevronRightIcon size={10} />
+        </span>
+        <span className="palette-framework-heading">{translate('palette.framework.heading')}</span>
+        <span className="palette-framework-count">{components.length}</span>
+      </button>
+      {open && (
+        <div className="palette-framework-list">
+          {components.map((component) => {
+            const busy = wrapping === component.file;
+            const subtitle = component.packageName ?? component.file;
+            return (
+              <div key={`${component.file}:${component.name}`} className="palette-framework-item" data-tooltip={component.file}>
+                <span className="icon">
+                  <ElementComponentIcon size={14} />
+                </span>
+                <span className="label">
+                  {prettyComponentName(component.name)}
+                  <div className="sub">{subtitle}</div>
+                </span>
+                {allowed && (
+                  <span className="palette-framework-actions">
+                    {onWrap !== undefined && (
+                      <button
+                        type="button"
+                        className="palette-framework-wrap"
+                        disabled={wrapping !== undefined}
+                        onClick={() => {
+                          setWrapping(component.file);
+                          void onWrap(component).finally(() => setWrapping(undefined));
+                        }}
+                      >
+                        {busy ? translate('palette.framework.wrapping') : translate('palette.framework.wrap')}
+                      </button>
+                    )}
+                    {onWrapWithAI !== undefined && (
+                      <button
+                        type="button"
+                        className="ghost palette-framework-ai"
+                        aria-label={translate('palette.framework.wrapWithAI')}
+                        data-tooltip={translate('palette.framework.wrapWithAI')}
+                        disabled={wrapping !== undefined}
+                        onClick={() => {
+                          void onWrapWithAI(component);
+                        }}
+                      >
+                        <SparkleIcon size={12} />
+                      </button>
+                    )}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Each component folder's rule files, and every component's rule file by path, for the folder headers' menus. */
+interface FolderFiles {
+  readonly files: ReadonlyMap<string, readonly string[]>;
+  readonly all: readonly { readonly file: string; readonly component: ScanComponent }[];
+}
+
+function folderFiles(components: readonly ScanComponent[]): FolderFiles {
+  const files = new Map<string, string[]>();
+  const all: { readonly file: string; readonly component: ScanComponent }[] = [];
+  for (const component of components) {
+    const file = componentRuleFile(component);
+    if (file !== undefined) {
+      all.push({ file, component });
+      files.set(component.folder, [...(files.get(component.folder) ?? []), file]);
+    }
+  }
+  return { files, all };
+}
+
+function PaletteItem({ component, props, role }: { readonly component: ScanComponent; readonly props: PaletteListProps; readonly role: RoleView }) {
   const translate = useTranslate();
   // Dimmed, with its reason on the icon: this admin's rules keep the component out of search.
-  const unsearched = searchHidden(useCurrentRole(), component);
+  const unsearched = searchHidden(role, component);
   const tooltip = useDelayedTooltip();
   const why = unsearched ? translate('palette.panel.searchHidden') : undefined;
+  const picking = props.pick === undefined ? undefined : pickableFile(component);
+  const answeredAtMs = useRef(Number.NEGATIVE_INFINITY);
+  const classes = ['palette-item', unsearched ? 'is-search-hidden' : '', picking !== undefined && picking === props.pick?.current ? 'is-current' : '']
+    .filter((name) => name !== '')
+    .join(' ');
   return (
     <div
-      className={unsearched ? 'palette-item is-search-hidden' : 'palette-item'}
-      draggable
-      title={translate('palette.panel.itemHint')}
+      className={classes}
+      draggable={picking === undefined}
+      data-tooltip={translate(picking === undefined ? 'palette.panel.itemHint' : 'palette.pick.itemHint')}
+      data-pick-file={picking}
+      onClick={(event) => {
+        if (picking !== undefined) {
+          answeredAtMs.current = event.timeStamp;
+          answerComponentRequest(picking);
+        }
+      }}
       onMouseEnter={(event) => props.preview.show(component, event.currentTarget)}
       onDragStart={(event) => startComponentDrag(event, component, props)}
       onDragEnd={clearDrag}
-      onDoubleClick={() => props.onInsert(component.path)}
+      onDoubleClick={(event) => {
+        // A double-click that picked has ended the pick by its second click; it must not also add the component to the page.
+        if (props.pick === undefined && event.timeStamp - answeredAtMs.current > PICK_DOUBLE_CLICK_MS) {
+          props.onInsert(component.path);
+        }
+      }}
     >
       <span
         className="icon"
@@ -405,7 +597,7 @@ function PaletteItem({ component, props }: { readonly component: ScanComponent; 
         {component.isLayout ? <LayoutIcon size={14} /> : <ElementComponentIcon size={14} />}
       </span>
       {why !== undefined && tooltip.value !== undefined && <FittedTooltip anchor={tooltip.value}>{why}</FittedTooltip>}
-      <ItemRoles component={component} props={props} />
+      <ItemRoles component={component} props={props} role={role} />
       <span className="label">
         {prettyComponentName(component.name)}
         <div className="sub">
@@ -435,9 +627,8 @@ function PaletteItem({ component, props }: { readonly component: ScanComponent; 
 
 // The "…" for one component: Edit settings, Open canvas, Show instances, Roles (when the project has roles), then Duplicate and Delete. Rows the
 // viewer's role may not use, or the host cannot do, are left out; Delete is shown disabled, with why, while the component is used.
-function ItemRoles({ component, props }: { readonly component: ScanComponent; readonly props: PaletteListProps }) {
+function ItemRoles({ component, props, role }: { readonly component: ScanComponent; readonly props: PaletteListProps; readonly role: RoleView }) {
   const translate = useTranslate();
-  const role = useCurrentRole();
   const file = componentRuleFile(component);
   const rules = props.roleRules;
   const management = props.management;
@@ -492,7 +683,7 @@ function componentChanges(
   component: ScanComponent,
   file: string | undefined,
   props: PaletteListProps,
-  role: ReturnType<typeof useCurrentRole>,
+  role: RoleView,
   translate: ReturnType<typeof useTranslate>,
 ): readonly MenuEntry[] {
   const management = props.management;
@@ -533,25 +724,34 @@ function deleteRow(translate: ReturnType<typeof useTranslate>, onSelect: () => v
 }
 
 // The same for a folder header: Roles over the folder, then Duplicate and Delete of the folder and every component under it.
-function FolderRoles({ folder, props }: { readonly folder: string; readonly props: PaletteListProps }) {
+function FolderRoles({
+  folder,
+  props,
+  role,
+  byFolder,
+}: {
+  readonly folder: string;
+  readonly props: PaletteListProps;
+  readonly role: RoleView;
+  readonly byFolder: FolderFiles;
+}) {
   const translate = useTranslate();
-  const role = useCurrentRole();
-  const files = props.allComponents
-    .filter((component) => component.folder === folder)
-    .flatMap((component) => {
-      const file = componentRuleFile(component);
-      return file === undefined ? [] : [file];
-    });
+  const files = byFolder.files.get(folder) ?? [];
   const first = files[0];
   const rules = props.roleRules;
   const path = first === undefined ? '' : first.slice(0, first.lastIndexOf('/'));
   if (path === '') {
     return undefined;
   }
-  const under = props.allComponents.filter((component) => componentRuleFile(component)?.startsWith(`${path}/`) === true);
+  // Only built when the menu opens: the scan of every component is not paid per header per render.
   const entries = (): readonly MenuEntry[] => [
     ...(rules === undefined ? [] : [{ ...rolesSubmenu(rules, { kind: 'folder', path }, files, translate), icon: <UsersIcon size={14} /> }]),
-    ...folderChanges({ folder, path, under }, props, role, translate),
+    ...folderChanges(
+      { folder, path, under: byFolder.all.filter((entry) => entry.file.startsWith(`${path}/`)).map((entry) => entry.component) },
+      props,
+      role,
+      translate,
+    ),
   ];
   return <PaletteRowMenu entries={entries} name={folder} onOpenChange={props.preview.block} />;
 }
@@ -559,7 +759,7 @@ function FolderRoles({ folder, props }: { readonly folder: string; readonly prop
 function folderChanges(
   folder: { readonly folder: string; readonly path: string; readonly under: readonly ScanComponent[] },
   props: PaletteListProps,
-  role: ReturnType<typeof useCurrentRole>,
+  role: RoleView,
   translate: ReturnType<typeof useTranslate>,
 ): readonly MenuEntry[] {
   const management = props.management;

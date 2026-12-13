@@ -34,6 +34,15 @@ export const cmsTransport = {
   listCms: (payload: Parameters<PreloadBridge['listCms']>[0]) => window.avb.listCms(payload),
   onCmsChanged: (callback: () => void) => window.avb.onCmsChanged(callback),
 };
+/**
+ * A REST API source's own channel (`cmsRest:request`), Desktop only: its sample fetch and add carry a typed key, so
+ * they never go through a host that relays to a server. Studio's adapter exports undefined; a window whose preload
+ * predates the channel answers undefined too.
+ */
+export const restSourceTransport = {
+  request: (payload: Parameters<PreloadBridge['restSourceRequest']>[0]) => window.avb.restSourceRequest(payload),
+  available: () => typeof window.avb === 'object' && typeof Reflect.get(window.avb, 'restSourceRequest') === 'function',
+};
 export const onVariablesChanged = (callback: () => void) => window.avb.onCssChanged(callback);
 export const styleTransport = {
   readStyleFile: (payload: Parameters<PreloadBridge['readStyleFile']>[0]) => window.avb.readStyleFile(payload),
@@ -48,7 +57,6 @@ export const styleTransport = {
     readonly expected?: string;
   }) => window.avb.writeStyleFile(parseIpcPayload('style:writeFile', input)),
 };
-export const assetDropLimit = 1_000;
 export const assetDeletionMessage = 'The file moves to your Bin.';
 export const collectionDeletionMessage = 'Moves the collection to the Trash.';
 /** What deleting content collection entries does to their files. */
@@ -96,5 +104,8 @@ export function editVariables<Name extends keyof typeof variableCommands>(
 }
 
 export const hasVariableCommand = (name: keyof PreloadBridge): boolean => typeof window.avb[name] === 'function';
+
+/** Desktop's main process fetches web sources (feeds) through safeFetch. */
+export const canFetchWebSources = true;
 
 export const canConvertAssets = true;

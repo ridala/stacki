@@ -1,4 +1,4 @@
-/* Screenshots in the composer: image chips, the lightbox and the region selector (Desktop only). */
+/* Screenshots in the composer: image chips and the region selector (Desktop only). */
 .ai-attachment.is-image {
   padding: 2px 2px 2px 2px;
 }
@@ -21,33 +21,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* The lightbox is as large as its image: the image is sized by AttachmentChips (fitContain to the window), so the
-   whole image shows at its own aspect; `.modal.` out-ranks the shared dialog's fixed 420 px width and clipping. */
-.modal.ai-lightbox {
-  position: relative;
-  width: auto;
-  max-width: none;
-  padding: 8px;
-  background: var(--bg-panel);
-}
-.ai-lightbox-image {
-  display: block;
-  object-fit: contain;
-  border-radius: 4px;
-}
-.ai-lightbox-close {
-  position: absolute;
-  top: 12px;
-  inset-inline-end: 12px;
-  background: var(--bg-active);
-  border-radius: 50%;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 .ai-tool-button.is-busy {
   opacity: 0.5;
@@ -126,7 +99,7 @@
 .ai-capture-bar:is(:hover, :focus-within, .is-recording-mode) .ai-capture-track {
   height: 82px;
   /* Opaque, so whatever it grows over never shows through, and a clear step above the composer's own fill
-     (--bg-input lifted 5% towards --text): the raised surface lifted 14% towards the text colour, so it stands out
+     (--bg-input lifted 5% towards --text): the raised surface lifted 14% towards the text color, so it stands out
      in either theme. The pill is one step more. */
   background: color-mix(in srgb, var(--bg-panel-2), var(--text) 14%);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
@@ -155,7 +128,7 @@
   justify-content: center;
   border-radius: 6px;
 }
-/* Open, the pill is the only fill a segment gets (the microphone keeps its own colours, red while it listens). */
+/* Open, the pill is the only fill a segment gets (the microphone keeps its own colors, red while it listens). */
 .ai-capture-bar:is(:hover, :focus-within, .is-recording-mode)
   .ai-capture-track
   button.ai-capture-segment:not(.is-on):is(:hover, :focus-visible, :active):not(:disabled) {

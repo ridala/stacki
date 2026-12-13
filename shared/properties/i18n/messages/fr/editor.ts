@@ -10,6 +10,7 @@ export const messages = {
   'editor.dataTree.entryCount': { one: '{count} entrée', other: '{count} entrées' },
   'editor.dataTree.fields': { one: '{count} champ', other: '{count} champs' },
   'editor.dataTree.from': 'depuis {path}',
+  'editor.dataTree.fromProp': 'depuis {name}',
   'editor.dataTree.function': 'fonction',
   'editor.dataTree.functionFrom': 'fonction · {path}',
   'editor.dataTree.items': { one: '{count} élément', other: '{count} éléments' },
@@ -17,6 +18,7 @@ export const messages = {
   'editor.dataTree.kind.date': 'date', // same
   'editor.dataTree.kind.empty': 'vide',
   'editor.dataTree.kind.function': 'fonction',
+  'editor.dataTree.kind.image': 'image', // same
   'editor.dataTree.kind.imageUrl': 'URL d’image',
   'editor.dataTree.kind.imported': 'importé',
   'editor.dataTree.kind.list': 'liste',
@@ -30,6 +32,8 @@ export const messages = {
   'editor.dataTree.noItems': 'aucun élément',
   'editor.dataTree.noSample': 'aucun échantillon',
   'editor.dataTree.notSet': 'non défini',
+  'editor.dataTree.optionsFrom': 'Depuis {component} : {options}',
+  'editor.dataTree.setInCode': 'défini dans le code',
   'editor.dataTree.unbindable': '{name} est une fonction : appelez-la dans le frontmatter (const value = {name}(…)) et liez ce qu’elle renvoie',
   'editor.extract.astroMember.component': 'Il lit Astro.{member} du composant parent, que le nouveau composant ne peut pas voir.',
   'editor.extract.astroMember.page': 'Il lit Astro.{member} de cette page, que le nouveau composant ne peut pas voir.',
@@ -187,7 +191,6 @@ export const messages = {
   'editor.paste.broughtCheck': 'Collé. Également apporté : {list}. Certaines valeurs sont vides au départ : voir Ce qui a changé.',
   'editor.paste.change.filled': '{name} n’a pas pu suivre, il commence donc à {value}.',
   'editor.paste.change.import': '{name} importé depuis {path}.',
-  'editor.paste.change.more': { one: '…et {count} autre changement.', other: '…et {count} autres changements.' },
   'editor.paste.change.propDefault': '{name} vaut {value}, la valeur qu’il a dans le composant quand rien d’autre n’est donné.',
   'editor.paste.change.propPlaceholder': '{name} venait des réglages du composant, il commence donc à {value}. Définissez-le dans le panneau Code.',
   'editor.paste.change.renamed': '{from} renommé en {to}, car ce fichier a déjà un {from}.',

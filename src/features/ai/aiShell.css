@@ -8,7 +8,7 @@
   height: 100%;
 }
 /* The panel takes the background of the rail of icons beside it (--bg-panel), so the two read as one dark side; the
-   cards and the composer box on it are one step lighter fills. DockableWindow paints the canvas colour first, so
+   cards and the composer box on it are one step lighter fills. DockableWindow paints the canvas color first, so
    this needs the extra class to win. The header's line is dropped: surfaces are separated by fills, never borders. */
 .dockable-window.ai-frame {
   background: var(--bg-panel);
@@ -264,6 +264,42 @@
 .ai-billing-label > svg {
   flex: none;
   color: var(--orange);
+}
+/* The panel header's pay-per-use reminder (BillingChip.tsx): a quiet filled chip, one click back to the subscription. */
+.ai-billing-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--orange), var(--bg-panel) 84%);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.ai-billing-chip > svg {
+  flex: none;
+  color: var(--orange);
+}
+.ai-billing-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Settings > AI > Claude billing (ClaudeBillingSetting.tsx): the dropdown and, beside it, the way to forget the key. */
+.ai-billing-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.ai-billing-key {
+  width: 100%;
 }
 /* The sign-in card (SignInCard.tsx): one filled surface for every sign-in state. */
 .ai-signin {

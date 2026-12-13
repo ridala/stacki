@@ -28,6 +28,7 @@ import { type PseudoLayer } from '../../shared/page/pseudoPath';
 import type { FramePointHit } from './framePointQuery';
 import { LOOK_EVERY, mutationKind, occurrenceOf, queueRects, remeasure, remeasureStyles, watchMotion } from './frameReports';
 import { deepHoverAt } from './frameOutlineMode';
+import { componentRootsAt } from './frameLayers';
 import { iterationsForRun } from './frameIterations';
 
 // The app tracks a node, so the frame is the canvas: clicks select.
@@ -92,9 +93,42 @@ const movedOutOfFocus = (target: Node | undefined): boolean => {
   return false;
 };
 
+// Nodes the open file shows closed (the component canvas page's instances: their slot content is theirs, not a
+// node of its own there). Anything the pointer finds inside one is that node: its path, its occurrence and so its
+// boxes, so the outline drawn and the name on its tag are one node's. Before, the frame named the deepest node (the
+// image a closed Content Wrapper's slot holds, its element tagged with the image's own path), and the editor showed
+// that as the instance while drawing the image's box. Empty everywhere but the canvas page.
+let closedPaths: readonly string[] = [];
+
+/** The closed nodes the app names in `avb:track` (frameQueries.ts). */
+export function setClosedPaths(paths: readonly string[]): void {
+  closedPaths = paths;
+}
+
+// The closed node `nodePath` is inside, if any: the outermost, should two nest.
+const closedAround = (nodePath: string): string | undefined => {
+  let found: string | undefined;
+  for (const closed of closedPaths) {
+    if (nodePath.startsWith(closed + '.') && (found === undefined || closed.length < found.length)) {
+      found = closed;
+    }
+  }
+  return found;
+};
+
 // Deepest marked node whose rendered DOM contains the target, plus which
-// instance of it was hit — the app outlines only that one.
-const nodeAt = (
+// instance of it was hit — the app outlines only that one; inside a closed node, that node.
+const nodeAt = (target: Node | undefined, x?: number, y?: number): ReturnType<typeof deepestNodeAt> => {
+  const found = deepestNodeAt(target, x, y);
+  const closed = found.path === undefined ? undefined : closedAround(found.path);
+  if (closed === undefined) {
+    return found;
+  }
+  assert(closed.length < (found.path ?? '').length, 'nodeAt: a closed node is an ancestor of what it holds');
+  return { path: closed, occurrence: occurrenceOf(closed, target), outside: false, pseudo: undefined };
+};
+
+const deepestNodeAt = (
   target: Node | undefined,
   x?: number,
   y?: number,
@@ -337,8 +371,9 @@ export const startOutlines = () => {
   // later, an error page, a page the marker could not mark — the editor still
   // answers every click there (it selects what it can), and a frame that went
   // deaf left the canvas looking broken.
-  listenForPointer();
-  listenForContextMenu();
+  installCanvasPointer();
+  outlinesStarted = true;
+  document.documentElement.addEventListener('mouseleave', startOutlinesClearHover);
   if (regions.size) {
     startWatching();
   }
@@ -434,27 +469,43 @@ const lookForMotion = () => {
   }
 };
 
-// Hover, double-click and click, each resolved to the node under the pointer.
-// Each listener is on the window in the capture phase, the earliest point an
-// event reaches in the page: the preload runs before any page script, so a
-// page handler that stops propagation or rebuilds the node under the pointer
-// can no longer hide a hover from the canvas.
+// The pointer is answered only once the markers have been read (startOutlines).
+let outlinesStarted = false;
+let pointerInstalled = false;
+
+/**
+ * Hover, double-click, click and right-click, each resolved to the node under the pointer. Each listener is on the
+ * window in the capture phase, and Desktop's preload installs them before the document is parsed: listeners run in the
+ * order they were added, so a page script that takes the click for itself (a CMS's visual editing overlay calls
+ * `stopImmediatePropagation`) cannot hide it from the canvas. Installed once.
+ */
+export function installCanvasPointer(): void {
+  if (pointerInstalled) {
+    return;
+  }
+  pointerInstalled = true;
+  listenForPointer();
+  listenForContextMenu();
+}
+
 const listenForPointer = () => {
   window.addEventListener(
     'mousemove',
     (event) => {
+      if (!outlinesStarted) {
+        return;
+      }
       lastPointer = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
       reportHover(nodeAtEvent(event), targetElementOf(event));
     },
     true,
   );
-  document.documentElement.addEventListener('mouseleave', startOutlinesClearHover);
   // Double-clicking a component opens it for editing, the way Webflow
   // drills into one.
   window.addEventListener(
     'dblclick',
     (event) => {
-      if (!canvasSelects()) {
+      if (!outlinesStarted || !canvasSelects()) {
         return;
       }
       event.preventDefault();
@@ -481,7 +532,7 @@ const listenForPointer = () => {
   window.addEventListener(
     'click',
     (event) => {
-      if (!canvasSelects()) {
+      if (!outlinesStarted || !canvasSelects()) {
         return;
       }
       if (replayingLinkClick()) {
@@ -513,6 +564,7 @@ const listenForPointer = () => {
         ...iterationsField(nodePath, occurrence),
         ...pseudoField(pseudo),
         ...boxesField(nodePath, { measurable: pseudo === undefined }),
+        ...componentsField(nodePath, targetElementOf(event)),
       });
       if (canvasInert()) {
         return; // Select mode has already kept the click from the page.
@@ -523,12 +575,22 @@ const listenForPointer = () => {
   );
 };
 
+// The components drawn under the pointer inside the clicked node, so the editor can name one that is picked at run
+// time (a CMS block renderer's `<Component>`), which no node of the open file says.
+function componentsField(nodePath: string | undefined, target: Element | undefined) {
+  if (nodePath === undefined || target === undefined) {
+    return {};
+  }
+  const components = componentRootsAt(target, nodePath);
+  return components.length === 0 ? {} : { components };
+}
+
 // Right-click resolves the same source node and occurrence as an ordinary selection.
 function listenForContextMenu(): void {
-  document.addEventListener(
+  window.addEventListener(
     'contextmenu',
     (event) => {
-      if (!canvasSelects()) {
+      if (!outlinesStarted || !canvasSelects()) {
         return;
       }
       // In the text being edited a right click is the editor's: it selects nothing else and ends nothing.

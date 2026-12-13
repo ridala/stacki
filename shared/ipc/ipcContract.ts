@@ -22,11 +22,6 @@ export type IpcContract = {
   };
 };
 
-/** window.avb as the renderer sees it: one method per contracted channel. */
-export type AvbBridge = {
-  readonly [K in keyof IpcContract]: (payload: IpcContract[K]['payload']) => Promise<IpcContract[K]['result']>;
-};
-
 // --- Parsers for the small result unions -----------------------------------
 // Built on the bounded boundary parsers, so a result's text, path and line obey
 // the same wire limits as every payload.

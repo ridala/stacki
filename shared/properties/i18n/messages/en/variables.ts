@@ -3,7 +3,7 @@
 import type { CatalogOf } from '../../../../core/i18n/catalog';
 
 export const messages = {
-  'variables.cell.chooseColor': 'Choose the colour for {name}',
+  'variables.cell.chooseColor': 'Choose the color for {name}',
   'variables.cell.editCurve': 'Edit the curve for {name}',
   'variables.count': { one: '1 variable', other: '{count} variables' },
   'variables.dragToReorder': 'Drag to reorder',
@@ -58,6 +58,9 @@ export const messages = {
   'variables.panel.allFiles': 'All files',
   'variables.panel.cssVariables': 'CSS variables',
   'variables.panel.empty': 'No CSS custom properties found in this project’s stylesheets or {tag} tags.',
+  'variables.panel.view': 'File view',
+  'variables.panel.viewList': 'List',
+  'variables.panel.viewTree': 'Tree',
   'variables.saved': 'Saved',
   'variables.scope.page': 'This page',
   'variables.scope.pageDetail': 'Declared in a {tag} on this page, so it applies on this page only.',
@@ -73,7 +76,7 @@ export const messages = {
   'variables.settings.hideFromSuggestions': 'Hide from variable suggestions',
   'variables.settings.showInSuggestions': 'Show in variable suggestions',
   'variables.title': 'Variables',
-  'variables.type.color': 'Colour',
+  'variables.type.color': 'Color',
   'variables.type.number': 'Number',
   'variables.type.size': 'Size',
   'variables.type.text': 'Text',
@@ -87,6 +90,12 @@ export const messages = {
   'variables.undo.variable': 'the variable',
   'variables.visibility.blocked': 'Variable suggestions are not being filtered: {detail} Hiding is paused so that file is not overwritten.',
   'variables.visibility.saveFailed': 'Could not save which variables are hidden: {detail}',
+  'variables.error.libraryReadOnly': 'Library default styles are read-only. Edit a value to save a local override.',
+  'variables.source.library': 'Defaults',
+  'variables.source.libraryDetail':
+    'Default values from this library. Editing a value saves a local override in your stylesheet without changing node_modules.',
+  'variables.source.workspace': 'Shared',
+  'variables.source.workspaceDetail': 'Imported from a shared workspace package.',
 } as const satisfies CatalogOf<`variables.${string}`>;
 
 export type MessageKey = keyof typeof messages;

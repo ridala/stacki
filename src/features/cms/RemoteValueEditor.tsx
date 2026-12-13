@@ -5,8 +5,7 @@
 // reports the field's whole new value — `undefined` when emptied — and the field
 // above it decides when to save (RemoteFieldInput.tsx).
 import { useRef } from 'react';
-import { assert } from '../../../shared/core/assert';
-import { REMOTE_SCHEMA_LIMITS, remoteObject, type RemoteOption, type RemoteType, type RemoteValue } from '../../../shared/properties/cmsRemoteSchema';
+import { remoteObject, type RemoteOption, type RemoteType, type RemoteValue } from '../../../shared/properties/cmsRemoteSchema';
 import type { RemoteAsset } from '../../../shared/properties/cmsRemote';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import AutoTextarea from '../../ui/AutoTextarea';
@@ -31,6 +30,9 @@ export interface RemoteEditContext {
   readonly addAsset: (asset: RemoteAsset) => void;
   /** The folder of the project file the document is stored in, when it is one. */
   readonly folder: string | undefined;
+  /** That project file itself, when it is one: its extension says the format a list or group opens as code in. */
+  readonly file: string | undefined;
+  /** How many groups and list items this control sits inside; deep ones stop indenting (remoteCms.css). */
   readonly depth: number;
 }
 
@@ -44,7 +46,6 @@ export interface RemoteValueProps {
 
 export function RemoteValueEditor(props: RemoteValueProps) {
   const { type, value, onChange } = props;
-  assert(props.context.depth <= REMOTE_SCHEMA_LIMITS.valueDepthMax, 'Editors nest boundedly');
   switch (type.kind) {
     case 'string':
     case 'url':
@@ -124,7 +125,6 @@ function TextControl(
       value={shown}
       type={kind === 'url' ? 'url' : kind === 'email' ? 'email' : 'text'}
       spellCheck={kind === 'string'}
-      maxLength={REMOTE_SCHEMA_LIMITS.valueCharsMax}
       onChange={(event) => emit(event.target.value)}
     />
   );
@@ -228,6 +228,7 @@ function RichTextControl(props: {
   const own = emitted.current?.value === props.value ? emitted.current?.html : undefined;
   return (
     <HtmlField
+      pasteAs="portable"
       value={own ?? (portableTextHTML(props.value) || '<p></p>')}
       label={props.label}
       onChange={(html) => {

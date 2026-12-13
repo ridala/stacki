@@ -14,9 +14,6 @@ export const SIGN_IN_FIELDS: Readonly<Record<StudioAuthKind, readonly StudioAuth
   passkey: ['admin'],
 };
 
-/** Fields that may stay empty. */
-export const SIGN_IN_OPTIONAL: ReadonlySet<StudioAuthField> = new Set<StudioAuthField>(['name', 'allowedDomains', 'allowedEmails']);
-
 export function draftFieldValue(draft: StudioAuthDraft, field: StudioAuthField): string {
   return draft[field];
 }

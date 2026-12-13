@@ -48,6 +48,7 @@ export const messages = {
   'assets.connect.bunny.noZones': 'Ce compte n’a pas encore de zone de stockage.',
   'assets.connect.bunny.open': 'Ouvrir ma clé API Bunny',
   'assets.connect.bunny.publicLabel': 'URL de la pull zone',
+  'assets.connect.cdnHost': 'Nom d’hôte du CDN',
   'assets.connect.checking': 'Vérification de la connexion…',
   'assets.connect.connecting': 'Connexion…',
   'assets.connect.edit': 'Modifier {label}',
@@ -56,11 +57,15 @@ export const messages = {
   'assets.connect.falkenstein': 'Falkenstein (de, principale)',
   'assets.connect.hint.bunny':
     'Le mot de passe de la zone de stockage se trouve sous Storage → votre zone → FTP & API Access. L’URL de la pull zone est l’adresse CDN liée à la zone (Pull zones → votre zone → Hostnames).', // review
+  'assets.connect.hint.bunnyStream':
+    'Dans Bunny, ouvrez Stream → votre bibliothèque → API. Copiez l’ID de la bibliothèque, le nom d’hôte du CDN et la clé d’API. Activez MP4 fallback sous Encoding pour que le lien d’une vidéo se lise dans tous les navigateurs.',
   'assets.connect.hint.r2':
     'Créez un jeton API R2 avec Object Read & Write pour ce bucket (R2 → Manage API tokens). L’URL publique est l’URL publique de développement du bucket ou son domaine personnalisé (R2 → bucket → Settings).', // review
   'assets.connect.hint.s3':
     'Tout hébergeur compatible avec l’API S3 : AWS S3, Backblaze B2, DigitalOcean Spaces, Wasabi, MinIO. L’URL publique est l’adresse d’où sont servis les fichiers du bucket.', // review
   'assets.connect.host': 'Hébergeur',
+  'assets.connect.libraryId': 'ID de la bibliothèque',
+  'assets.connect.libraryKey': 'Clé d’API de la bibliothèque',
   'assets.connect.looking': 'Recherche…',
   'assets.connect.name': 'Nom',
   'assets.connect.publicUrl': 'URL publique',
@@ -119,14 +124,27 @@ export const messages = {
   'assets.error.storageRemoveFailed': 'Impossible de supprimer l’ancienne ressource stockée',
   'assets.error.storageSaveFailed': 'Impossible d’enregistrer la ressource dans le stockage durable',
   'assets.error.tooBig': 'La ressource dépasse {size} Mo',
-  'assets.error.tooLarge': 'Ce fichier est trop volumineux pour être modifié dans l’app (plus de 5 Mo).',
   'assets.error.uploadMax': 'Téléversez au plus {count} fichiers à la fois.',
+  'assets.filter.all': 'Tous les types',
+  'assets.filter.audio': 'Audio', // same
+  'assets.filter.document': 'Documents', // same
+  'assets.filter.font': 'Polices',
+  'assets.filter.image': 'Images', // same
+  'assets.filter.label': 'Type : {kind}',
+  'assets.filter.menu': 'Filtrer par type',
+  'assets.filter.other': 'Autres fichiers',
+  'assets.filter.vector': 'SVG',
+  'assets.filter.video': 'Vidéos',
+  'assets.flat.pathTitle': '{path} · Pour déplacer ce fichier, passez à Par dossier',
+  'assets.flat.truncated': 'Affichage des {shown} premières ressources sur {total}',
   'assets.folderName': 'Nom du dossier',
   'assets.header.newFolder': 'Nouveau dossier',
+  'assets.header.newFolderFlat': 'Passez à Par dossier pour ajouter un dossier',
   'assets.header.openFirst': 'Ouvrez d’abord public/ ou src/',
   'assets.header.select': 'Sélectionner',
   'assets.header.selectTitle': 'Sélectionnez des ressources à compresser ou supprimer ensemble',
   'assets.header.upload': 'Importer des ressources',
+  'assets.header.uploadTo': 'Importer dans {folder}',
   'assets.hosted.deleteFileBody':
     'Le fichier est supprimé de l’hébergeur et tout ce qui y renvoie ne le trouvera plus. Les hébergeurs n’ont pas de corbeille : action irréversible.', // review
   'assets.hosted.deleteFolderBody':
@@ -147,6 +165,7 @@ export const messages = {
   'assets.input.key.paste': '{what} : champ obligatoire.',
   'assets.input.key.printable': '{what} : uniquement des caractères imprimables sur une ligne.', // review
   'assets.input.label': 'Le nom d’une connexion comporte de 1 à {max} caractères.',
+  'assets.input.libraryId': 'L’ID d’une bibliothèque est le nombre que Bunny affiche sous Stream → API.',
   'assets.input.region': 'Une région se compose de minuscules, chiffres et traits d’union, p. ex. us-east-1.',
   'assets.input.secret.bunny': 'Bunny Storage utilise le mot de passe de sa zone de stockage.',
   'assets.input.secret.keyPair': 'Cet hébergeur utilise un ID de clé d’accès et une clé d’accès secrète.',
@@ -188,9 +207,13 @@ export const messages = {
   'assets.pick.audio': 'Choisissez un fichier audio',
   'assets.pick.file': 'Choisissez un fichier',
   'assets.pick.image': 'Choisissez une image',
+  'assets.pick.replacing': 'Remplacement de {name}',
   'assets.pick.video': 'Choisissez une vidéo',
   'assets.provider.s3': 'Compatible S3',
   'assets.request.failed': 'La requête de médias a échoué.',
+  'assets.scope.all': 'Toutes les ressources',
+  'assets.scope.folders': 'Par dossier',
+  'assets.scope.label': 'Afficher les ressources',
   'assets.search.noMatch': 'Aucune ressource ne correspond',
   'assets.search.placeholder': 'Rechercher des ressources',
   'assets.selection.all': 'Toutes les ressources',
@@ -212,6 +235,7 @@ export const messages = {
   'assets.selection.selectAll': 'Sélectionner toutes les ressources',
   'assets.selection.selectAllTitle': 'Tout sélectionner',
   'assets.selection.wait': 'Attendez la fin du lot en cours',
+  'assets.sort.folder': 'Dossier',
   'assets.sort.label': 'Tri : {sort}',
   'assets.sort.largest': 'Plus grands d’abord',
   'assets.sort.menu': 'Trier les ressources',
@@ -220,6 +244,7 @@ export const messages = {
   'assets.sort.newest': 'Plus récents d’abord',
   'assets.sort.oldest': 'Plus anciens d’abord',
   'assets.sort.smallest': 'Plus petits d’abord',
+  'assets.sort.type': 'Type', // same
   'assets.source.addConnector': 'Ajouter un connecteur',
   'assets.source.project': 'Projet',
   'assets.source.removeBody':
@@ -231,6 +256,7 @@ export const messages = {
   'assets.tile.copyLink': 'Copier le lien',
   'assets.tile.options': 'Options pour {name}',
   'assets.tile.replace': 'Remplacer…',
+  'assets.tile.showInFolder': 'Afficher dans le dossier',
   'assets.tile.use': 'Utiliser {path}',
   'assets.title': 'Ressources',
   'assets.toast.alreadyGone': 'Cette ressource n’existait déjà plus.',

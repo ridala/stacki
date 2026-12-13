@@ -3,6 +3,13 @@ import type { CatalogOf } from '../../../../core/i18n/catalog';
 import type { MessageKey } from '../en/structure';
 
 export const messages = {
+  'structure.code.expressionTip': 'कोड जो इस पेज का एक हिस्सा बनाता है। इसे कोड पैनल में संपादित करें।',
+  'structure.code.functionTip': 'कोड जो इस मार्कअप के बनने से पहले चलता है',
+  'structure.code.functionTipAround': 'कोड जो इस मार्कअप के बनते समय चलता है और तय करता है कि वह क्या दिखाए',
+  'structure.code.label': 'कोड',
+  'structure.code.returnedFixed': 'कोड यह मार्कअप लौटाता है, इसलिए इसे यहाँ हटाया, ले जाया या कॉपी नहीं किया जा सकता। इसे कोड पैनल में बदलें।',
+  'structure.code.tip': 'कोड जो इस लूप के आइटम बनने से पहले चलता है',
+  'structure.code.tipAround': 'कोड जो इस लूप के अपने आइटम बनाते समय चलता है और तय करता है कि हर आइटम क्या दिखाए',
   'structure.collapseAll': 'सभी समेटें',
   'structure.cond.and': 'और',
   'structure.cond.if': 'यदि {condition}',
@@ -15,6 +22,8 @@ export const messages = {
   'structure.error.syntaxNear': '{message} यहाँ के पास: {near}',
   'structure.expandAll': 'सभी फैलाएँ',
   'structure.frontmatter': 'Frontmatter', // same
+  'structure.function.label': 'कोड ब्लॉक',
+  'structure.function.tip': 'मार्कअप जिसे कोड बनाता है। मार्कअप यहाँ संपादित करें, और कोड को कोड पैनल में।',
   'structure.imports': { one: '1 इम्पोर्ट', other: '{count} इम्पोर्ट' },
   'structure.menu.convertTo': 'में बदलें',
   'structure.menu.copy': 'कॉपी करें',
@@ -64,7 +73,6 @@ export const messages = {
   'structure.placement.voidParent': '“{parent}” के अंदर कुछ नहीं रखा जा सकता।',
   'structure.row.imported': '{file} से इम्पोर्ट किया गया',
   'structure.binding.label': 'डेटा बाइंडिंग {path}',
-  'structure.search.capped': 'पहले {count} मिलान दिखाए जा रहे हैं। उन्हें सीमित करने के लिए और टाइप करें।',
   'structure.search.hint': 'शब्द, .class, #id, [attr=value], <tag>, /* comment',
   'structure.search.noMatch': 'कोई एलिमेंट मेल नहीं खाता',
   'structure.search.placeholder': 'लेयर खोजें',

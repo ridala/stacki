@@ -112,7 +112,7 @@ function TextField({
         maxLength={LIMITS.attrCharsMax}
         placeholder={field.optional ? translate('pages.settings.seo.inherit') : undefined}
         aria-invalid={invalid}
-        title={invalid ? translate('pages.settings.seo.invalidCanonical') : undefined}
+        data-tooltip={invalid ? translate('pages.settings.seo.invalidCanonical') : undefined}
         onChange={(event) => setDraft(event.currentTarget.value)}
         onBlur={(event) => {
           if (resetButton.current !== null && event.relatedTarget === resetButton.current) {

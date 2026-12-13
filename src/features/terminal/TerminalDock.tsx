@@ -18,8 +18,6 @@ const HEIGHT_PX_MIN = 120;
 const DEFAULT_HEIGHT = 280;
 const TOP_GAP_PX_MIN = 180;
 const STORED_HEIGHT_MAX = 10_000;
-const TERMINAL_TABS_MAX = 32;
-const CUSTOM_COMMAND_CHARS_MAX = 4_096;
 const LABEL_CHARS_MAX = 22;
 
 const HEIGHT_KEY = 'stacki.terminal.height';
@@ -61,7 +59,6 @@ export function tabLabel(tab: TerminalTab, index: number): string {
 }
 
 export function tabLabels(tabs: readonly TerminalTab[]): readonly string[] {
-  assert(tabs.length <= TERMINAL_TABS_MAX, 'Terminal tab count exceeds limit');
   const raw = tabs.map(tabLabel);
   const counts = new Map<string, number>();
   for (const label of raw) {
@@ -79,7 +76,7 @@ export default function TerminalDock(props: TerminalDockProps) {
   const autoLaunch = launchCommand(settings.mode, settings.custom);
   return (
     <div className={`term-dock ${props.open ? 'on' : ''}`} style={{ height: props.open ? settings.height : 0 }}>
-      <div className={`term-resize ${settings.dragging ? 'on' : ''}`} onPointerDown={onHandleDown} title={translate('workspace.terminal.resize')} />
+      <div className={`term-resize ${settings.dragging ? 'on' : ''}`} onPointerDown={onHandleDown} data-tooltip={translate('workspace.terminal.resize')} />
       <TerminalBar
         tabs={terminals.tabs}
         activeId={terminals.activeId}
@@ -148,9 +145,6 @@ function useTerminalTabs(projectPath: string, dock: { readonly open: boolean }):
   tabsRef.current = tabs;
   const createTab = useCallback(
     (launch?: string) => {
-      if (tabsRef.current.length >= TERMINAL_TABS_MAX) {
-        return;
-      }
       const id = `${projectPath}:term-${nextNumber.current}`;
       nextNumber.current += 1;
       const tab: TerminalTab = launch === undefined ? { id, oscTitle: '', processName: '' } : { id, oscTitle: '', processName: '', launch };
@@ -288,13 +282,14 @@ function TerminalBar(props: TerminalBarProps) {
             key={tab.id}
             className={`term-tab ${tab.id === props.activeId ? 'on' : ''}`}
             onClick={() => props.activate(tab.id)}
-            title={tab.oscTitle || tab.processName}
+            data-tooltip={tab.oscTitle || tab.processName}
           >
             <span className="term-tab-label">{labels[index]}</span>
             {props.tabs.length > 1 && (
               <span
                 className="term-tab-x"
-                title={translate('workspace.terminal.close')}
+                data-tooltip={translate('workspace.terminal.close')}
+                aria-label={translate('workspace.terminal.close')}
                 onClick={(event) => {
                   event.stopPropagation();
                   props.closeTab(tab.id);
@@ -307,9 +302,9 @@ function TerminalBar(props: TerminalBarProps) {
         ))}
         <button
           className="ghost term-add"
-          title={translate('workspace.terminal.new')}
+          data-tooltip={translate('workspace.terminal.new')}
+          aria-label={translate('workspace.terminal.new')}
           onClick={() => props.createTab()}
-          disabled={props.tabs.length >= TERMINAL_TABS_MAX}
         >
           <PlusIcon size={13} />
         </button>
@@ -328,9 +323,8 @@ function TerminalSettings(props: Pick<TerminalBarProps, 'settings' | 'onClose'>)
         <input
           className="term-custom"
           value={settings.custom}
-          maxLength={CUSTOM_COMMAND_CHARS_MAX}
           placeholder={translate('workspace.terminal.customPlaceholder')}
-          title={translate('workspace.terminal.customTitle')}
+          data-tooltip={translate('workspace.terminal.customTitle')}
           onChange={(event) => {
             settings.setCustom(event.target.value);
             storeSetting(CUSTOM_KEY, event.target.value);
@@ -349,7 +343,8 @@ function TerminalSettings(props: Pick<TerminalBarProps, 'settings' | 'onClose'>)
       />
       <button
         className="ghost"
-        title={translate('workspace.terminal.hide', { shortcut: shortcutLabel('J', 'primary', currentDesktopPlatform()) })}
+        data-tooltip={translate('workspace.terminal.hide', { shortcut: shortcutLabel('J', 'primary', currentDesktopPlatform()) })}
+        aria-label={translate('workspace.terminal.hide', { shortcut: shortcutLabel('J', 'primary', currentDesktopPlatform()) })}
         onClick={props.onClose}
       >
         <ChevronDownIcon size={13} />
@@ -443,15 +438,13 @@ function parseStoredHeight(value: string): number {
 
 function readStored(key: string, fallback: string): string {
   try {
-    const value = localStorage.getItem(key) ?? fallback;
-    return value.length <= CUSTOM_COMMAND_CHARS_MAX ? value : fallback;
+    return localStorage.getItem(key) ?? fallback;
   } catch {
     return fallback;
   }
 }
 
 function storeSetting(key: string, value: string): void {
-  assert(value.length <= CUSTOM_COMMAND_CHARS_MAX, 'Terminal setting exceeds length limit');
   try {
     localStorage.setItem(key, value);
   } catch {

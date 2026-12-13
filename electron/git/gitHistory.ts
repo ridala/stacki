@@ -27,6 +27,8 @@
 // "Home" needs the project's routing, which lives in project/ — so that
 // translation happens at the IPC edge, and this module stays about git.
 
+import { lstat, open } from 'node:fs/promises';
+import path from 'node:path';
 import { assert } from '../../shared/core/assert';
 import type { FileGitState } from '../../shared/ipc/fileExplorer';
 import { ReferencedError } from '../../shared/properties/i18n/referencedError';
@@ -215,14 +217,11 @@ export interface StatusFile {
  * they are relative to the project, which is where every other command runs. `limit` bounds the list: past it the parse throws rather
  * than returning a list with files silently missing.
  */
-export function parseStatusRecords(stdout: string, prefix: string, limit: number): StatusFile[] {
+export function parseStatusRecords(stdout: string, prefix: string): StatusFile[] {
   assert(prefix === '' || prefix.endsWith('/'), 'parseStatusRecords: a folder prefix ends with a slash');
   const files: StatusFile[] = [];
   const relative = (entryPath: string): string => (prefix !== '' && entryPath.startsWith(prefix) ? entryPath.slice(prefix.length) : entryPath);
   for (const { code, path: rootPath, from } of statusRecords(stdout)) {
-    if (files.length >= limit) {
-      throw new ReferencedError('git.error.statusTooLarge', { count: limit });
-    }
     files.push({
       path: relative(rootPath),
       from: from === undefined ? undefined : relative(from),
@@ -277,7 +276,7 @@ export interface StatusRecord {
   readonly from: string | undefined;
 }
 
-/** The records of `git status --porcelain=v1 -z`, one at a time, so a caller with a bound stops reading at it. */
+/** The records of `git status --porcelain=v1 -z`, one at a time. */
 export function* statusRecords(stdout: string): Generator<StatusRecord, void, undefined> {
   const records = stdout.split('\0');
   for (let index = 0; index < records.length; index++) {
@@ -300,7 +299,7 @@ export function* statusRecords(stdout: string): Generator<StatusRecord, void, un
 async function status(git: Git, { projectPath }: { readonly projectPath: string }): Promise<StatusFile[]> {
   const prefix = await projectPrefix(git, projectPath);
   const { stdout } = await git(projectPath, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', '.']);
-  return parseStatusRecords(stdout, prefix, MAIN_LIMITS.statusFilesMax);
+  return parseStatusRecords(stdout, prefix);
 }
 
 export interface ProjectFile {
@@ -488,5 +487,112 @@ function describeFile(relPath: unknown): FileDescription {
 const describeFiles = <T extends { readonly path: string; readonly from?: string | undefined }>(
   files: readonly T[] | undefined,
 ): (T & FileDescription & { readonly from: string | undefined })[] => (files ?? []).map((file) => ({ ...file, ...describeFile(file.path), from: file.from }));
+
+/*
+ * Changed lines: how much work is uncommitted, for the reminder to commit (src/features/git/useGitSession.ts). It is the
+ * lines added plus the lines deleted across every file, however many files that is: a hundred lines in one file and in
+ * ten files are the same amount of work to lose.
+ *
+ * The count is a measure, never a record: a refresh reads a bounded amount (MAIN_LIMITS.changedLines*), so the number is
+ * a lower bound once a limit is hit. That is the right way to be wrong for a reminder that only asks "is it at least a
+ * few hundred": it can come late, never early.
+ */
+
+/**
+ * The lines in `git diff --numstat -z` output: records `added TAB deleted TAB path NUL`, with `-` for both counts of a binary
+ * file, which has no lines to count. Run with `--no-renames`, so no record carries a second path. A record of any other shape
+ * throws, since a wrong number is worse than none.
+ */
+export function parseNumstat(stdout: string): number {
+  let lines = 0;
+  for (const record of stdout.split('\0')) {
+    if (record === '') {
+      continue;
+    }
+    const match = /^(\d+|-)\t(\d+|-)\t./.exec(record);
+    const added = match?.[1];
+    const deleted = match?.[2];
+    if (added === undefined || deleted === undefined) {
+      throw new Error('Git returned an unreadable line count.');
+    }
+    if (added !== '-' && deleted !== '-') {
+      lines += Math.min(Number(added), MAIN_LIMITS.changedLinesMax) + Math.min(Number(deleted), MAIN_LIMITS.changedLinesMax);
+    }
+    if (lines >= MAIN_LIMITS.changedLinesMax) {
+      return MAIN_LIMITS.changedLinesMax;
+    }
+  }
+  assert(lines >= 0, 'parseNumstat: a count of lines is not negative');
+  return lines;
+}
+
+/** The lines in a new file's bytes: 0 for binary (any NUL byte), else its newline-ended lines plus a last line without a newline. */
+export function countTextLines(bytes: Uint8Array): number {
+  if (bytes.length === 0) {
+    return 0;
+  }
+  let lines = 0;
+  for (const byte of bytes) {
+    if (byte === 0) {
+      return 0;
+    }
+    if (byte === 10) {
+      lines += 1;
+    }
+  }
+  return bytes[bytes.length - 1] === 10 ? lines : lines + 1;
+}
+
+/**
+ * The lines of every uncommitted change in the project: tracked files against HEAD, staged or not (`born` says there is a
+ * HEAD; before the first commit the staged files count against nothing), plus the lines of new files git does not track
+ * yet. undefined means "not counted": the reminder then goes by time alone, since a failed count must never look like none.
+ */
+export async function readChangedLines(git: Git, projectPath: string, { born }: { readonly born: boolean }): Promise<number | undefined> {
+  try {
+    const flags = ['--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', '-z', '--', '.'];
+    const tracked = (await git(projectPath, born ? ['diff', 'HEAD', ...flags] : ['diff', '--cached', ...flags])).stdout;
+    const trackedLines = parseNumstat(tracked);
+    if (trackedLines >= MAIN_LIMITS.changedLinesMax) {
+      return MAIN_LIMITS.changedLinesMax;
+    }
+    const others = (await git(projectPath, ['ls-files', '--others', '--exclude-standard', '-z', '--', '.'])).stdout;
+    const total =
+      trackedLines +
+      (await countNewFileLines(
+        projectPath,
+        others.split('\0').filter((file) => file !== ''),
+      ));
+    return Math.min(total, MAIN_LIMITS.changedLinesMax);
+  } catch {
+    return undefined;
+  }
+}
+
+async function countNewFileLines(projectPath: string, files: readonly string[]): Promise<number> {
+  let lines = 0;
+  let bytesLeft: number = MAIN_LIMITS.changedLinesBytesMax;
+  for (const file of files.slice(0, MAIN_LIMITS.changedLinesNewFilesMax)) {
+    if (bytesLeft <= 0) {
+      break;
+    }
+    const absolute = path.join(projectPath, file);
+    // A link or a folder is not a file of lines, and a link could lead outside the project.
+    if (!(await lstat(absolute)).isFile()) {
+      continue;
+    }
+    const handle = await open(absolute, 'r');
+    try {
+      const buffer = new Uint8Array(Math.min(MAIN_LIMITS.changedLinesFileBytesMax, bytesLeft));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      bytesLeft -= bytesRead;
+      lines += countTextLines(buffer.subarray(0, bytesRead));
+    } finally {
+      await handle.close();
+    }
+  }
+  assert(bytesLeft >= 0, 'countNewFileLines: no more bytes were read than allowed');
+  return lines;
+}
 
 export { allFiles, log, status, worktrees, parseNameStatus, describeFile, describeFiles };

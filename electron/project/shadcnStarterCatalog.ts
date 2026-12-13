@@ -1,16 +1,10 @@
 // The CLI installs the registry sources. Astro adapters make those sources usable in both editors.
 import { lstatSync } from 'node:fs';
-import { mkdir, open, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { assert } from '../../shared/core/assert';
 import type { ShadcnBase } from '../../shared/ipc/shadcnStarter';
-import {
-  COMPONENT_DEFAULTS_FILE,
-  DEFAULT_LIMITS,
-  parseComponentDefaults,
-  parseDefaultsSource,
-  type ComponentRecipe,
-} from '../../shared/properties/componentDefaults';
+import { COMPONENT_DEFAULTS_FILE, parseComponentDefaults, parseDefaultsSource, type ComponentRecipe } from '../../shared/properties/componentDefaults';
 import { catalogExamples, type CatalogExample } from './shadcnStarterExamples';
 
 // The three authored ui/_registry.ts files at shadcn@4.23.0 define this inventory.
@@ -165,22 +159,11 @@ function isCurated(item: RegistryItem | (typeof DOCS_COMPOSITIONS)[number]): ite
 }
 
 async function readCatalogDefaults(file: string) {
-  const source = await open(file, 'r');
-  try {
-    // UTF-8 can take three bytes per UTF-16 code unit. The parser checks the character bound.
-    const buffer = Buffer.alloc(DEFAULT_LIMITS.sourceCharsMax * 3 + 1);
-    const { bytesRead } = await source.read(buffer, 0, buffer.length, 0);
-    if (bytesRead === buffer.length) {
-      throw new Error('The shadcn insertion defaults exceed their size limit.');
-    }
-    const result = parseDefaultsSource(buffer.toString('utf8', 0, bytesRead));
-    if (!result.ok) {
-      throw new Error(result.error.message);
-    }
-    return result.value;
-  } finally {
-    await source.close();
+  const result = parseDefaultsSource(await readFile(file, 'utf8'));
+  if (!result.ok) {
+    throw new Error(result.error.message);
   }
+  return result.value;
 }
 
 function adapterName(item: StarterExampleName): string {

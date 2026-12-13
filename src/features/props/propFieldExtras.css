@@ -6,8 +6,8 @@
   opacity: 0.45;
   pointer-events: none;
 }
-/* The host's toggle is a {} button (styles.css .prop-expr-toggle) in all but its pressed colour: the accent, since
-   the {}'s purple is the colour of a binding. Colour only, so its box, centre and hover stay the {}'s own. */
+/* The host's toggle is a {} button (styles.css .prop-expr-toggle) in all but its pressed color: the accent, since
+   the {}'s purple is the color of a binding. Color only, so its box, centre and hover stay the {}'s own. */
 .prop-expr-toggle.prop-field-extra.on,
 .props-field:hover > label > .prop-field-actions > .prop-expr-toggle.prop-field-extra.on {
   color: var(--accent);
@@ -30,4 +30,25 @@
 .prop-label-holder.inherited > .prop-label:not(.set) {
   color: var(--color-prop-orange, #ffbc86);
   background: var(--color-prop-orange-bg, rgba(223, 100, 12, 0.2));
+}
+
+/* The box a host's chip facts ride on (PropField.tsx): it holds an attribute and draws nothing, so the field inside
+   lays out exactly as it does without it. */
+.prop-field-chip-facts {
+  display: contents;
+}
+
+/* A host's value that is not set (PropField.tsx, propFieldExtras.ts unset): the empty field and its label at half
+   strength, still clickable and typeable. Focus, or an open menu, brings the row back to full strength so what the
+   person types or picks reads clearly. The box itself draws nothing, so the field lays out as it always does. */
+.prop-field-unset {
+  display: contents;
+}
+.prop-field-unset > * {
+  opacity: 0.5;
+  transition: opacity 0.12s ease;
+}
+.prop-field-unset > *:focus-within,
+.prop-field-unset > *:has([aria-expanded='true']) {
+  opacity: 1;
 }

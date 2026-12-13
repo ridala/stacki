@@ -31,6 +31,11 @@
 // and folder paths, so every component is enabled for every role until a rule says
 // otherwise. These rules narrow what a role may ADD from the palette and never what
 // it may open, so admin keeps its access to Settings however its components are hidden.
+//
+// Each role but admin may switch editing options off (`editorOff`, at the end of
+// this file): the whole right panel, the canvas bar, and what can be done on the
+// page. `can()` withholds every permission that would reach a switched-off
+// option another way.
 import { assert } from '../core/assert';
 import { record, text } from '../core/boundary';
 import { toArray } from '../core/record';
@@ -45,13 +50,9 @@ export const ROLES_FILE = '.stacki/roles.json';
 
 // The bounds live beside the parser that enforces them (AGENTS.md §10), not in
 // shared/core/limits.ts: no other module answers to them.
+// The file's size and the number of roles, members, grants, pins and stored apps
+// are the project's own and have no bound (AGENTS.md rule 11).
 export const ROLE_LIMITS = {
-  /** The whole file, in characters: 32 roles of 200 members fit with room to spare. */
-  fileCharsMax: 262_144,
-  /** Built-in and custom roles together. */
-  rolesMax: 32,
-  /** People named in one role. */
-  membersMax: 200,
   /** Further identities one signed-in person may carry (an authentication provider's aliases). */
   aliasesMax: 8,
   /** A role id: a slug, `[a-z][a-z0-9-]*`. */
@@ -62,15 +63,6 @@ export const ROLE_LIMITS = {
   loginCharsMax: 39,
   /** An app id inside an `app:<id>` grant. */
   appIdCharsMax: 64,
-  /** Grants on one role: every static feature plus up to 200 apps. */
-  accessMax: 256,
-  /**
-   * Apps one role stores permission values for: the 50 a project installs, with
-   * room for apps since uninstalled, whose values are kept so reinstalling restores them.
-   */
-  appPermissionAppsMax: 64,
-  /** Apps one role pins to the left rail: a short column of buttons, not a second Apps panel. */
-  pinnedAppsMax: 12,
 } as const satisfies Record<string, number>;
 
 /**
@@ -101,6 +93,38 @@ export const ACCESS_FEATURES = [
   'panel:audits',
   /** The Settings panel's Secrets (`.env`) and MCP servers sections, at the rail's foot. Admin only until a role is given it. */
   'panel:projectSettings',
+  /**
+   * The Settings panel's robots.txt and sitemap editors: choosing what search engines and crawlers see, by
+   * structured changes to those files. Their code view, adding the sitemap package and changing astro.config
+   * also need `code:edit`. A role without code permission can reach nothing else through it.
+   */
+  'panel:searchFiles',
+  /**
+   * The Settings panel's Fonts screen: the site's fonts, where they are used and what is wrong with them. Adding a
+   * font also needs `code:edit` and `panel:assets`, since it adds files and changes code; without them the screen
+   * only looks. Left out of the client defaults, like every new code-adjacent screen.
+   */
+  'panel:fonts',
+  /**
+   * The Settings panel's Site and Redirects screens: astro.config's site address, base path, page addresses,
+   * languages and other common settings, and the site's redirects. Any change to astro.config, and the code
+   * view, also need `code:edit`; a role without it may still change a `_redirects` list (a published file, not
+   * code). Left out of the client defaults, like every new code-adjacent screen.
+   */
+  'panel:siteSettings',
+  /**
+   * The Settings panel's Packages screen: the project's packages, its health (Node.js, Astro, the package
+   * manager, updates, security) and one change at a time. Any change also needs `code:edit`, since it rewrites
+   * package.json, the lockfile and sometimes astro.config. Left out of the client defaults, like every new
+   * code-adjacent screen.
+   */
+  'panel:packages',
+  /**
+   * The Settings panel's Config screen: every astro.config option the installed Astro supports, Vite's common
+   * options among them. Any change, and the code view, also need `code:edit`, since each rewrites astro.config.
+   * Left out of the client defaults, like every new code-adjacent screen.
+   */
+  'panel:config',
   // Right panels.
   'panel:style',
   'panel:settings',
@@ -189,6 +213,8 @@ export interface RoleView {
   readonly pinnedApps: readonly string[];
   /** Components hidden from, or re-shown to, this role's insert surfaces; admin's too. Empty shows every component. */
   readonly componentRules: readonly ComponentRule[];
+  /** The editing options switched off, as they apply (projectRoles.ts `effectiveEditorOff`); empty for admin. */
+  readonly editorOff: ReadonlySet<EditorPart>;
 }
 
 /** Whether `role` may use `feature`. Admin is always allowed everything. */
@@ -199,6 +225,9 @@ export function can(role: RoleView, feature: AccessFeature): boolean {
     return true;
   }
   if (feature === 'settings:roles' || feature === 'cli:roles') {
+    return false;
+  }
+  if (editorWithholds(role.editorOff, feature)) {
     return false;
   }
   if (isAppFeature(feature)) {
@@ -275,6 +304,8 @@ export const CLIENT_DEFAULT_ACCESS: readonly StaticAccessFeature[] = [
   'panel:cms',
   'panel:history',
   'panel:settings',
+  // The owner's choice: clients manage what search engines see. A saved roles file keeps the list it states.
+  'panel:searchFiles',
   'page:create',
   'page:delete',
   'page:rename',
@@ -293,6 +324,7 @@ export const ADMIN_VIEW: RoleView = {
   appPermissions: {},
   pinnedApps: [],
   componentRules: [],
+  editorOff: new Set(),
 };
 
 export interface ProjectRole {
@@ -308,6 +340,8 @@ export interface ProjectRole {
   readonly pinnedApps: readonly string[];
   /** Hidden and re-shown components, as the file stores them; admin may have rules too. */
   readonly componentRules: readonly ComponentRule[];
+  /** Editing options switched off, as the file stores them. Always empty for admin, which has every one. */
+  readonly editorOff: readonly EditorPart[];
 }
 
 export interface ProjectRoles {
@@ -323,10 +357,23 @@ export const DEFAULT_PROJECT_ROLES: ProjectRoles = {
   version: 1,
   defaultRole: ADMIN_ROLE_ID,
   roles: [
-    { id: ADMIN_ROLE_ID, name: 'Admin', members: [], access: [], appPermissions: {}, pinnedApps: [], componentRules: [] },
-    { id: CLIENT_ROLE_ID, name: 'Client', members: [], access: CLIENT_DEFAULT_ACCESS, appPermissions: {}, pinnedApps: [], componentRules: [] },
+    { id: ADMIN_ROLE_ID, name: 'Admin', members: [], access: [], appPermissions: {}, pinnedApps: [], componentRules: [], editorOff: [] },
+    {
+      id: CLIENT_ROLE_ID,
+      name: 'Client',
+      members: [],
+      access: CLIENT_DEFAULT_ACCESS,
+      appPermissions: {},
+      pinnedApps: [],
+      componentRules: [],
+      editorOff: [],
+    },
   ],
 };
+
+/** The Permissions view's two panel groups. The right panel's group switch is the `sidePanel` option, not a bulk grant. */
+export const RIGHT_PANEL_ACCESS_GROUP = 'Right panel';
+export const LEFT_PANEL_ACCESS_GROUP = 'Left panel';
 
 /** The Roles tab's group that also holds the per-app grants (`app:*`, `app:<id>`): RoleCard.tsx draws them under it. */
 export const APPS_ACCESS_GROUP = 'Apps';
@@ -339,8 +386,16 @@ export const ACCESS_GROUPS: readonly {
   readonly features: readonly { readonly feature: StaticAccessFeature; readonly label: string; readonly labelRef: TypedMessageRef }[];
 }[] = [
   {
-    label: 'Panels',
-    labelRef: messageRef('roles.group.panels'),
+    label: RIGHT_PANEL_ACCESS_GROUP,
+    labelRef: messageRef('roles.group.rightPanel'),
+    features: [
+      { feature: 'panel:style', label: 'Style panel', labelRef: messageRef('roles.feature.panelStyle') },
+      { feature: 'panel:settings', label: 'Settings panel', labelRef: messageRef('roles.feature.panelSettings') },
+    ],
+  },
+  {
+    label: LEFT_PANEL_ACCESS_GROUP,
+    labelRef: messageRef('roles.group.leftPanel'),
     features: [
       { feature: 'panel:elements', label: 'Add elements', labelRef: messageRef('roles.feature.panelElements') },
       { feature: 'panel:pages', label: 'Pages', labelRef: messageRef('roles.feature.panelPages') },
@@ -358,8 +413,11 @@ export const ACCESS_GROUPS: readonly {
       { feature: 'panel:instructions', label: 'Instructions (in Settings)', labelRef: messageRef('roles.feature.panelInstructions') },
       { feature: 'panel:audits', label: 'Audits', labelRef: messageRef('roles.feature.panelAudits') },
       { feature: 'panel:projectSettings', label: 'Project settings (secrets, MCP servers)', labelRef: messageRef('roles.feature.panelProjectSettings') },
-      { feature: 'panel:style', label: 'Style panel', labelRef: messageRef('roles.feature.panelStyle') },
-      { feature: 'panel:settings', label: 'Settings panel', labelRef: messageRef('roles.feature.panelSettings') },
+      { feature: 'panel:searchFiles', label: 'Robots.txt and sitemap', labelRef: messageRef('roles.feature.panelSearchFiles') },
+      { feature: 'panel:fonts', label: 'Fonts', labelRef: messageRef('roles.feature.panelFonts') },
+      { feature: 'panel:siteSettings', label: 'Redirects', labelRef: messageRef('roles.feature.panelSiteSettings') },
+      { feature: 'panel:packages', label: 'Packages', labelRef: messageRef('roles.feature.panelPackages') },
+      { feature: 'panel:config', label: 'Config options', labelRef: messageRef('roles.feature.panelConfig') },
     ],
   },
   {
@@ -474,9 +532,6 @@ export function parseGitHubLoginQuery(input: unknown): string {
 
 /** Parses `.stacki/roles.json` text. Throws with the reason on any bad shape. */
 export function parseProjectRolesSource(source: string): ProjectRoles {
-  if (source.length > ROLE_LIMITS.fileCharsMax) {
-    throw new Error(`${ROLES_FILE} exceeds ${ROLE_LIMITS.fileCharsMax} characters`);
-  }
   const input: unknown = JSON.parse(source);
   const roles = parseProjectRoles(input);
   assert(roles.roles.length >= 2, 'A parsed file always holds admin and client');
@@ -485,7 +540,7 @@ export function parseProjectRolesSource(source: string): ProjectRoles {
 
 /**
  * Parses the roles file. Shape: `{ version: 1, defaultRole?, roles: [{ id, name?,
- * members?, access?, appPermissions?, pinnedApps?, componentRules? }] }`. Admin and client are always present in the result,
+ * members?, access?, appPermissions?, pinnedApps?, componentRules?, editorOff? }] }`. Admin and client are always present in the result,
  * whether or not the file lists them. Admin must name a member as soon as any
  * other role does; a file that names nobody at all is unclaimed (`rolesClaimed`).
  */
@@ -497,9 +552,6 @@ export function parseProjectRoles(input: unknown): ProjectRoles {
   const items = toArray(value['roles']);
   if (items === undefined) {
     throw new Error('Roles file needs a roles list');
-  }
-  if (items.length > ROLE_LIMITS.rolesMax) {
-    throw new Error(`A project has at most ${ROLE_LIMITS.rolesMax} roles`);
   }
   const parsed = items.map(parseRole);
   const roles = withBuiltInRoles(parsed);
@@ -538,7 +590,6 @@ export function rolesClaimed(roles: ProjectRoles): boolean {
  * and Studio's sign-in policy admit.
  */
 export function adminMembershipRefusal(roles: readonly ProjectRole[]): Described | undefined {
-  assert(roles.length <= ROLE_LIMITS.rolesMax, 'Roles are bounded');
   const admin = roles.find((role) => role.id === ADMIN_ROLE_ID);
   assert(admin !== undefined, 'Roles always hold admin');
   if (admin.members.length > 0) {
@@ -566,14 +617,11 @@ export function serializeProjectRoles(roles: ProjectRoles): string {
         return { id: role.id, name: role.name, members: role.members, ...pinned, ...components };
       }
       const stored = Object.keys(role.appPermissions).length > 0 ? { appPermissions: role.appPermissions } : {};
-      return { id: role.id, name: role.name, members: role.members, access: role.access, ...stored, ...pinned, ...components };
+      const editor = role.editorOff.length > 0 ? { editorOff: role.editorOff } : {};
+      return { id: role.id, name: role.name, members: role.members, access: role.access, ...stored, ...pinned, ...components, ...editor };
     }),
   };
   const source = `${JSON.stringify(body, undefined, 2)}\n`;
-  // Each part is bounded, but not every part at its bound fits the file: too big is the edit's failure, not a bug.
-  if (source.length > ROLE_LIMITS.fileCharsMax) {
-    throw new Error(`The roles file would exceed ${ROLE_LIMITS.fileCharsMax} characters`);
-  }
   assert(source.length > 0, 'A serialized roles file is never empty');
   return source;
 }
@@ -603,11 +651,23 @@ export function roleView(role: ProjectRole): RoleView {
     appPermissions: role.appPermissions,
     pinnedApps: role.pinnedApps,
     componentRules: role.componentRules,
+    editorOff: effectiveEditorOff(editorOffOf(role)),
   };
   assert(!view.features.has('settings:roles'), 'No role but admin edits roles');
   assert(!view.features.has('cli:roles'), 'No role but admin edits roles from the command line');
   assert(!view.isAdmin, 'Only the admin role is admin');
   return view;
+}
+
+/**
+ * The options a role stores, plus one its permissions settle: a role with neither
+ * right panel permission never changed pictures, so once dragging and text are off
+ * too it is read only. Nothing is added to a role that switched neither off.
+ */
+function editorOffOf(role: ProjectRole): readonly EditorPart[] {
+  const rightPanel = role.access.includes('panel:style') || role.access.includes('panel:settings');
+  const settled = !rightPanel && role.editorOff.includes('drag') && role.editorOff.includes('text');
+  return settled ? [...role.editorOff, 'images'] : role.editorOff;
 }
 
 /**
@@ -650,7 +710,6 @@ export function configuredAppPermission(grants: AppPermissionGrants, appId: stri
 /** Whether two roles store the same app permission values, whatever their key order. */
 export function sameAppPermissions(left: AppPermissionGrants, right: AppPermissionGrants): boolean {
   const apps = Object.keys(left);
-  assert(apps.length <= ROLE_LIMITS.appPermissionAppsMax, 'Stored apps are bounded');
   if (apps.length !== Object.keys(right).length) {
     return false;
   }
@@ -730,7 +789,6 @@ export function canonicalRoleId(id: string): string {
 
 /** A role id slug for a new custom role named `name`, unique among `taken`. */
 export function roleIdFor(name: string, taken: readonly string[]): string {
-  assert(taken.length <= ROLE_LIMITS.rolesMax, 'Taken ids are bounded by the role limit');
   const base =
     name
       .toLowerCase()
@@ -738,7 +796,9 @@ export function roleIdFor(name: string, taken: readonly string[]): string {
       .replace(/^[^a-z]+|-+$/g, '')
       .slice(0, ROLE_LIMITS.roleIdCharsMax - 3) || 'role';
   let id = base;
-  for (let suffix = 2; suffix <= ROLE_LIMITS.rolesMax + 2; suffix += 1) {
+  // Each taken or reserved id costs at most one attempt, so this many always finds a free one.
+  const attemptsMax = taken.length + ADMIN_ROLE_ALIASES.length + 4;
+  for (let suffix = 2; suffix <= attemptsMax; suffix += 1) {
     if (!taken.includes(id) && !reservedRoleId(id)) {
       break;
     }
@@ -765,17 +825,18 @@ function parseRole(input: unknown): ProjectRole {
   if (id === ADMIN_ROLE_ID) {
     // Admin has everything: an access list or app permissions on it are ignored, never a restriction.
     // Hidden components are not access: they only narrow the insert palette, so admin keeps them.
-    return { id, name: 'Admin', members, access: [], appPermissions: {}, pinnedApps, componentRules };
+    return { id, name: 'Admin', members, access: [], appPermissions: {}, pinnedApps, componentRules, editorOff: [] };
   }
   const access = value['access'] === undefined && id === CLIENT_ROLE_ID ? CLIENT_DEFAULT_ACCESS : parseAccess(value['access']);
   assert(!access.includes('settings:roles'), 'parseAccess refuses the roles tab');
   assert(!access.includes('cli:roles'), 'parseAccess refuses the command line roles edit');
   // Client's name is the project's to choose, like a custom role's; only its
   // id (`client`) carries meaning to grants, the default role and the servers.
-  return { id, name, members, access, appPermissions: parseAppPermissionGrants(value['appPermissions']), pinnedApps, componentRules };
+  const appPermissions = parseAppPermissionGrants(value['appPermissions']);
+  return { id, name, members, access, appPermissions, pinnedApps, componentRules, editorOff: parseEditorOff(value['editorOff']) };
 }
 
-/** `pinnedApps: ["<appId>", …]`: app ids, at most `pinnedAppsMax`, read once each. Absent is none. */
+/** `pinnedApps: ["<appId>", …]`: app ids, read once each. Absent is none. */
 export function parsePinnedApps(input: unknown): readonly string[] {
   if (input === undefined) {
     return [];
@@ -784,24 +845,18 @@ export function parsePinnedApps(input: unknown): readonly string[] {
   if (items === undefined) {
     throw new Error('Pinned apps must be a list of app ids');
   }
-  if (items.length > ROLE_LIMITS.pinnedAppsMax) {
-    throw new Error(`A role pins at most ${ROLE_LIMITS.pinnedAppsMax} apps`);
-  }
   // A repeated id is read once, as `access` is: the first place it was pinned wins.
   const pinned = [...new Set(items.map(parseAppGrantId))];
   assert(pinned.length <= items.length, 'Deduplication never adds pins');
   return pinned;
 }
 
-/** `appPermissions: { "<appId>": { "<permissionId>": true | false } }`, bounded by app and by permission. Absent is none. */
+/** `appPermissions: { "<appId>": { "<permissionId>": true | false } }`, bounded by permission per app, as manifests are. Absent is none. */
 export function parseAppPermissionGrants(input: unknown): AppPermissionGrants {
   if (input === undefined) {
     return {};
   }
   const apps = Object.entries(record(input));
-  if (apps.length > ROLE_LIMITS.appPermissionAppsMax) {
-    throw new Error(`A role holds app permissions for at most ${ROLE_LIMITS.appPermissionAppsMax} apps`);
-  }
   const grants: Record<string, Readonly<Record<string, boolean>>> = {};
   for (const [appId, values] of apps) {
     const permissions = Object.entries(record(values));
@@ -892,9 +947,6 @@ function parseMembers(input: unknown): readonly string[] {
   if (items === undefined) {
     throw new Error('Role members must be a list of GitHub usernames or provider-qualified identities');
   }
-  if (items.length > ROLE_LIMITS.membersMax) {
-    throw new Error(`A role has at most ${ROLE_LIMITS.membersMax} members`);
-  }
   const members = items.map(parseMember);
   assert(members.length === items.length, 'Every member parsed');
   return members;
@@ -907,9 +959,6 @@ function parseAccess(input: unknown): readonly AccessFeature[] {
   const items = toArray(input);
   if (items === undefined) {
     throw new Error('Role access must be a list of features');
-  }
-  if (items.length > ROLE_LIMITS.accessMax) {
-    throw new Error(`A role has at most ${ROLE_LIMITS.accessMax} grants`);
   }
   const access = [...new Set(items.map(parseFeature))];
   assert(access.length <= items.length, 'Deduplication never adds grants');
@@ -947,6 +996,7 @@ function withBuiltInRoles(parsed: readonly ProjectRole[]): readonly ProjectRole[
     appPermissions: {},
     pinnedApps: [],
     componentRules: [],
+    editorOff: [],
   };
   const client = parsed.find((role) => role.id === CLIENT_ROLE_ID) ?? {
     id: CLIENT_ROLE_ID,
@@ -956,6 +1006,7 @@ function withBuiltInRoles(parsed: readonly ProjectRole[]): readonly ProjectRole[
     appPermissions: {},
     pinnedApps: [],
     componentRules: [],
+    editorOff: [],
   };
   const custom = parsed.filter((role) => role.id !== ADMIN_ROLE_ID && role.id !== CLIENT_ROLE_ID);
   for (const id of [ADMIN_ROLE_ID, CLIENT_ROLE_ID]) {
@@ -964,16 +1015,12 @@ function withBuiltInRoles(parsed: readonly ProjectRole[]): readonly ProjectRole[
     }
   }
   const roles = [admin, client, ...custom];
-  if (roles.length > ROLE_LIMITS.rolesMax) {
-    throw new Error(`A project has at most ${ROLE_LIMITS.rolesMax} roles`);
-  }
   assert(roles[0]?.id === ADMIN_ROLE_ID, 'Admin is first');
   assert(roles[1]?.id === CLIENT_ROLE_ID, 'Client is second');
   return roles;
 }
 
 function assertUnique(roles: readonly ProjectRole[]): void {
-  assert(roles.length <= ROLE_LIMITS.rolesMax, 'Roles are bounded before the uniqueness check');
   const ids = new Set<string>();
   const logins = new Map<string, string>();
   for (const role of roles) {
@@ -991,4 +1038,189 @@ function assertUnique(roles: readonly ProjectRole[]): void {
     }
   }
   assert(ids.size === roles.length, 'Every role id is unique');
+}
+
+// ---- Editing options --------------------------------------------------------
+//
+// Which parts of the editor around the page, and which gestures on the page, a
+// role has switched off. Stored as a deny list, `editorOff`, so a role without it
+// keeps exactly what its permissions already give: an option can only take
+// something away. The list fails closed: a value this version cannot read switches
+// everything off for that role, because a restriction that cannot be understood
+// must not be dropped.
+//
+// Switching something off also withholds every permission that would reach the
+// same thing another way (`editorWithholds`): a role without the Style and
+// Settings panel must not reach styles through Code, Selectors, Variables, Git or
+// the AI chat. `can()` applies this, so every gate that already asks about a
+// permission, the Studio server's included, follows it.
+
+export const EDITOR_PARTS = [
+  /** The whole right panel, Style and Settings. Off, nothing else reaches styles or settings either. */
+  'sidePanel',
+  // Canvas controls, in the order the Permissions view lists them.
+  /** Change the page's text. */
+  'text',
+  /** Drag to reorder. */
+  'drag',
+  /** Change the page's images and their alt text. */
+  'images',
+  /** Insert new elements and components. */
+  'insert',
+  /** Delete elements. */
+  'delete',
+  /** Duplicate elements. */
+  'duplicate',
+  /** Copy elements. It changes nothing, so it limits no write. */
+  'copy',
+  /** Paste copied elements. */
+  'paste',
+  /** The bar over the page: breakpoint buttons, breadcrumbs, size, column guide and interact mode. */
+  'canvasBar',
+] as const;
+export type EditorPart = (typeof EDITOR_PARTS)[number];
+
+/** The canvas controls: every option but the right panel, which the Permissions view lists with its two tabs. */
+export const CANVAS_PARTS = ['text', 'drag', 'images', 'insert', 'delete', 'duplicate', 'copy', 'paste', 'canvasBar'] as const satisfies readonly EditorPart[];
+export type CanvasPart = (typeof CANVAS_PARTS)[number];
+
+/** The right panel's two tabs, which are ordinary permissions. */
+export const RIGHT_PANEL_FEATURES = ['panel:style', 'panel:settings'] as const satisfies readonly StaticAccessFeature[];
+export type RightPanelFeature = (typeof RIGHT_PANEL_FEATURES)[number];
+
+/** The options that change which elements are on the page. */
+const STRUCTURE_PARTS = ['insert', 'delete', 'duplicate', 'paste'] as const satisfies readonly EditorPart[];
+
+// With all three off the role is read only, and adding or deleting elements goes with them.
+const CORE_PAGE_PARTS = ['drag', 'text', 'images'] as const satisfies readonly EditorPart[];
+
+/** The options that limit what may be written: every one but those that change nothing (copying, the canvas bar). */
+const WRITE_PARTS = ['sidePanel', ...CORE_PAGE_PARTS, ...STRUCTURE_PARTS] as const satisfies readonly EditorPart[];
+
+/**
+ * A role's stored `editorOff`: absent is none. Anything but a list of known parts,
+ * a part from a newer version included, reads as every part off (fail closed).
+ */
+export function parseEditorOff(input: unknown): readonly EditorPart[] {
+  if (input === undefined) {
+    return [];
+  }
+  const items = toArray(input);
+  if (items === undefined) {
+    return EDITOR_PARTS;
+  }
+  if (items.length > EDITOR_PARTS.length) {
+    return EDITOR_PARTS;
+  }
+  if (!items.every((item) => EDITOR_PARTS.some((part) => part === item))) {
+    return EDITOR_PARTS;
+  }
+  const parsed = EDITOR_PARTS.filter((part) => items.includes(part));
+  assert(parsed.length <= items.length, 'Reading editing options never adds one');
+  return parsed;
+}
+
+/** What is really off: the stored parts, plus inserting, deleting, duplicating and pasting when dragging, text and images are all off. */
+export function effectiveEditorOff(stored: readonly EditorPart[]): ReadonlySet<EditorPart> {
+  assert(stored.length <= EDITOR_PARTS.length, 'Editing options are bounded');
+  const off = new Set(stored);
+  if (CORE_PAGE_PARTS.every((part) => off.has(part))) {
+    for (const part of STRUCTURE_PARTS) {
+      off.add(part);
+    }
+  }
+  assert(off.size >= new Set(stored).size, 'Nothing stored is switched back on');
+  return off;
+}
+
+/** Nothing on the page can be changed. */
+export function readOnlyEditor(off: ReadonlySet<EditorPart>): boolean {
+  return CORE_PAGE_PARTS.every((part) => off.has(part));
+}
+
+/**
+ * Whether the options limit what may be written, rather than only what is drawn or copied.
+ * The canvas bar is a view and copying changes nothing: alone they limit no write.
+ */
+export function limitsEditing(off: ReadonlySet<EditorPart>): boolean {
+  return WRITE_PARTS.some((part) => off.has(part));
+}
+
+/** Whether any option holds the page's elements as they are in some way: their order, or which are there. */
+export function limitsStructure(off: ReadonlySet<EditorPart>): boolean {
+  assert(off.size <= EDITOR_PARTS.length, 'Editing options are bounded');
+  return off.has('drag') || STRUCTURE_PARTS.some((part) => off.has(part));
+}
+
+// Routes that rewrite files with content nothing can check against the options:
+// raw code, Git (restore, switch, merge), the AI chat, new pages and component
+// source. A role with any limit on editing has none of them.
+const WITHHELD_WHEN_LIMITED: readonly string[] = [
+  'code:edit',
+  'panel:code',
+  'panel:ai',
+  'panel:history',
+  'panel:properties',
+  'panel:audits',
+  'component:create',
+  'component:edit',
+  'page:create',
+];
+
+// Everything else that styles the site.
+const WITHHELD_WITHOUT_SIDE_PANEL: readonly string[] = [
+  'panel:style',
+  'panel:settings',
+  'panel:selectors',
+  'panel:variables',
+  'settings:breakpoints',
+  'cli:breakpoints',
+];
+
+// A read only role changes nothing in the project, and publishes nothing.
+const WITHHELD_WHEN_READ_ONLY: readonly string[] = [
+  'panel:searchFiles',
+  'page:delete',
+  'page:rename',
+  'publish',
+  'instructions:edit',
+  'settings:folders',
+  'settings:cms',
+  'settings:studio',
+  'settings:instructions',
+  'settings:audits',
+  'marketplace:install',
+  'marketplace:publish',
+  'apps:share',
+  'cli:config',
+  'cli:guides',
+  'cli:breakpoints',
+  'cli:folders',
+  'cli:components',
+  'cli:apps',
+];
+
+/** Whether the editing options take `feature` away, whatever the role's permissions say. */
+export function editorWithholds(off: ReadonlySet<EditorPart>, feature: string): boolean {
+  assert(feature.length > 0, 'A feature id is never empty');
+  assert(off.size <= EDITOR_PARTS.length, 'Editing options are bounded');
+  if (off.has('sidePanel') && WITHHELD_WITHOUT_SIDE_PANEL.includes(feature)) {
+    return true;
+  }
+  if (limitsEditing(off) && WITHHELD_WHEN_LIMITED.includes(feature)) {
+    return true;
+  }
+  if (readOnlyEditor(off) && WITHHELD_WHEN_READ_ONLY.includes(feature)) {
+    return true;
+  }
+  // CMS entries hold both words and pictures, and the page shows them: changing either needs both.
+  if (feature === 'panel:cms' && (off.has('text') || off.has('images'))) {
+    return true;
+  }
+  // Replacing or deleting a file in Assets changes the pictures on the page.
+  if (feature === 'panel:assets' && off.has('images')) {
+    return true;
+  }
+  // The Add elements and Components panels are ways to add an element.
+  return off.has('insert') && (feature === 'panel:elements' || feature === 'panel:components');
 }

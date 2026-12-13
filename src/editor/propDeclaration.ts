@@ -40,10 +40,11 @@
 // `string` with nothing written after its name, optional unless Required.
 
 import type { SyntaxNode } from '@lezer/common';
+import { escapeRegExp } from '../../shared/core/regExpText';
 import { parser } from '@lezer/javascript';
 import { assert } from '../../shared/core/assert';
 import { indentUnitOf, withIndentUnit } from '../../shared/core/indent';
-import { LIMITS } from '../../shared/core/limits';
+import { LIMITS, PLATFORM_LIMITS } from '../../shared/core/limits';
 import { err, ok, type Result } from '../../shared/core/result';
 import { ENGLISH_TRANSLATE } from '../../shared/properties/i18n/englishTranslator';
 import type { Translator } from '../../shared/properties/i18n/messageRef';
@@ -136,9 +137,9 @@ export interface RestBinding {
 }
 
 export const DECLARATION_LIMITS = {
-  tooltipCharsMax: 500,
-  optionsMax: 64,
-  optionCharsMax: 256,
+  tooltipCharsMax: PLATFORM_LIMITS.stringUnitsMax,
+  optionsMax: PLATFORM_LIMITS.arrayLengthMax,
+  optionCharsMax: PLATFORM_LIMITS.stringUnitsMax,
   attributesMax: LIMITS.attrsPerNodeMax,
 } as const satisfies Record<string, number>;
 
@@ -281,7 +282,7 @@ export function restReleased(frontmatter: string, local: string): string | undef
   if (rest?.local !== local || hasSyntaxError(frontmatter)) {
     return undefined;
   }
-  const word = new RegExp(`(?<![\\w$])${local.replace(/\$/g, '\\$')}(?![\\w$])`, 'g');
+  const word = new RegExp(`(?<![\\w$])${escapeRegExp(local)}(?![\\w$])`, 'g');
   const reads = [...frontmatter.matchAll(word)].length;
   assert(reads >= 1, 'restReleased: the rest binding is read where it is declared');
   if (reads > 1) {

@@ -12,22 +12,19 @@ import type { WireCommitInfo, WireInjectedRoute } from '../../../shared/ipc/ipcR
 import { readPage } from '../../ipc/bridge';
 import { readGitInfo } from '../../features/git/gitChipBridge';
 import { assert } from '../../../shared/core/assert';
-import { scanContainsFile } from '../../editor/pagePersistence';
+import { openFileExists } from '../../editor/pagePersistence';
 import { saveStateBase } from '../../editor/saveState';
 import { createCoalescedRun } from '../../lib/coalescedRun';
 import { onWindowReturn } from '../../lib/windowReturn';
 import { cleanError } from '../../lib/cleanError';
 import { toEditorPageState, carriedParse, type OpenFile } from '../../editor/pageState';
-import {
-  addRecentProject,
-  openProject,
-  pendingProject,
-  previewProjectCommit,
-  resolveProjectImport,
-  stopProjectCommitPreview,
-  watchProject,
-} from '../../ipc/appBridge';
+import { checkProjectDependencies } from '../../features/dependencies/dependencyBridge';
+import { addRecentProject, pendingProject, previewProjectCommit, resolveProjectImport, stopProjectCommitPreview, watchProject } from '../../ipc/appBridge';
+import { chooseSiteFolder } from '../../features/welcome/welcomeBridge';
+import { receiveOpenedFolder } from '../../features/welcome/FolderDropHost';
+import { findLandingPage, takeLandingPage } from '../../features/deepLink/landingPage';
 import { componentEntry } from '../model/pageGestures';
+import { homeOpeningOf, projectOpeningOf } from '../model/previewPage';
 import { offerStyleMoveRecovery } from './styleMoveRecovery';
 import { windowHeld } from '../../ui/busyLock';
 import { savedForNavigation, componentAtPath, componentNamed, stackAfterJump, stackWith, type ComponentNavigation } from '../model/appKeys';
@@ -43,15 +40,21 @@ import {
   useFlushing,
   useOpenFile,
 } from './appLifecycle';
+import { usePreviewServer } from './appPreviewServer';
+import { useComponentPickPanel } from './componentPickPanel';
 
 // Notices, the dev server and the project’s lifecycle.
 export function useLifecycle(coreState: ReturnType<typeof useCoreState>) {
   const assetPickScope = useAssetPick(coreState);
+  // A Switch component… from the Frontmatter manager opens the Components panel to choose (componentPickPanel.ts).
+  useComponentPickPanel(coreState.setLeftTab);
   const toasts = useToasts();
   const devEvents = useDevEvents(coreState, assetPickScope);
   const scans = useScans(coreState);
   const previewStart = usePreviewStart(coreState, toasts, assetPickScope);
   const withBranchChange = useBranchPreview(coreState, previewStart.startPreview);
+  // Start, Stop, Restart and the restart after a config or package change (appPreviewServer.ts).
+  usePreviewServer(coreState, toasts, previewStart.startPreview);
   const savers = useSavers(toasts, coreState);
   const flushing = useFlushing(savers, coreState, toasts);
   const openFileScope = useOpenFile(flushing, toasts, coreState, scans);
@@ -72,7 +75,7 @@ export function useLifecycle(coreState: ReturnType<typeof useCoreState>) {
 export function useSelectPage(lifecycle: ReturnType<typeof useLifecycle>, coreState: ReturnType<typeof useCoreState>) {
   const translate = useTranslate();
   const { openFile, rescan, showToast, startPreview } = lifecycle;
-  const { setDevice, setLeftTab, setProject } = coreState;
+  const { setDevice, setLeftTab, setLinkedEntry, setProject } = coreState;
 
   // What's typed in the URL bar while it's being edited; undefined means "show the
   // real one". Kept separate so the bar keeps tracking the canvas until you
@@ -107,6 +110,9 @@ export function useSelectPage(lifecycle: ReturnType<typeof useLifecycle>, coreSt
           if (!started) {
             showToast(translate('shell.navigation.watchFailedHint'), 'error');
           }
+          // Once main knows the open project: its packages are checked, and installed when missing or out of date.
+          // Every open asks, View › Reload Stacki included (features/dependencies).
+          void checkProjectDependencies(projectPath).catch((error: unknown) => showToast(cleanError(error), 'error'));
         })
         .catch((error: unknown) => {
           showToast(translate('shell.navigation.watchFailed', { message: cleanError(error) }), 'error');
@@ -119,15 +125,24 @@ export function useSelectPage(lifecycle: ReturnType<typeof useLifecycle>, coreSt
       // A "Move styles" this project left part way is offered to finish or undo before anything else is edited.
       void offerStyleMoveRecovery(projectPath, { translate, showToast, rescan });
 
-      const remembered = options.keepLayout === true ? bootSnapshotFor(projectPath)?.pageName : undefined;
-      const first =
-        result.pages.find((page) => page.name === remembered) || result.pages.find((page) => page.name === 'index.astro') || result.pages[0] || undefined;
-      if (first) {
+      const last = options.keepLayout === true ? bootSnapshotFor(projectPath) : undefined;
+      // A `stacki://` link may name the page to land on (features/deepLink/landingPage.ts); one it names that is not here is said.
+      const landing = takeLandingPage(projectPath);
+      const linked = landing === undefined ? undefined : findLandingPage(result.pages, landing);
+      if (landing !== undefined && linked === undefined) {
+        showToast(translate('deepLink.page.missing'), 'info');
+      }
+      const opening = projectOpeningOf(result.pages, { linked, last });
+      if (opening) {
+        // A home page made by a template: the canvas loads `/` at once, and the entry is picked when the entries arrive.
+        if (opening.entry !== undefined) {
+          setLinkedEntry({ pagePath: opening.page.path, route: opening.entry, onlyIfListed: true });
+        }
         // Opening a page reports its own failures as toasts.
-        void selectPage(first);
+        void selectPage(opening.page);
       }
     },
-    [rescan, startPreview, selectPage, showToast, setDevice, setLeftTab, setProject, translate],
+    [rescan, startPreview, selectPage, showToast, setDevice, setLeftTab, setLinkedEntry, setProject, translate],
   );
 
   // A window can come up owing a project: one was picked from the menu and the
@@ -172,11 +187,20 @@ export function useProjectMenu(
       }
     });
     const openFromMenu = async (): Promise<void> => {
-      const picked = await openProject();
-      const next = !picked.canceled && 'projectPath' in picked ? picked.projectPath : undefined;
-      if (!next) {
+      const picked = await chooseSiteFolder();
+      if (!picked.ok) {
+        throw new Error(picked.error);
+      }
+      const choice = picked.value;
+      if (choice.kind === 'canceled') {
         return;
       }
+      // Anything but a project of its own is answered by the screen on show, as for a dropped folder.
+      if (choice.kind !== 'astro') {
+        receiveOpenedFolder(choice);
+        return;
+      }
+      const next = choice.projectPath;
       // Nothing open yet: this IS the welcome screen's own button.
       if (!projectRef.current) {
         await loadProject(next);
@@ -288,7 +312,10 @@ export function useReload(coreState: ReturnType<typeof useCoreState>, lifecycle:
       return;
     }
     // The open file may not exist on the branch just switched to.
-    const stillThere = scanContainsFile(result, open.path);
+    const stillThere = await openFileExists(result, open.path, readPage);
+    if (!stillCurrent()) {
+      return;
+    }
     if (stillThere) {
       const read = await readPage(open.path);
       if (!stillCurrent()) {
@@ -301,7 +328,7 @@ export function useReload(coreState: ReturnType<typeof useCoreState>, lifecycle:
       setPageState((current) => toEditorPageState(carriedParse(current, read)));
       dropPageHistory(); // page snapshots don't apply to another page; commands stay
     } else {
-      const next = result.pages[0] || undefined;
+      const next = homeOpeningOf(result.pages)?.page;
       if (next) {
         const entry: OpenFile = { ...next, kind: 'page' };
         await openFile(entry, { nextStack: [entry], selectionPath: undefined });
@@ -406,7 +433,38 @@ export function useOpenComponent(coreState: ReturnType<typeof useCoreState>, lif
     },
     [scan, openFile, showToast, editStackRef, pageLoadRef, pageStateRef, projectRef, translate],
   );
-  return { openComponent };
+  // Opens a component that no node of the open file names, through the component that renders it: each level goes on
+  // the stack, so back steps out through them (a block renderer, then the block it drew).
+  const openRenderedComponent = useCallback(
+    async (levels: readonly RenderedLevel[]) => {
+      const { pageState: state } = pageStateRef.current;
+      const projectPath = projectRef.current?.path;
+      if (!projectPath) {
+        return;
+      }
+      const nodes = state?.editable ? state.model.nodes : [];
+      let stack = editStackRef.current;
+      let top: OpenFile | undefined;
+      for (const level of levels) {
+        const component = componentAtPath(scan, level.name, `${projectPath}/${level.file}`) ?? { name: level.name, path: `${projectPath}/${level.file}` };
+        top = componentEntry(stack, nodes, component, { path: level.hostPath, occurrence: level.occurrence });
+        stack = stackWith(top)(stack);
+      }
+      assert(top !== undefined, 'openRenderedComponent: there is a component to open');
+      const nextStack = stack;
+      await openFile(top, { nextStack: () => nextStack, selectionPath: undefined });
+    },
+    [scan, openFile, editStackRef, pageStateRef, projectRef],
+  );
+  return { openComponent, openRenderedComponent };
+}
+
+/** One component to open on the way to a rendered one: its name, project file, and the instance it was reached by. */
+export interface RenderedLevel {
+  readonly name: string;
+  readonly file: string;
+  readonly hostPath: string | undefined;
+  readonly occurrence: number;
 }
 
 // Backing out of a component, and previewing an earlier version.

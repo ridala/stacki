@@ -4,7 +4,7 @@
 // `listAgents` on the bridge; that reads as `AgentsUnavailableError`, so the panel
 // can say "restart Stacki" instead of showing a failed read.
 import { parseIpcPayload } from '../../shared/ipc/ipcPayloads';
-import type { AgentId } from '../../shared/properties/ai/agentIds';
+import type { DefinitionProvider } from '../../shared/properties/ai/agentIds';
 import {
   parseAgentListing,
   parseAgentWriteResult,
@@ -36,7 +36,7 @@ export async function listProjectAgents(projectPath: string): Promise<AgentListi
 
 export async function saveProjectAgent(
   projectPath: string,
-  request: { readonly fields: AgentFields; readonly mode: 'create' | 'update'; readonly overwrite: readonly AgentId[] },
+  request: { readonly fields: AgentFields; readonly mode: 'create' | 'update'; readonly overwrite: readonly DefinitionProvider[] },
 ): Promise<AgentWriteResult> {
   if (!bridgeHasAgents()) {
     throw new AgentsUnavailableError();
@@ -56,14 +56,9 @@ export async function deleteProjectAgent(projectPath: string, target: AgentDelet
 // The Settings tab and the AI panel are separate trees; a write in one lists the other again.
 type AgentsListener = () => void;
 const listeners = new Set<AgentsListener>();
-/** One window has one Settings tab and one AI panel; a handful of listeners at most. */
-const LISTENERS_MAX = 16;
 
 /** Hears the app's own agent writes. Returns the unsubscribe. */
 export function onProjectAgentsChanged(listener: AgentsListener): () => void {
-  if (listeners.size >= LISTENERS_MAX) {
-    throw new Error('Too many agents listeners');
-  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

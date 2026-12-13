@@ -1,7 +1,7 @@
 // What a custom property's value is: resolved through the other variables, and
-// classed as a colour, a size, a font or something else (cssVars.ts).
+// classed as a color, a size, a font or something else (cssVars.ts).
 
-import { CSS_VARIABLE_LIMITS } from './cssVarRead';
+import { substituteVariables } from '../../shared/properties/variableGroups';
 
 export const NAMED_COLORS = new Set([
   'transparent',
@@ -43,21 +43,8 @@ export interface ValueLookup {
   get(name: string): string | undefined;
 }
 
-export function resolveValue(value: unknown, map: ValueLookup, depth = 0): string {
-  if (depth > CSS_VARIABLE_LIMITS.resolveDepthMax) {
-    return String(value);
-  }
-  const next = String(value).replace(
-    /var\(\s*(--[\w-]+)\s*(?:,([^()]*(?:\([^()]*\)[^()]*)*))?\)/g,
-    (whole: string, name: string, fallback: string | undefined) => {
-      const found = map.get(name);
-      if (found !== undefined) {
-        return found;
-      }
-      return fallback !== undefined ? fallback.trim() : whole;
-    },
-  );
-  return next === String(value) ? next : resolveValue(next, map, depth + 1);
+export function resolveValue(value: unknown, map: ValueLookup): string {
+  return substituteVariables(String(value), (name) => map.get(name));
 }
 
 export function colorOf(resolved: unknown): string | undefined {
@@ -77,12 +64,12 @@ export function colorOf(resolved: unknown): string | undefined {
   return undefined;
 }
 
-// True for values that name a colour but cannot be drawn as one — the swatch
+// True for values that name a color but cannot be drawn as one — the swatch
 // shows a checkerboard rather than pretending.
 export const isUncomputableColor = (resolved: unknown): boolean => /(^|\s|\()color-mix\(/i.test(String(resolved));
 
 // What kind of thing a variable holds, which is what picks its glyph — the same
-// four the style panel's variable picker uses, so a colour is a droplet in both
+// four the style panel's variable picker uses, so a color is a droplet in both
 // places and a bare number is a number in both.
 export const FONT_WORDS = new RegExp(
   '(serif|sans-serif|monospace|cursive|system-ui|uppercase|lowercase|capitalize|' + 'balance|pretty|italic|normal|inherit)',

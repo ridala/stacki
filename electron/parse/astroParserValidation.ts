@@ -2,9 +2,10 @@
 // their wire shape once here; keep original nodes so source spelling survives.
 import { toArray, toRecord } from '../../shared/core/record';
 import { LIMITS } from '../../shared/core/limits';
-import { parseMapBodyParts } from '../../shared/page/pageNode';
+import { parseCondGuard, parseFunctionParts, parseMapBodyParts } from '../../shared/page/pageNode';
 import { parseImportMember, parseImportSlots } from '../../shared/page/frontmatter';
 import type { ImportMember } from '../../shared/page/frontmatter';
+import { readLoopTail } from '../../shared/page/loopTail';
 import type { ParserNode, ParserPageModel } from './astroParserTypes';
 
 const NODE_VARIANT_FIELDS: Readonly<Record<string, readonly string[]>> = {
@@ -13,10 +14,11 @@ const NODE_VARIANT_FIELDS: Readonly<Record<string, readonly string[]>> = {
   text: ['value'],
   expr: ['value'],
   'raw-line': ['value'],
-  comment: ['value', 'jsx'],
+  comment: ['value', 'jsx', 'script'],
   raw: ['name', 'inner'],
-  map: ['head', 'children', 'headSource', 'body', 'bodyParts', 'bare'],
-  cond: ['op', 'test', 'children'],
+  map: ['head', 'children', 'headSource', 'body', 'bodyParts', 'bare', 'tail'],
+  function: ['parts', 'children'],
+  cond: ['op', 'test', 'children', 'guard'],
   branch: ['name', 'children'],
   'chunk-group': ['name', 'chunkFile', 'children'],
 };
@@ -152,12 +154,25 @@ function parseSerializeNode(input: unknown): Record<string, unknown> {
       if (record['body'] !== undefined) {
         parseStrings(record['body'], LIMITS.treeNodesMax);
       }
+      if (record['tail'] !== undefined) {
+        // The same reader that let the parser keep it: a serializer never writes steps it does not know.
+        if (readLoopTail(parseText(record['tail'], 'node.tail')) === undefined) {
+          throw new Error('SerializeNode: unknown loop tail');
+        }
+      }
+      parseSerializeChildren(record);
+      break;
+    case 'function':
+      parseFunctionParts(record['parts'], record['children']);
       parseSerializeChildren(record);
       break;
     case 'cond':
       parseText(record['test'], 'node.test');
       if (record['op'] !== '?' && record['op'] !== '&&') {
         throw new Error('SerializeNode: invalid conditional operator');
+      }
+      if (record['guard'] !== undefined) {
+        parseCondGuard(record['guard'], 'node.guard');
       }
       parseSerializeChildren(record);
       break;
@@ -196,14 +211,18 @@ function parseSerializeVariant(record: Record<string, unknown>): void {
     'chunkAggregate',
     'value',
     'jsx',
+    'script',
     'inner',
     'head',
     'headSource',
     'body',
     'bodyParts',
+    'parts',
     'bare',
+    'tail',
     'op',
     'test',
+    'guard',
   ]) {
     if (record[field] !== undefined && !allowed.includes(field)) {
       throw new Error(`SerializeNode: ${field} is not valid on ${kind}`);
@@ -251,6 +270,11 @@ function parseSerializeMetadata(record: Record<string, unknown>): void {
   for (const field of ['jsx', 'shorthand', 'tightClose', 'openVoid', 'dynamicTag', 'astroAsset', 'chunkAggregate', 'bare'] as const) {
     if (record[field] !== undefined) {
       parseBoolean(record[field]);
+    }
+  }
+  if (record['script'] !== undefined) {
+    if (record['script'] !== 'block' && record['script'] !== 'line') {
+      throw new Error('SerializeNode: invalid comment script form');
     }
   }
   if (record['attrOrder'] !== undefined) {

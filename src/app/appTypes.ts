@@ -9,7 +9,6 @@ import type { CoalescedRun } from '../lib/coalescedRun';
 import type { EditsRecord } from '../editor/pageEdits';
 import type { EditorNode } from '../editor/pageView';
 import type { TypedMessageRef } from '../../shared/properties/i18n/messageRef';
-import type { VariableSelection } from '../ipc/variablesBridge';
 
 export interface ProjectIdentity {
   readonly path: string;
@@ -24,7 +23,17 @@ export interface UndoCommand {
   /** The step's name as a reference, so it is worded in the language chosen when it is undone, not when it was made. Wins over `label`. */
   labelRef?: TypedMessageRef | undefined;
   readonly coalesceKey?: string | undefined;
+  /**
+   * How this command joins the one before it when the burst rule folds them (recordCommand,
+   * editSteps.ts): the one command that undoes and redoes both, or undefined to stand on its own.
+   * Without it a fold keeps the first command's undo and takes this one's redo, which is right only
+   * when every command of the burst changes the same thing (a slider's CSS value).
+   */
+  readonly fold?: ((earlier: UndoCommand) => FoldedCommand | undefined) | undefined;
 }
+
+/** A command made of two, as `UndoCommand.fold` answers it. */
+export type FoldedCommand = Pick<UndoCommand, 'undo' | 'redo' | 'label'>;
 
 /** An undo step of the open page: its writes' inverses, which Undo submits
  * against the checksums they were returned with (plan §11.9: undo is inverse
@@ -131,11 +140,12 @@ export interface CanvasCopy {
   readonly copies: number | undefined;
   /** The pass of each loop around the node the click landed in, by the loop's canvas path; undefined from a page that marks none. */
   readonly iterations: readonly { readonly path: string; readonly index: number }[] | undefined;
+  /** The components drawn around the clicked point inside the node, outermost first; absent when there are none. */
+  readonly components?: readonly { readonly path: string; readonly occurrence: number }[];
 }
 export type GitInfo = IpcResults['git:info'];
 export type RepositoryInfo = WireGitInfo;
 export type InjectedRoute = WireInjectedRoute;
-export type VariablesGroup = VariableSelection;
 export type AssetPick = AssetRequest;
 
 /** The open project's scans: one in flight, at most one waiting. */

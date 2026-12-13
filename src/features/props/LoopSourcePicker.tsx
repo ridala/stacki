@@ -14,13 +14,14 @@
 // not. Picking one that is not imported writes its import with the loop.
 
 import { useCallback, useRef, useState } from 'react';
+import { escapeRegExp } from '../../../shared/core/regExpText';
 import type { ReactNode, RefCallback } from 'react';
 import DataPicker, { type DataPickerProps, type PickerNode } from './DataPicker';
 import NewPropForm from './NewPropForm';
 import type { NewPropHost, NewPropSeed } from './newPropModel';
 import { ChevronDownIcon, TextIcon, CloseIcon, PlusIcon } from '../../ui/Icons';
 import { assert } from '../../../shared/core/assert';
-import { LIMITS } from '../../../shared/core/limits';
+import { LIMITS, PLATFORM_LIMITS } from '../../../shared/core/limits';
 import { fromSample, type TreeNode } from '../../editor/dataSample';
 import { listsOnly } from '../../editor/dataSuggest';
 import { isGroqPath, type FieldList } from '../../editor/loopFieldList';
@@ -69,7 +70,7 @@ export interface NewListOffer {
 }
 
 const PICKER_HEIGHT_PX_MAX = 460;
-const FIELD_PATH_DEPTH_MAX = 8;
+const FIELD_PATH_DEPTH_MAX = PLATFORM_LIMITS.arrayLengthMax;
 
 export function SourcePicker(props: {
   readonly label: ReactNode;
@@ -168,6 +169,8 @@ export function SourcePicker(props: {
               current={props.current}
               footer={false}
               sources="open"
+              // A loop goes over a list: every other row is dimmed, and an item holding a list opens to it.
+              accepts="list"
               origin={{ file: props.data?.file, page: undefined }}
               propSettings={newList?.host.propSettings}
               {...(props.data?.onStepItem ? { onStepItem: props.data.onStepItem } : {})}
@@ -334,5 +337,5 @@ function calledIn(frontmatter: string, name: string): boolean {
   if (!/^[A-Za-z_$][\w$]*$/.test(name)) {
     return false;
   }
-  return new RegExp(`(^|[^\\w$.])${name.replace(/\$/g, '\\$')}\\s*\\(`).test(frontmatter);
+  return new RegExp(`(^|[^\\w$.])${escapeRegExp(name)}\\s*\\(`).test(frontmatter);
 }

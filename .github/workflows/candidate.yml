@@ -4,6 +4,11 @@ name: Candidate
 # (`npm run release:ship` bumped it and no vX.Y.Z tag exists yet), every push
 # to main builds, signs, notarizes and smoke-tests every installer here, in
 # parallel with check.yml, and keeps the files as this run's artifacts. The
+# smoke tests start the real packaged app on macOS, Windows and Linux and
+# prove its renderer, preload, project IPC and native terminal work
+# (scripts/release/packagedSmoke.ts). No test suite runs here: since 1.4.25 the
+# full suite runs locally before release and nightly on GitHub (suite.yml,
+# nightly.yml), and never blocks a release. The
 # release tag is created only when this run and Check are green on the same
 # SHA, and release.yml then publishes exactly these files: nothing is rebuilt
 # or retested after a tag exists, so a release can no longer fail for a test
@@ -34,6 +39,12 @@ concurrency:
 permissions:
   contents: read
 
+# onnxruntime-node (through @huggingface/transformers) downloads its CUDA 12 providers from NuGet on every Linux x64
+# install. Stacki runs the speech model on onnxruntime-web and loads none of them; the download made every install
+# depend on a host outside the npm registry, and one timeout failed a whole Check job (run 47051254279).
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+
 jobs:
   plan:
     # Only run automatic signing/candidate builds on upstream or manual rehearsals so forks do not
@@ -45,10 +56,10 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           sparse-checkout: scripts
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
       - id: plan
@@ -63,12 +74,12 @@ jobs:
     # Signing and notarization measured 17 minutes at p50 and 36 at p95 (Nov 2026).
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
           cache: npm
-      - uses: actions/cache@v5
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~/Library/Caches/electron
@@ -100,7 +111,10 @@ jobs:
       # honors this field, so incompatible Macs keep their working installation.
       - name: Set the macOS update requirement
         run: node dist/scripts/release/macUpdateMetadata.js
-      - uses: actions/upload-artifact@v6
+      # The signed, notarized app for this runner's architecture starts and works (packagedSmoke.ts).
+      - name: Start the packaged app
+        run: node dist/scripts/release/packagedSmoke.js "release/mac-arm64/Stacki.app/Contents/MacOS/Stacki"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: candidate-mac
           path: |
@@ -117,12 +131,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
           cache: npm
-      - uses: actions/cache@v5
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~\AppData\Local\electron\Cache
@@ -141,7 +155,19 @@ jobs:
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
       # "Stacki Setup X.Y.Z.exe" becomes "Stacki-Setup-X.Y.Z.exe", the name latest.yml gives it.
       - run: node --experimental-strip-types scripts/release/candidate.mts --stage=normalize --directory=release
-      - uses: actions/upload-artifact@v6
+      # The installer installs silently into a known folder, and the installed app starts and works
+      # (packagedSmoke.ts). /D must be the last argument and unquoted (NSIS).
+      - name: Install and start the packaged app
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem release -Filter 'Stacki-Setup-*.exe' | Select-Object -First 1
+          if ($null -eq $installer) { throw 'no installer in release/' }
+          $target = Join-Path $env:RUNNER_TEMP 'StackiSmoke'
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S', "/D=$target" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "the installer exited $($process.ExitCode)" }
+          node dist/scripts/release/packagedSmoke.js (Join-Path $target 'Stacki.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: candidate-windows
           path: |
@@ -159,12 +185,12 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
           cache: npm
-      - uses: actions/cache@v5
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~/.cache/electron
@@ -204,7 +230,7 @@ jobs:
           export APPDIR="$(realpath squashfs-root)"
           xvfb-run --auto-servernum node ../dist/scripts/release/linuxSmoke.js \
             squashfs-root/AppRun
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: candidate-linux
           path: |
@@ -213,12 +239,13 @@ jobs:
             release/latest-linux.yml
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: linux-install-smoke
           path: |
             release/*.deb
             dist/scripts/release/linuxSmoke.js
+            dist/scripts/release/packagedSmoke.js
           retention-days: 3
 
   test-linux-install:
@@ -226,10 +253,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: linux-install-smoke
       # Exercise the installed sandbox under Ubuntu's newer AppArmor policy.
@@ -247,8 +274,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -266,7 +293,7 @@ jobs:
           npm run test:browser
       - run: npm run release:bundle
         working-directory: studio
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: candidate-studio
           path: studio/release/stacki-studio-*.json
@@ -277,7 +304,7 @@ jobs:
       - name: Build the optional Studio demo
         continue-on-error: true
         run: npm --prefix studio run release:demo
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         continue-on-error: true
         with:
           name: optional-demo
@@ -285,20 +312,20 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The one job promote.mts reads: it runs only when every build and install
-  # test passed, and it proves the merged files are a complete release whose
-  # update feeds name exactly those files at their real sizes.
+  # The one job promote.mts reads: it runs only when every build, smoke test
+  # and install test passed, and it proves the merged files are a complete
+  # release whose update feeds name exactly those files at their real sizes.
   candidate:
     needs: [plan, build-mac, build-windows, build-linux, test-linux-install, build-studio]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           sparse-checkout: scripts
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: candidate-*
           path: candidate

@@ -10,7 +10,7 @@
 //   (which can only make a passing state look one frame longer, never hide a wrong one).
 // - A snapshot holds the header (element and selector chips, filter counts, breakpoint), each
 //   control by its accessible name (kind: chip, hint, token text, plain select, segmented,
-//   with chip variable names, chip and label colours and the row's top edge), the panel's
+//   with chip variable names, chip and label colors and the row's top edge), the panel's
 //   scroll offset, document.activeElement, skeleton count and every open popover.
 // - Popovers: a MutationObserver on the whole document notes each popover (menu, listbox,
 //   dialog, variable picker) appearing and disappearing, with the frame, the time, the inputs
@@ -57,7 +57,7 @@ function recorderMain(limits, popoverSelector) {
     if (!(element instanceof Element)) {
       return String(element);
     }
-    const label = element.getAttribute('aria-label') || element.getAttribute('title') || '';
+    const label = element.getAttribute('aria-label') || element.getAttribute('data-tooltip') || '';
     const text = element.childElementCount === 0 ? (element.textContent || '').trim().slice(0, 30) : '';
     const className = typeof element.className === 'string' ? element.className.split(/\s+/).slice(0, 2).join('.') : '';
     return `${element.tagName.toLowerCase()}${className ? '.' + className : ''}${label ? `[${label.slice(0, 40)}]` : ''}${text ? ` "${text}"` : ''}`;

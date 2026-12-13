@@ -3,6 +3,7 @@
 // Why a model: the card, the detail view and the tests read the same numbers, so a count on a row can
 // never disagree with the list it opens.
 import { assert } from '../../../shared/core/assert';
+import { editorWithholds } from '../../../shared/properties/projectRoles';
 import {
   ACCESS_GROUPS,
   ADMIN_ROLE_ID,
@@ -13,6 +14,7 @@ import {
   type ProjectRole,
   type StaticAccessFeature,
 } from '../../../shared/properties/projectRoles';
+import { canvasRows } from './roleCanvasModel';
 import type { AppSummary } from '../../../shared/properties/apps';
 import type { Described } from '../../../shared/properties/i18n/messageRef';
 
@@ -31,6 +33,8 @@ export interface PermissionRowView {
   readonly feature: StaticAccessFeature | typeof APP_ACCESS_ALL;
   readonly label: string;
   readonly checked: boolean;
+  /** The right panel or a canvas control being off takes it away whatever the switch says, so it shows off and cannot be switched here. */
+  readonly withheld: boolean;
 }
 
 export interface PermissionGroupView {
@@ -42,8 +46,13 @@ export interface PermissionGroupView {
   readonly on: number;
   readonly total: number;
   readonly state: GroupState;
-  /** Every feature of the whole group, so its switch changes all of it even while a search shows some. */
+  /** Every switchable feature of the whole group, so its switch changes all of it even while a search shows some. A locked one is left as it is. */
   readonly features: readonly StaticAccessFeature[];
+}
+
+/** Whether the role's right panel or canvas controls take `feature` away. */
+function withheld(role: ProjectRole, feature: StaticAccessFeature | typeof APP_ACCESS_ALL): boolean {
+  return role.id !== ADMIN_ROLE_ID && editorWithholds(roleView(role).editorOff, feature);
 }
 
 /**
@@ -51,17 +60,22 @@ export interface PermissionGroupView {
  * by default without naming it (`can`); every other switch is exactly what the role stores.
  */
 function switchOn(role: ProjectRole, feature: StaticAccessFeature): boolean {
+  if (withheld(role, feature)) {
+    return false;
+  }
   if (feature === 'panel:elements' && role.id !== ADMIN_ROLE_ID) {
     return can(roleView(role), feature);
   }
   return role.access.includes(feature);
 }
 
-/** Granted and total switches: every grouped feature plus "Every app". */
+/** Granted and total switches: every grouped feature, "Every app", and every canvas control of a role that has them. */
 export function permissionCounts(role: ProjectRole): { readonly granted: number; readonly total: number } {
   const features = ACCESS_GROUPS.flatMap((group) => group.features.map((item) => item.feature));
-  const total = features.length + 1;
-  const granted = features.filter((feature) => switchOn(role, feature)).length + (role.access.includes(APP_ACCESS_ALL) ? 1 : 0);
+  const canvas = role.id === ADMIN_ROLE_ID ? [] : canvasRows(role);
+  const total = features.length + 1 + canvas.length;
+  const granted =
+    features.filter((feature) => switchOn(role, feature)).length + (role.access.includes(APP_ACCESS_ALL) ? 1 : 0) + canvas.filter((row) => row.checked).length;
   assert(granted <= total, 'Role permissions: granted switches are among the listed ones');
   assert(total > 1, 'Role permissions: the grid lists features');
   return { granted, total };
@@ -110,11 +124,12 @@ export function permissionGroups(
     const all: PermissionRowView[] = group.features.map((item): PermissionRowView => ({
       feature: item.feature,
       label: translateDescribed({ message: item.label, messageRef: item.labelRef }),
-      checked: item.feature === 'panel:elements' ? switchOn(role, item.feature) : granted.has(item.feature),
+      checked: item.feature === 'panel:elements' ? switchOn(role, item.feature) : granted.has(item.feature) && !withheld(role, item.feature),
+      withheld: withheld(role, item.feature),
     }));
     const counted = all.length;
     if (group.label === APPS_ACCESS_GROUP) {
-      all.push({ feature: APP_ACCESS_ALL, label: everyAppLabel, checked: granted.has(APP_ACCESS_ALL) });
+      all.push({ feature: APP_ACCESS_ALL, label: everyAppLabel, checked: granted.has(APP_ACCESS_ALL), withheld: false });
     }
     const groupMatches = matchesQuery(label, query);
     const rows = groupMatches ? all : all.filter((row) => matchesQuery(row.label, query));
@@ -123,9 +138,11 @@ export function permissionGroups(
     }
     const counting = all.slice(0, counted);
     const on = counting.filter((row) => row.checked).length;
-    const features = counting.flatMap((row) => (row.feature === APP_ACCESS_ALL ? [] : [row.feature]));
-    assert(features.length === counted, 'The counted rows are the static features');
-    groups.push({ key: group.label, label, rows, on, total: counted, state: groupState(on, counted), features });
+    // A locked row takes no part in the group's switch: switching a group on never grants what cannot be seen.
+    const switchable = counting.filter((row) => !row.withheld);
+    const features = switchable.flatMap((row) => (row.feature === APP_ACCESS_ALL ? [] : [row.feature]));
+    assert(features.length === switchable.length, 'The counted rows are the static features');
+    groups.push({ key: group.label, label, rows, on, total: counted, state: groupState(on, switchable.length), features });
   }
   assert(groups.length <= ACCESS_GROUPS.length, 'A search never adds groups');
   return groups;

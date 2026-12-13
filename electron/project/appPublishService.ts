@@ -55,8 +55,6 @@ export interface AppPublishServiceOptions {
   readonly checkURL: string;
 }
 
-export type AppPublishService = ReturnType<typeof createAppPublishService>;
-
 /** Whether an app from this source is shared from Stacki: an uploaded file, or a folder added to the project. */
 function shareableSource(source: AppLockEntry['source']): boolean {
   switch (source.kind) {

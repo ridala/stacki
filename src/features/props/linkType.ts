@@ -1,5 +1,5 @@
 import { assert } from '../../../shared/core/assert';
-import { LIMITS } from '../../../shared/core/limits';
+import { LIMITS, PLATFORM_LIMITS } from '../../../shared/core/limits';
 import type { ScanPage } from '../../../shared/properties/projectScan';
 import { pageDisplayLabel } from '../../lib/pageName';
 import { ENGLISH_TRANSLATE } from '../../../shared/properties/i18n/englishTranslator';
@@ -65,14 +65,14 @@ export function detectLinkType(text: string, context: LinkTypeContext): LinkType
     return 'asset';
   }
   // After the asset test, so a file path never reads as a page: `/posts/hello` is an entry of `/posts/[slug]`.
-  if (context.routes.some((route) => route.includes('[') && routeMatchesTemplate(text, route))) {
+  if (context.routes.some((route) => route.includes('[') && isTemplateAddress(text, route))) {
     return 'page';
   }
   return 'url';
 }
 
 /** The most path segments a route is compared on: deeper than any site serves. */
-const ROUTE_SEGMENTS_MAX = 64;
+const ROUTE_SEGMENTS_MAX = PLATFORM_LIMITS.arrayLengthMax;
 
 /**
  * Whether `path` is an address of the template `pattern`: `/posts/hello` of `/posts/[slug]`. A `[name]`
@@ -111,6 +111,21 @@ export function routeMatchesTemplate(path: string, pattern: string): boolean {
     }
   }
   return have.length === want.length;
+}
+
+/**
+ * Whether `path` is a page the template `pattern` can render. A final `[...name]` may also be empty, which
+ * is the folder's own address: `/` of `/[...slug]`, `/docs` of `/docs/[...slug]`.
+ */
+export function isTemplateAddress(path: string, pattern: string): boolean {
+  if (routeMatchesTemplate(path, pattern)) {
+    return true;
+  }
+  const folder = pattern.replace(/\/\[\.\.\.[^\]/]+\]$/, '');
+  if (folder === pattern) {
+    return false;
+  }
+  return folder === '' ? path === '/' : routeMatchesTemplate(path, folder) || path === folder;
 }
 
 // True when `text` is `#id` and `id` is one of the page's ids.

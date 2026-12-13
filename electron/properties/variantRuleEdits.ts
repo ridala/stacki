@@ -13,6 +13,7 @@
 // renaming or removing it is refused rather than leaving that code wrong.
 // Instances in other files are the plan's (variantRulePlan.ts).
 import ts from 'typescript';
+import { escapeRegExp } from '../../shared/core/regExpText';
 import { assert } from '../../shared/core/assert';
 import { err, ok, type Result } from '../../shared/core/result';
 import { refusal } from '../../shared/properties/propertyErrors';
@@ -24,9 +25,12 @@ import { memberComment } from './propertyMemberEdits';
 import { literalValueOf, propsInterfaceAsAlias, readVariantSyntax, ruleOf, stringLiteralOf, variantGroupsOf } from './variantRuleModel';
 import type { ControllerLiteral, VariantCandidateSyntax, VariantGroupSyntax, VariantSyntax } from './variantRuleModel';
 import { indentUnitOf } from '../../shared/core/indent';
+import { BLOCK_ATTRIBUTES } from '../../shared/page/blockAttributes';
 import { editVariantDefaultTable } from './variantDefaults';
 import { memberEdits } from './propertyMemberEdits';
 import type { DeclaredFields } from './propertyMemberEdits';
+
+const SCRIPT_OR_STYLE = new RegExp(`<(style|script)\\b${BLOCK_ATTRIBUTES}[\\s\\S]*?<\\/\\1\\s*>`, 'gi');
 
 /** Frontmatter edits are offsets into the frontmatter; template edits, into the whole source. */
 interface PlannedEdits {
@@ -812,7 +816,7 @@ function planRemoveProp(syntax: VariantSyntax, group: VariantGroupSyntax, prop: 
     const local = binding.name.getText();
     const remaining = applySourceEdits(syntax.document.frontmatter, edits) + syntax.document.source.slice(syntax.document.end);
     // Conservative on purpose, as a prop's removal is (propertyDefinitions.ts): a false hit can be resolved in source.
-    const escaped = local.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escaped = escapeRegExp(local);
     if (new RegExp(`(^|[^\\w$])${escaped}([^\\w$]|$)`).test(remaining)) {
       return err(refusal('in-use', 'props.edit.inUse'));
     }
@@ -1052,9 +1056,9 @@ function isKeyNamed(node: ts.Node, value: string): boolean {
 // names spelled as the option (`marks.close`), which the writer cannot follow.
 function templateMentions(syntax: VariantSyntax, local: string, value: string): { readonly mentions: readonly LiteralMention[]; readonly fixed: number } {
   const offset = syntax.document.end;
-  const text = syntax.document.source.slice(offset).replace(/<(style|script)\b[\s\S]*?<\/\1\s*>/gi, (block) => ' '.repeat(block.length));
-  const name = local.replace(/[$]/g, '\\$&');
-  const option = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const text = syntax.document.source.slice(offset).replace(SCRIPT_OR_STYLE, (block) => ' '.repeat(block.length));
+  const name = escapeRegExp(local);
+  const option = escapeRegExp(value);
   const comparison = '(?:===|!==|==|!=)';
   const forward = new RegExp(`(?<![\\w$.])${name}\\s*${comparison}\\s*(["'])${option}\\1`, 'g');
   const backward = new RegExp(`(["'])${option}\\1\\s*${comparison}\\s*${name}(?![\\w$])`, 'g');

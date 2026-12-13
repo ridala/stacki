@@ -23,10 +23,6 @@ import CommitAvatar from '../../features/history/CommitAvatar';
 import { memberAvatarURL, rememberMemberAvatar } from './memberAvatars';
 import './memberPicker.css';
 
-// The English texts, for tests; the picker shows them translated (settings.roles.members.unavailable, .noMatches).
-export const MEMBER_UNAVAILABLE_TEXT = "Can't search GitHub right now";
-export const MEMBER_NO_MATCHES_TEXT = 'No matches';
-
 export const MEMBER_PICKER_LIMITS = {
   /** Recent answers kept per picker, so backspacing shows them without a request; the oldest is forgotten first. */
   cachedQueriesMax: 32,

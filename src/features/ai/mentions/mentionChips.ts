@@ -8,7 +8,6 @@ import {
   type BuiltinChipId,
   chipBoundProblem,
   isHostChip,
-  isReferenceChip,
   type ComponentMemberChip,
   type ComposerSegment,
   type ComposerSegments,
@@ -34,11 +33,6 @@ import {
 } from '../../../ui/Icons';
 import { BUILTIN_CHIPS, type BuiltinMentionChip } from './builtinChips';
 
-/** Rows the picker shows at once (ChipPicker's own bound). */
-export const PICKER_ROWS_MAX = 12;
-/** Files keep at least this many rows when there are that many, so skills never crowd them out. */
-const FILE_ROWS_MIN = 4;
-
 /** The picker's group headings, as catalog keys. */
 export const PICKER_GROUPS = { builtin: 'ai.mention.group.builtin', skill: 'ai.mention.group.skill', file: 'ai.mention.group.file' } as const;
 
@@ -54,7 +48,7 @@ export interface PickerRow {
   readonly look?: RowLook | undefined;
 }
 
-/** The icon a picker row draws: one per group, a colour swatch for a colour variable, a small thumbnail for an image. */
+/** The icon a picker row draws: one per group, a color swatch for a color variable, a small thumbnail for an image. */
 export type RowLook =
   | { readonly kind: 'page' | 'layout' | 'class' | 'video' | 'font' }
   | { readonly kind: 'variable'; readonly color: string | undefined }
@@ -83,29 +77,13 @@ export function candidateChip(candidate: MentionCandidate): MentionChip {
 }
 
 // ---------------------------------------------------------------------------
-// The one table of how each kind of chip looks: its colour (mentions.css, by `data-chip-kind`) and its icon,
+// The one table of how each kind of chip looks: its color (mentions.css, by `data-chip-kind`) and its icon,
 // read by the editor's pills, the sent chips and the picker's rows alike
 // ---------------------------------------------------------------------------
 
 /** A chip's look: its kind, except that a CSS chip is a class (blue, the paint brush) or a variable (purple, the swatches). */
 export const CHIP_STYLES = ['file', 'skill', 'builtin', 'component', 'member', 'element', 'class', 'variable', 'asset', 'code', 'page', 'layout'] as const;
 export type ChipStyle = (typeof CHIP_STYLES)[number];
-
-/** The colour each look takes: the chip tokens the rest of the app uses for the same thing. */
-export const CHIP_STYLE_COLOURS: Readonly<Record<ChipStyle, 'purple' | 'green' | 'blue'>> = {
-  file: 'purple',
-  skill: 'purple',
-  builtin: 'purple',
-  component: 'green',
-  member: 'green',
-  element: 'purple',
-  class: 'blue',
-  variable: 'purple',
-  asset: 'purple',
-  code: 'purple',
-  page: 'purple',
-  layout: 'purple',
-};
 
 export const CHIP_STYLE_ICONS: Readonly<Record<ChipStyle, typeof FileIcon>> = {
   file: FileIcon,
@@ -248,34 +226,28 @@ export function chipLook(chip: MentionChip, translate: Translator, problem?: str
 // ---------------------------------------------------------------------------
 
 /**
- * The rows for what was typed after `@`: the built-in instructions first, then skills, then files,
- * at most `PICKER_ROWS_MAX` in all. Skills are held back to leave files `FILE_ROWS_MIN` rows when the
- * project has that many; the host already ranked each list (AGENTS.md and CLAUDE.md first, then Markdown).
+ * The rows for what was typed after `@`: the built-in instructions first, then skills, then files. The
+ * host already ranked each list (AGENTS.md and CLAUDE.md first, then Markdown).
  */
 export function pickerRows(builtins: readonly BuiltinMentionChip[], candidates: readonly MentionCandidate[], translate: Translator): readonly PickerRow[] {
   const skills = candidates.filter(isSkillCandidate);
   const files = candidates.filter(isFileCandidate);
-  const builtinRows = builtins.slice(0, PICKER_ROWS_MAX);
-  const afterBuiltins = PICKER_ROWS_MAX - builtinRows.length;
-  const skillRoom = Math.max(0, afterBuiltins - Math.min(files.length, FILE_ROWS_MIN));
-  const skillRows = skills.slice(0, skillRoom);
-  const fileRows = files.slice(0, afterBuiltins - skillRows.length);
   const rows: PickerRow[] = [
-    ...builtinRows.map((chip) => ({
+    ...builtins.map((chip) => ({
       id: `builtin:${chip.id}`,
       label: translate(BUILTIN_CHIPS[chip.id].titleKey),
       description: translate(BUILTIN_CHIPS[chip.id].descriptionKey),
       group: translate(PICKER_GROUPS.builtin),
       chip,
     })),
-    ...skillRows.map((candidate) => ({
+    ...skills.map((candidate) => ({
       id: `skill:${candidate.source}:${candidate.name}`,
       label: candidate.name,
       description: candidate.description === '' ? undefined : candidate.description,
       group: translate(PICKER_GROUPS.skill),
       chip: candidateChip(candidate),
     })),
-    ...fileRows.map((candidate) => ({
+    ...files.map((candidate) => ({
       id: `file:${candidate.path}`,
       label: candidate.name,
       description: candidate.path,
@@ -283,7 +255,6 @@ export function pickerRows(builtins: readonly BuiltinMentionChip[], candidates: 
       chip: candidateChip(candidate),
     })),
   ];
-  assert(rows.length <= PICKER_ROWS_MAX, 'pickerRows: the picker shows at most its row bound');
   assert(new Set(rows.map((row) => row.id)).size === rows.length, 'pickerRows: row ids are unique');
   return rows;
 }
@@ -393,11 +364,6 @@ export function chipCountOf(segments: ComposerSegments): number {
 /** The chips `AI_LIMITS.mentionsMax` bounds: those the host expands (files, skills, built-ins), not the reference chips. */
 export function hostChipCountOf(segments: ComposerSegments): number {
   return segments.filter((segment) => segment.kind === 'chip' && isHostChip(segment.chip)).length;
-}
-
-/** The component, element and member chips, bounded by `REFERENCE_CHIPS_MAX`. */
-export function referenceChipCountOf(segments: ComposerSegments): number {
-  return segments.filter((segment) => segment.kind === 'chip' && isReferenceChip(segment.chip)).length;
 }
 
 /** Whether one more `chip` still fits its bound. */

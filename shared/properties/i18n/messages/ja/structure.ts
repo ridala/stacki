@@ -3,6 +3,13 @@ import type { CatalogOf } from '../../../../core/i18n/catalog';
 import type { MessageKey } from '../en/structure';
 
 export const messages = {
+  'structure.code.expressionTip': 'このページの一部を描画するコードです。コードパネルで編集できます。',
+  'structure.code.functionTip': 'このマークアップが描画される前に実行されるコード',
+  'structure.code.functionTipAround': 'このマークアップが描画される間に実行され、表示内容を決めるコード',
+  'structure.code.label': 'コード',
+  'structure.code.returnedFixed': 'このマークアップはコードが返しているため、ここでは削除・移動・コピーできません。コードパネルで変更してください。',
+  'structure.code.tip': 'このループの項目が描画される前に実行されるコード',
+  'structure.code.tipAround': 'このループが項目を描画する間に実行され、各項目の表示内容を決めるコード',
   'structure.collapseAll': 'すべて折りたたむ',
   'structure.cond.and': 'かつ',
   'structure.cond.if': '{condition} の場合',
@@ -15,6 +22,8 @@ export const messages = {
   'structure.error.syntaxNear': '{message}（{near} 付近）',
   'structure.expandAll': 'すべて展開',
   'structure.frontmatter': 'Frontmatter', // same
+  'structure.function.label': 'コードブロック',
+  'structure.function.tip': 'コードが描画するマークアップです。マークアップはここで、コードはコードパネルで編集できます。',
   'structure.imports': { other: '{count} 件のインポート' },
   'structure.menu.convertTo': '変換',
   'structure.menu.copy': 'コピー',
@@ -64,7 +73,6 @@ export const messages = {
   'structure.placement.voidParent': '「{parent}」の中には何も置けません。',
   'structure.row.imported': '{file} からインポート',
   'structure.binding.label': 'データバインディング {path}',
-  'structure.search.capped': '最初の {count} 件の一致を表示しています。さらに入力して絞り込んでください。',
   'structure.search.hint': '単語、.class、#id、[attr=value]、<tag>、/* コメント',
   'structure.search.noMatch': '一致する要素はありません',
   'structure.search.placeholder': 'レイヤーを検索',

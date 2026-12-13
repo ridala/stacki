@@ -10,7 +10,9 @@
 // Which role: the one naming that person (a bare login means `github:<login>`) in `.stacki/roles.json`, else the
 // file's default role. No file is admin for everyone (today's behaviour). A file
 // that does not parse fails closed to the built-in client role, so a typo can
-// never widen access; fix it with Git or on Desktop.
+// never widen access; fix it with Git or on Desktop. A broken file that was using
+// editing options fails closed further, to a read only client: those options
+// cannot be read, so none of them may be dropped.
 import type { IncomingMessage } from 'node:http';
 import {
   ADMIN_VIEW,
@@ -28,6 +30,7 @@ import { assert } from '../../../vendor/stacki/shared/core/assert';
 import { requestPerson } from '../auth/requestPerson';
 import { readMetadataSource } from '../settings/projectMetadata';
 import { METADATA_ACCESS, roleRefusal } from './documentAccess';
+import { lockedClientRole } from './editorRoutes';
 
 export { RoleRefusal } from './documentAccess';
 
@@ -47,6 +50,7 @@ const EXACT: ReadonlyMap<string, RouteRule> = new Map<string, RouteRule>([
   ['/studio/api/create', { kind: 'features', features: ['page:create', 'panel:cms'] }],
   ['/studio/api/pages/rename', { kind: 'features', features: ['page:rename'] }],
   ['/studio/api/upload', { kind: 'features', features: ['panel:assets'] }],
+  ['/studio/api/paste-images', { kind: 'features', features: ['panel:assets'] }],
   ['/studio/api/assets', { kind: 'features', features: ['panel:assets'] }],
   ['/studio/api/variables', { kind: 'features', features: ['panel:variables'] }],
   ['/studio/api/component-properties', { kind: 'features', features: ['panel:properties'] }],
@@ -55,6 +59,9 @@ const EXACT: ReadonlyMap<string, RouteRule> = new Map<string, RouteRule>([
   ['/studio/api/publish', { kind: 'features', features: ['publish'] }],
   ['/studio/api/publish/account', { kind: 'features', features: ['publish'] }],
   ['/studio/api/publish/repository', { kind: 'features', features: ['publish'] }],
+  // Both change publish settings: Add Worker writes the site's deploy setup, and Add site creates the host's site.
+  ['/studio/api/publish/worker', { kind: 'features', features: ['publish'] }],
+  ['/studio/api/publish/netlify-site', { kind: 'features', features: ['publish'] }],
   ['/studio/api/sync', { kind: 'features', features: ['panel:history', 'publish'] }],
   ['/studio/api/storage/cleanup', { kind: 'features', features: ['settings:studio'] }],
   ['/studio/api/metadata', { kind: 'metadata' }],
@@ -82,6 +89,9 @@ const EXACT: ReadonlyMap<string, RouteRule> = new Map<string, RouteRule>([
   ['/studio/api/file-stamps', { kind: 'features', features: ['panel:pages'] }],
 ]);
 const PREFIXES: readonly (readonly [string, RouteRule])[] = [
+  // The robots.txt and sitemap editors. Their handler (seo/seoRoutes.ts) also checks reads, and code
+  // permission for anything that is not a structured change to a data file.
+  ['/studio/api/seo/', { kind: 'features', features: ['panel:searchFiles'] }],
   // An app's sign-ins are the person's own, like its settings: anyone who can open apps.
   ['/studio/api/apps/auth/', { kind: 'features', features: ['panel:apps'] }],
   // A request made for an app to its declared hosts: anyone who can open apps (appAccessServer.ts checks the app's grant).
@@ -140,7 +150,7 @@ export async function requestRole(root: string, request: Pick<IncomingMessage, '
   try {
     return resolveRole(parseProjectRolesSource(stored.source), person.identity, 'default', person.aliases);
   } catch {
-    return roleViewOf(DEFAULT_PROJECT_ROLES, CLIENT_ROLE_ID);
+    return lockedClientRole(stored.source) ?? roleViewOf(DEFAULT_PROJECT_ROLES, CLIENT_ROLE_ID);
   }
 }
 

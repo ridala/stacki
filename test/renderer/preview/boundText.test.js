@@ -305,8 +305,21 @@ test('each item of a loop over a list literal is its own edit, by the item the w
   assert.equal(applied[0].source, page.replace("'Beta'", "'Second'"));
 });
 
-test('loop items spelled alike are not edited: the canvas could not tell which was meant', async () => {
+test('loop items spelled alike are each edited by their position when the loop reads its list as written', async () => {
   const page = '---\nconst cards = [{ title: "Same" }, { title: "Same" }, { title: "Other" }];\n---\n' + '{cards.map((card) => (<h3>{card.title}</h3>))}';
+  const { result, applied } = await edits(page);
+  const editable = result.filter((edit) => edit.bound.kind === 'source');
+  assert.deepEqual(
+    editable.map((edit) => edit.target.copy.index),
+    [0, 1, 2],
+  );
+  await editable[1].apply('Second');
+  assert.equal(applied[0].source, page.replace('"Same" }, { title: "Same"', '"Same" }, { title: "Second"'), 'copy 2 writes item 2 only');
+});
+
+test('loop items spelled alike are not edited when a filter leaves their position unknown: the canvas could not tell which was meant', async () => {
+  const page =
+    '---\nconst cards = [{ title: "Same" }, { title: "Same" }, { title: "Other" }];\n---\n' + '{cards.filter(Boolean).map((card) => (<h3>{card.title}</h3>))}';
   const { result } = await edits(page);
   assert.deepEqual(
     result.filter((edit) => edit.bound.kind === 'source').map((edit) => edit.target.value),
@@ -349,7 +362,8 @@ test('contracts: a blocked list, a refusal with its key and the editing box are 
   const catalog = { type: 'avb:text-catalog', session: 's', file: PAGE, checksum: 'a'.repeat(64), targets: [] };
   assert.deepEqual(parseCanvasTextCatalog({ ...catalog, blocked: [{ key: '0.1', path: '0.1' }] }).blocked, [{ key: '0.1', path: '0.1' }]);
   assert.equal(parseCanvasTextCatalog(catalog).blocked, undefined);
-  assert.throws(() => parseCanvasTextCatalog({ ...catalog, blocked: Array.from({ length: 201 }, (_, index) => ({ key: `${index}`, path: `${index}` })) }));
+  const everyBlocked = Array.from({ length: 5_000 }, (_, index) => ({ key: `${index}`, path: `${index}` }));
+  assert.equal(parseCanvasTextCatalog({ ...catalog, blocked: everyBlocked }).blocked.length, 5_000);
   assert.throws(() => parseCanvasTextCatalog({ ...catalog, blocked: [{ key: 1, path: '0' }] }));
   assert.deepEqual(parseCanvasTextEvent({ type: 'avb:text-refused', message: 'm', reason: 'source-blocked', key: '0.1' }).key, '0.1');
   assert.equal(parseCanvasTextEvent({ type: 'avb:text-refused', message: 'm', reason: 'invented' }).reason, undefined);

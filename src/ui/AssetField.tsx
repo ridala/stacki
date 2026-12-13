@@ -161,7 +161,7 @@ export default function AssetField(props: AssetFieldProps) {
     <div className="asset-field">
       {toggle}
       {remoteCard || <LocalCard state={state} srcRel={props.srcRel} />}
-      <button className="af-choose" onClick={state.choose} title={owner === undefined ? undefined : overrideTitle(translate, owner)}>
+      <button className="af-choose" onClick={state.choose} data-tooltip={owner === undefined ? undefined : overrideTitle(translate, owner)}>
         {translate(CHOOSE_KEYS[mediaKind])}
       </button>
       <OverrideNote point="assets.pick" />
@@ -195,7 +195,8 @@ function useAssetField({
   const isFallback = value === undefined && Boolean(fallbackValue);
   const external = isExternalAsset(current);
   const [mode, setMode] = useState(() => initialMode || (showModeToggle && external ? 'url' : 'asset'));
-  const entries = useAssetEntries(projectPath);
+  const listing = useAssetListing(projectPath);
+  const entries = listing.entries;
   const [dims, setDims] = useState<AssetDimensions | undefined>(undefined);
   const justPicked = React.useRef(false);
 
@@ -262,7 +263,10 @@ function useAssetField({
       onChange(url, true);
     },
   });
-  return { current, isFallback, external, mode, setMode, dims, entry, target, noteDims, choose };
+  // A file the host found through an import (srcRel: main resolved it on disk) is shown as itself even when the asset
+  // listing does not hold it (a folder the Assets panel leaves out, or a listing still being read).
+  const file = entry ?? (sourceRel === undefined || sourceRel === '' ? undefined : resolvedFile(projectPath, sourceRel));
+  return { current, isFallback, external, mode, setMode, dims, entry, file, listed: listing.read, target, noteDims, choose };
 }
 
 // A pick goes to the host's own handler when it has one, else into the value.
@@ -317,10 +321,14 @@ function AssetMode({
   const translate = useTranslate();
   return (
     <div className="af-mode">
-      <button className={`af-mode-btn ${mode === 'asset' ? 'on' : ''}`} title={translate('ui.assetField.modeAssetTitle')} onClick={() => onMode('asset')}>
+      <button
+        className={`af-mode-btn ${mode === 'asset' ? 'on' : ''}`}
+        data-tooltip={translate('ui.assetField.modeAssetTitle')}
+        onClick={() => onMode('asset')}
+      >
         {translate('ui.assetField.modeAsset')}
       </button>
-      <button className={`af-mode-btn ${mode === 'url' ? 'on' : ''}`} title={translate('ui.assetField.modePlainTitle')} onClick={() => onMode('url')}>
+      <button className={`af-mode-btn ${mode === 'url' ? 'on' : ''}`} data-tooltip={translate('ui.assetField.modePlainTitle')} onClick={() => onMode('url')}>
         {plainLabel}
       </button>
     </div>
@@ -343,7 +351,7 @@ function RemoteCard({
         <RemoteThumb url={current} hint={mediaKind} poster={posterValue} onLoad={noteDims} />
       </div>
       <div className="af-meta">
-        <div className="af-name" title={current}>
+        <div className="af-name" data-tooltip={current}>
           {remoteName(current)}
         </div>
         <div className="af-sub">{remoteHost(current, translate)}</div>
@@ -360,13 +368,16 @@ function RemoteCard({
 function LocalCard({ state, srcRel: sourceRel }: { readonly state: AssetFieldState; readonly srcRel: string | undefined }) {
   const translate = useTranslate();
   const { formatBytes } = useFormat();
-  const { entry, noteDims, current, dims, target } = state;
+  const { entry, file, noteDims, current, dims, target } = state;
+  // Missing is said only once the listing is read and nothing names the file: never while it loads, and never for a
+  // file the host resolved on disk.
+  const missing = file === undefined && state.listed && Boolean(sourceRel || current);
   return (
     <div className="af-card">
-      <div className="af-thumb">{entry ? <AssetThumb file={entry} onImageLoad={noteDims} /> : <ElementImageIcon size={18} />}</div>
+      <div className="af-thumb">{file ? <AssetThumb file={file} onImageLoad={noteDims} /> : <ElementImageIcon size={18} />}</div>
       <div className="af-meta">
-        <div className="af-name" title={sourceRel || current}>
-          {entry ? entry.name : sourceRel || current || translate('ui.assetField.noneSelected')}
+        <div className="af-name" data-tooltip={sourceRel || current}>
+          {file ? file.name : sourceRel || current || translate('ui.assetField.noneSelected')}
         </div>
         {state.isFallback && <div className="af-sub">{translate('ui.assetField.componentFallback')}</div>}
         {dims && (
@@ -375,7 +386,7 @@ function LocalCard({ state, srcRel: sourceRel }: { readonly state: AssetFieldSta
           </div>
         )}
         {entry && entry.size !== undefined && <div className="af-sub">{formatBytes(entry.size)}</div>}
-        {!entry && (sourceRel || current) && (
+        {missing && (
           <div className="af-sub">
             {target
               ? translate('ui.assetField.notFoundIn', { folder: target.startsWith('src/') ? 'src/' : 'public/' })
@@ -387,10 +398,25 @@ function LocalCard({ state, srcRel: sourceRel }: { readonly state: AssetFieldSta
   );
 }
 
+// A project file named by its path from the project: what the thumbnail reads (its absolute path) and its name.
+export function resolvedFile(projectPath: string, rel: string): { readonly abs: string; readonly name: string } {
+  const clean = rel.replace(/\\/g, '/');
+  return { abs: `${projectPath.replace(/[\\/]+$/, '')}/${clean}`, name: clean.split('/').pop() ?? clean };
+}
+
 /** The project's asset files, kept current as they change on disk. */
-export function useAssetEntries(projectPath: string): readonly WireAssetEntry[] {
+export function useAssetEntries(projectPath: string | undefined): readonly WireAssetEntry[] {
+  return useAssetListing(projectPath).entries;
+}
+
+/** The project's asset files, and whether they have been read yet: until then no file can be said to be missing. */
+export function useAssetListing(projectPath: string | undefined): { readonly entries: readonly WireAssetEntry[]; readonly read: boolean } {
   const [entries, setEntries] = useState<readonly WireAssetEntry[]>([]);
+  const [read, setRead] = useState(false);
   useEffect(() => {
+    if (projectPath === undefined) {
+      return undefined;
+    }
     let active = true;
     let reading = false;
     let requested = false;
@@ -413,6 +439,7 @@ export function useAssetEntries(projectPath: string): readonly WireAssetEntry[] 
           }
           if (result.ok) {
             setEntries(result.value);
+            setRead(true);
           } else {
             console.warn('Could not read project assets:', result.error);
           }
@@ -430,5 +457,5 @@ export function useAssetEntries(projectPath: string): readonly WireAssetEntry[] 
       off();
     };
   }, [projectPath]);
-  return entries;
+  return { entries, read };
 }

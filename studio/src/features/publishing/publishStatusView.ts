@@ -18,7 +18,6 @@ export interface PublishStatusView {
 export const STUDIO_PUBLISH_RUNNING_NOTE_KEY = 'publish.studio.runningNote' satisfies MessageKey;
 
 const PUBLISH_INTERRUPTED = described('publish.studio.interrupted');
-export const PUBLISH_INTERRUPTED_MESSAGE = PUBLISH_INTERRUPTED.message;
 
 // `completed` counts the stages already finished when this stage starts.
 const STAGES: Readonly<Record<PublishStage, { readonly completed: number; readonly step: Described & { readonly messageRef: TypedMessageRef } }>> = {
@@ -79,7 +78,9 @@ function committedView(state: Extract<PublishState, { kind: 'committed' }>): Pub
   const github = state.github !== 'skipped';
   const hosting = state.deployment === 'live';
   const notes: Described[] = [];
-  if (state.deployment === 'pending') {
+  if (state.custom === 'github' && state.deployment === undefined) {
+    // A host that deploys from GitHub is not a missing connection: there is nothing more for Studio to do.
+  } else if (state.deployment === 'pending') {
     notes.push(described('publish.studio.note.unconfirmed'));
   } else if (state.deployment === undefined) {
     notes.push(described('publish.studio.note.notConnected'));
@@ -92,6 +93,6 @@ function committedView(state: Extract<PublishState, { kind: 'committed' }>): Pub
       state.cleanupWarningRef === undefined ? { message: state.cleanupWarning } : { message: state.cleanupWarning, messageRef: state.cleanupWarningRef },
     );
   }
-  const done: DesktopPublishState = { kind: 'done', github, hosting };
+  const done: DesktopPublishState = { kind: 'done', github, hosting, ...(state.custom === undefined ? {} : { handoff: state.custom }) };
   return notes.length === 0 ? { state: done } : { state: done, note: notes.map((part) => part.message).join(' '), noteParts: notes };
 }

@@ -15,6 +15,7 @@ import {
   type RemoteDocument,
   type RemoteDocumentList,
   type RemoteDocumentSummary,
+  type RemoteMove,
   type RemoteResult,
   type RemoteWrite,
 } from '../../shared/properties/cmsRemote';
@@ -22,6 +23,21 @@ import * as connections from './cmsConnectionsBridge';
 import { parseCollectionSettings, type CollectionSettings, type SettingsChange } from '../../shared/properties/collectionSettings';
 import { cmsTransport } from './editorEnvironment';
 import { described } from '../../shared/properties/i18n/messageRef';
+import {
+  parseSourcePlan,
+  parseSourceStart,
+  parseSourceStep,
+  parseTablePreview,
+  type CsvGesture,
+  type CsvSourceSpec,
+  type SourcePlan,
+  type SourcePlanRequest,
+  type SourceStart,
+  type SourceStep,
+  type StepDirection,
+  type TablePreview,
+  type TablePreviewRequest,
+} from '../../shared/properties/cmsSources/csvSourceContract';
 
 export function remoteCollections(projectPath: string, connectionId: string): Promise<RemoteResult<readonly RemoteCollection[]>> {
   return connectionId === ASTRO_CONTENT_ID
@@ -76,6 +92,13 @@ export function deleteRemoteDocuments(projectPath: string, connectionId: string,
     : connections.deleteRemoteDocuments(projectPath, connectionId, ids);
 }
 
+/** A drag in a list: a content collection writes its entries' order field, a connected CMS keeps its own order. */
+export function moveRemoteDocument(projectPath: string, connectionId: string, move: RemoteMove): Promise<RemoteResult<RemoteDocumentList>> {
+  return connectionId === ASTRO_CONTENT_ID
+    ? edit(projectPath, { operation: 'move', move }, parseRemoteDocumentList)
+    : connections.moveRemoteDocument(projectPath, connectionId, move);
+}
+
 /** A content collection's settings: its name and fields as its config states them. */
 export function collectionSettings(projectPath: string, collection: string): Promise<RemoteResult<CollectionSettings>> {
   return read(projectPath, { operation: 'settings', collection }, parseCollectionSettings);
@@ -97,14 +120,51 @@ export function createContentCollection(projectPath: string, label: string): Pro
   });
 }
 
-async function read<T>(projectPath: string, request: AstroRemoteRead, parse: (value: unknown) => T): Promise<RemoteResult<T>> {
+/** What the Add source dialog opens with: support, the config, the project's spreadsheet files. */
+export function sourceStart(projectPath: string): Promise<RemoteResult<SourceStart>> {
+  return read(projectPath, { operation: 'sourceStart' }, parseSourceStart);
+}
+
+/** A spreadsheet file's first rows and column guesses, read the way the generated loader will read it. */
+export function tablePreview(projectPath: string, preview: TablePreviewRequest): Promise<RemoteResult<TablePreview>> {
+  return read(projectPath, { operation: 'tablePreview', preview }, parseTablePreview);
+}
+
+/** Every file a source change would write, before anything is written. */
+export function sourcePlan(projectPath: string, plan: SourcePlanRequest): Promise<RemoteResult<SourcePlan>> {
+  return read(projectPath, { operation: 'sourcePlan', plan }, parseSourcePlan);
+}
+
+/** Adds a CSV source exactly as the reviewed plan (`revision`) said. */
+export function addCsvSource(projectPath: string, spec: CsvSourceSpec, revision: string): Promise<RemoteResult<SourceStep>> {
+  return edit(projectPath, { operation: 'sourceAdd', spec, revision }, parseSourceStep);
+}
+
+/** Removes a source exactly as its reviewed plan said; the data file stays. */
+export function removeSource(projectPath: string, collection: string, revision: string): Promise<RemoteResult<SourceStep>> {
+  return edit(projectPath, { operation: 'sourceRemove', collection, revision }, parseSourceStep);
+}
+
+/** One gesture on a CSV source's table: one write, one undo step. */
+export function editSourceTable(projectPath: string, collection: string, gesture: CsvGesture): Promise<RemoteResult<SourceStep>> {
+  return edit(projectPath, { operation: 'tableEdit', collection, gesture }, parseSourceStep);
+}
+
+/** Undoes or redoes a source step by its token. */
+export function revertSourceStep(projectPath: string, token: string, direction: StepDirection): Promise<RemoteResult<SourceStep>> {
+  return edit(projectPath, { operation: 'sourceRevert', token, direction }, parseSourceStep);
+}
+
+/** A content collections read, its answer parsed; for the source kinds' own bridges (sheetSource.ts, feedSource.ts). */
+export async function read<T>(projectPath: string, request: AstroRemoteRead, parse: (value: unknown) => T): Promise<RemoteResult<T>> {
   return attempt(async () => {
     const payload = parseIpcPayload('content:remoteRead', { projectPath, request });
     return parseRemoteResult(await cmsTransport.contentRemoteRead(payload), parse);
   });
 }
 
-async function edit<T>(projectPath: string, request: AstroRemoteEdit, parse: (value: unknown) => T): Promise<RemoteResult<T>> {
+/** A content collections edit, its answer parsed; for the source kinds' own bridges (sheetSource.ts, feedSource.ts). */
+export async function edit<T>(projectPath: string, request: AstroRemoteEdit, parse: (value: unknown) => T): Promise<RemoteResult<T>> {
   return attempt(async () => {
     // The payload parser checks the request, a typed collection name included.
     const payload = parseIpcPayload('content:remoteEdit', { projectPath, request });

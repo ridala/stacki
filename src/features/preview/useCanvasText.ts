@@ -1,4 +1,8 @@
 import { useTranslate } from '../../lib/i18n/useTranslate';
+import type { PasteImportImage } from '../../../shared/properties/pasteImport';
+import { assetValueFor } from '../../ui/assetPath';
+import { reportPastedImagesFailed, savePastedImages } from '../../ui/pastedImages';
+import { editingOffFor } from '../../lib/editorGate';
 import type { MessageKey, Translator } from '../../lib/i18n/localeContext';
 import type { CanvasTextBreaks, CanvasTextRefusal } from '../../../shared/properties/canvasText';
 import { ENGLISH_TRANSLATE } from '../../../shared/properties/i18n/englishTranslator';
@@ -8,7 +12,6 @@ import type { CanvasEditFormat, CanvasTextEdit } from './canvasTextSource';
 import type { BoundTextBlockReason } from '../../editor/boundText';
 import { useEffect, useRef, type RefObject } from 'react';
 import {
-  CANVAS_BLOCKED_LIMIT,
   canvasTextUnfolded,
   parseCanvasTextEvent,
   type CanvasRichEditName,
@@ -22,10 +25,10 @@ import { createCanvasRichSaver, richOwnerOf, type CanvasRichEdit, type CanvasRic
 import { reportErrorToast } from '../../ui/errorNotices';
 import { canvasSourceCue, clearCanvasSourceCue } from '../../ui/canvasTextSourceCue';
 import {
-  CANVAS_FOCUS_PATHS_MAX,
   canvasTextFocus,
   parseCanvasTextOverlay,
   parseCanvasTextSelection,
+  textFocusCopy,
   type CanvasTextBox,
   type CanvasTextSelection,
   type CanvasTextSelectionRange,
@@ -85,6 +88,8 @@ interface Options {
   readonly frame: RefObject<HTMLIFrameElement>;
   readonly url: string | undefined;
   readonly post: (message: unknown) => void;
+  /** The selected node's copy, as the selection outline is drawn on (PreviewOverlays `selOcc`); undefined means every copy. */
+  readonly occurrence: number | undefined;
   readonly subscribeLoad: (listener: () => void) => () => void;
   /** Words the notices this module raises; English when absent (tests). */
   readonly translate?: Translator | undefined;
@@ -105,14 +110,15 @@ export function useCanvasText(options: Options): void {
   const settings = document?.settings;
   useEffect(() => startCanvasText(current, richSaver), [file, source, components, settings, richSaver]);
   const focus = (document?.focus ?? []).join('\n');
-  useEffect(() => startCanvasFocus(current, focus), [focus]);
+  const occurrence = options.occurrence;
+  useEffect(() => startCanvasFocus(current, focus, occurrence), [focus, occurrence]);
 }
 
 // The frame learns the selection separately from the catalog: selecting is
 // frequent, and rebuilding the catalog would reread every component.
-function startCanvasFocus(current: RefObject<Options>, focus: string) {
+function startCanvasFocus(current: RefObject<Options>, focus: string, occurrence: number | undefined) {
   const paths = focus === '' ? [] : focus.split('\n');
-  const message = canvasTextFocus(paths.slice(0, CANVAS_FOCUS_PATHS_MAX));
+  const message = canvasTextFocus(paths, textFocusCopy(occurrence));
   const send = () => current.current?.post(message);
   send();
   return current.current?.subscribeLoad(send);
@@ -258,6 +264,25 @@ function createCanvasTextReceiver(options: CanvasTextReceiverOptions) {
         }
       });
   };
+}
+
+// The images of a paste typed in the block editor, saved among the project's assets as rich text's images are: under
+// src/, written as their paths, which the page turns into imports. The frame is answered for each, and the rest are
+// said in one toast.
+function saveCanvasImages(
+  message: { readonly images: readonly PasteImportImage[]; readonly dropped: number; readonly edit: CanvasRichEditName },
+  options: CanvasTextReceiverOptions,
+) {
+  // The page that sends this runs the project's own code: it is answered only for the page open now, and only where
+  // this person may change images.
+  const allowed = options.current.current?.document?.file === message.edit.file && editingOffFor('images') === undefined;
+  void savePastedImages('optimized', allowed ? message.images : []).then((saved) => {
+    for (const { token } of message.images) {
+      const path = saved.get(token);
+      options.current.current?.post({ type: 'avb:rich-image', token, ...(path === undefined ? {} : { address: assetValueFor(path) }) });
+    }
+    reportPastedImagesFailed(message.dropped + message.images.length - saved.size, options.current.current?.translate ?? ENGLISH_TRANSLATE);
+  });
 }
 
 // The block editor's content as it is typed, for whoever shows the node it will be written to (ui/liveContent.ts).
@@ -417,6 +442,11 @@ function canvasTextSessionMessage(event: MessageEvent<unknown>, options: CanvasT
     options.initial.report(blockedRefusal(message, options.plans(), options.initial.file, translate) ?? refusalText(message, translate));
     return undefined;
   }
+  if (message.type === 'avb:rich-images') {
+    // As a save is, never dropped for the catalog it was pasted under.
+    saveCanvasImages(message, options);
+    return undefined;
+  }
   if (message.type === 'avb:rich-save') {
     // Never dropped for the catalog it was typed under: it says itself what it is of.
     saveRichText({ ...richEditOf(message.edit), html: message.html, base: message.base }, options);
@@ -464,13 +494,13 @@ async function publishCanvasTextSession(
       },
     })),
   ];
-  const boxes = document.richBoxes?.().slice(0, CANVAS_BLOCKED_LIMIT) ?? [];
+  const boxes = document.richBoxes?.() ?? [];
   const catalog: CanvasTextCatalog = {
     type: 'avb:text-catalog',
     session,
     file: document.file,
     checksum,
-    targets: plans.map((plan) => plan.target).slice(0, 2_000),
+    targets: plans.map((plan) => plan.target),
     ...(boxes.length === 0 ? {} : { boxes }),
   };
   publish({ plans, catalog });
@@ -486,9 +516,9 @@ async function publishCanvasTextSession(
     }));
     const claimed = new Set(refreshed.filter((plan) => plan.bound !== undefined).map((plan) => plan.target.path));
     const kept = plans.filter((plan) => !claimed.has(plan.target.path));
-    const combined = [...kept, ...refreshed].slice(0, 2_000);
+    const combined = [...kept, ...refreshed];
     const editable = combined.filter((plan) => plan.bound?.kind !== 'blocked');
-    const blocked = combined.filter((plan) => plan.bound?.kind === 'blocked').slice(0, CANVAS_BLOCKED_LIMIT);
+    const blocked = combined.filter((plan) => plan.bound?.kind === 'blocked');
     publish({
       plans: combined,
       catalog: {
@@ -501,6 +531,7 @@ async function publishCanvasTextSession(
                 key: plan.target.key,
                 path: plan.target.path,
                 ...(plan.target.scope === undefined ? {} : { scope: plan.target.scope }),
+                ...(plan.target.copy === undefined ? {} : { copy: plan.target.copy }),
               })),
             }),
       },
@@ -724,6 +755,7 @@ const BLOCKED_KEYS: Readonly<Record<BoundTextBlockReason, MessageKey>> = {
   'not-text': 'preview.text.source.blocked.notText',
   prop: 'preview.text.source.blocked.prop',
   runtime: 'preview.text.source.blocked.computed',
+  shared: 'preview.text.source.blocked.shared',
   template: 'preview.text.source.blocked.template',
   unreadable: 'preview.text.source.blocked.unreadable',
   unsupported: 'preview.text.source.blocked.unsupported',

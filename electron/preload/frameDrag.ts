@@ -18,6 +18,7 @@
 // bottom edge the page scrolls, so a drop can reach what is out of view.
 
 import { assert } from '../../shared/core/assert';
+import { LIMITS } from '../../shared/core/limits';
 import { isElement, type Rect } from './frameBasics';
 import { canvasInert, canvasSelects } from './frameInteraction';
 import { parentPath } from './framePaths';
@@ -25,15 +26,13 @@ import { activeScope, elementsWithPath, inScope, pathsOf, PATH_ATTR, regions, ru
 import { rectsForPath } from './frameMeasure';
 import { scrollPageBy } from './frameScrollbar';
 import { isCanvasTextEditing } from './frameTextEditing';
-import { pressedCanvasBox } from './frameCanvasPress';
+import { canvasResizePress, pressedCanvasBox } from './frameCanvasPress';
 
 export const FRAME_DRAG_LIMITS = {
   /** Pixels the pointer travels before a press becomes a drag (the click guard's own distance, frameInteraction.ts). */
   startDistancePx: 6,
   /** Levels one probe measures: the tree's own depth bound, plus the root list. */
-  levelsMax: 65,
-  /** Children one level reports: the nearest to the pointer. A structural bound of one probe, not of the page. */
-  childrenMax: 256,
+  levelsMax: LIMITS.treeDepthMax + 1,
   /** The band at the top and bottom of the viewport that scrolls the page while dragging. */
   edgeScrollPx: 40,
   /** The fastest the page scrolls per frame at the very edge. */
@@ -136,6 +135,9 @@ function onPointerDown(event: PointerEvent): void {
   if (pressedCanvasBox(event.target)) {
     return; // Nothing on the component canvas can be moved (frameCanvasPress.ts).
   }
+  if (canvasResizePress(document.documentElement)) {
+    return; // A press on a canvas box's resize edge resizes it, and moves nothing.
+  }
   const hit = locate?.(event.clientX, event.clientY);
   if (hit === undefined) {
     return;
@@ -234,7 +236,7 @@ function scheduleProbe(): void {
 function sendProbe(source: 'pointer' | 'native', point: { readonly x: number; readonly y: number }): void {
   const outside = outsideViewport(point.x, point.y);
   const levels = outside ? [] : measureLevels(point.x, point.y);
-  const dragged = phase.kind === 'dragging' ? (rectsForPath(phase.path) ?? []).slice(0, FRAME_DRAG_LIMITS.childrenMax) : [];
+  const dragged = phase.kind === 'dragging' ? (rectsForPath(phase.path) ?? []) : [];
   post({ type: 'avb:drag-over', source, x: point.x, y: point.y, outside, levels, dragged });
 }
 
@@ -354,18 +356,14 @@ function measureLevel(path: string, point: { readonly x: number; readonly y: num
 }
 
 function measureChildren(childPaths: readonly string[], point: { readonly x: number; readonly y: number }): { readonly path: string; readonly box: Rect }[] {
-  const measured: { readonly path: string; readonly box: Rect; readonly distance: number }[] = [];
+  const measured: { readonly path: string; readonly box: Rect }[] = [];
   for (const childPath of childPaths) {
     const box = nearestRect(rectsForPath(childPath) ?? [], point);
     if (box !== undefined && (box.w > 0 || box.h > 0)) {
-      measured.push({ path: childPath, box, distance: distanceTo(box, point) });
+      measured.push({ path: childPath, box });
     }
   }
-  if (measured.length > FRAME_DRAG_LIMITS.childrenMax) {
-    measured.sort((left, right) => left.distance - right.distance);
-    measured.length = FRAME_DRAG_LIMITS.childrenMax;
-  }
-  return measured.map(({ path, box }) => ({ path, box }));
+  return measured;
 }
 
 // The element that lays a level's children out: the parent of its first child's element (a component's slot

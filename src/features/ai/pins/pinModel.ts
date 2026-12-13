@@ -289,8 +289,6 @@ export type PinProgress =
   /** Sent, but its chat's transcript is not open in this window, so how it stands is not known here. */
   | { readonly kind: 'sent' };
 
-export type PinProgressKind = PinProgress['kind'];
-
 const WORK_CACHE = new WeakMap<ChatView, SubagentWork>();
 
 // Reading every subagent of a chat is a pass over its transcript; one pass per view serves every pin of the send.
@@ -843,11 +841,6 @@ export function commentLine(comment: string, charsMax: number): string {
   assert(charsMax >= 2, 'commentLine: room for a character and an ellipsis');
   const line = comment.trim().split('\n')[0] ?? '';
   return line.length > charsMax ? `${line.slice(0, charsMax - 1).trimEnd()}…` : line;
-}
-
-/** The sent pins of a message, by number: what PinsMessage draws. */
-export function sentPinsByNumber(pins: readonly SentPin[]): ReadonlyMap<number, SentPin> {
-  return new Map(pins.map((pin) => [pin.number, pin]));
 }
 
 // ---------------------------------------------------------------------------

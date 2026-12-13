@@ -124,8 +124,6 @@ export function createAppRepositoryPlaces(options: AppRepositoryPlaceOptions) {
   };
 }
 
-export type AppRepositoryPlaces = ReturnType<typeof createAppRepositoryPlaces>;
-
 function installedApp(projectRoot: string, id: string): AppsResult<AppSummary> {
   try {
     const app = listInstalledApps(projectRoot).find((summary) => summary.manifest.id === id);

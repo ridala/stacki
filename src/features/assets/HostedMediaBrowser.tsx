@@ -3,9 +3,12 @@
 // from their public URLs (any other file is a tile with its extension), and
 // the same gestures — upload by button or by dropping files, new folder,
 // rename on double-click, delete, and dragging a file to reorder its folder.
-// While a field asks for an asset, a click picks the file's public URL.
+// While a field asks for an asset, a click picks the file's public URL. A
+// video library keeps its videos by id, so it offers no folders, renaming,
+// replacing or reordering.
 // Every call goes through the main process, which holds the keys
 // (src/ipc/mediaHostingBridge.ts).
+import { useGrowingSlice } from '../../ui/growingSlice';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useFormat, useTranslate, useTranslateDescribed } from '../../lib/i18n/useTranslate';
 import type { MessageRef } from '../../../shared/core/i18n/messageReference';
@@ -57,8 +60,8 @@ type ListingState =
 type Renaming = { readonly entry: 'file' | 'folder'; readonly name: string };
 
 const HOSTED_DRAG = 'avb/hosted-media';
-// Files one drop may upload; the main process holds the same bound per request.
-const DROP_FILES_MAX = 100;
+// Folders and files drawn at a time; the rest draw as the list is scrolled.
+const HOSTED_BATCH = 120;
 
 interface BrowserProps {
   readonly projectPath: string;
@@ -78,6 +81,8 @@ export function HostedMediaBrowser(props: BrowserProps) {
   const { state } = browser;
   const files =
     state.kind === 'ready' ? state.listing.files.filter((file) => props.pick === undefined || hostedKindMatches(props.pick.mediaKind, file.kind)) : [];
+  const folderCount = state.kind === 'ready' ? state.listing.folders.length : 0;
+  const slice = useGrowingSlice(`${props.connection.id}/${browser.folder}`, folderCount + files.length, HOSTED_BATCH);
   return (
     <div className="panel-section grow" role="region" aria-label={translate('assets.title')}>
       <HostedHeader {...props} browser={browser} />
@@ -91,6 +96,7 @@ export function HostedMediaBrowser(props: BrowserProps) {
       )}
       <HostedCrumbs folder={browser.folder} onOpen={browser.setFolder} />
       <div
+        ref={slice.rootRef}
         className={`panel-body asset-body ${browser.dropping ? 'drop' : ''}`}
         onDragOver={(event) => {
           if (event.dataTransfer.types.includes('Files')) {
@@ -111,7 +117,8 @@ export function HostedMediaBrowser(props: BrowserProps) {
           }
         }}
       >
-        <HostedContents {...props} browser={browser} files={files} />
+        <HostedContents {...props} browser={browser} files={files} shown={slice.shown} />
+        {slice.more && <div ref={slice.sentinelRef} aria-hidden="true" />}
       </div>
       {browser.preview && <HostedPreview file={browser.preview} onClose={() => browser.setPreview(undefined)} />}
     </div>
@@ -158,6 +165,8 @@ function useHostedBrowser(props: BrowserProps) {
   };
   const names = state.kind === 'ready' ? state.listing.files.map((file) => file.name) : [];
   return {
+    // A Bunny Stream library names each video by its id and has no folders or order (bunnyStreamStore.ts).
+    fixedNames: connection.kind === 'bunnyStream',
     folder,
     setFolder: (next: string) => {
       setRenaming(undefined);
@@ -176,13 +185,7 @@ function useHostedBrowser(props: BrowserProps) {
     setPreview,
     refresh: () => void load(),
     upload: () => void run(undefined, () => pickUploadHostedMedia(target)),
-    uploadDropped: (dropped: readonly File[]) => {
-      if (dropped.length > DROP_FILES_MAX) {
-        showToast(translate('assets.drop.limit', { count: DROP_FILES_MAX }), 'error');
-        return;
-      }
-      void run(undefined, () => uploadHostedMedia(target, dropped));
-    },
+    uploadDropped: (dropped: readonly File[]) => void run(undefined, () => uploadHostedMedia(target, dropped)),
     createFolder: (name: string) => void run(undefined, () => createHostedFolder(target, name)),
     rename: (entry: Renaming, to: string) => {
       setRenaming(undefined);
@@ -223,18 +226,20 @@ function HostedHeader(props: BrowserProps & { readonly browser: Browser }) {
       titleClassName="asset-source-heading"
       actions={
         <>
+          {!browser.fixedNames && (
+            <button
+              className="ghost"
+              data-tooltip={translate('assets.header.newFolder')}
+              aria-label={translate('assets.header.newFolder')}
+              disabled={browser.busy}
+              onClick={() => browser.setNewFolder(true)}
+            >
+              <FolderPlusIcon size={14} />
+            </button>
+          )}
           <button
             className="ghost"
-            title={translate('assets.header.newFolder')}
-            aria-label={translate('assets.header.newFolder')}
-            disabled={browser.busy}
-            onClick={() => browser.setNewFolder(true)}
-          >
-            <FolderPlusIcon size={14} />
-          </button>
-          <button
-            className="ghost"
-            title={translate('assets.hosted.upload')}
+            data-tooltip={translate('assets.hosted.upload')}
             aria-label={translate('assets.hosted.upload')}
             disabled={browser.busy}
             onClick={browser.upload}
@@ -278,7 +283,7 @@ function HostedCrumbs({ folder, onOpen }: { readonly folder: string; readonly on
   );
 }
 
-function HostedContents(props: BrowserProps & { readonly browser: Browser; readonly files: readonly MediaFile[] }) {
+function HostedContents(props: BrowserProps & { readonly browser: Browser; readonly files: readonly MediaFile[]; readonly shown: number }) {
   const { browser, files } = props;
   const { state } = browser;
   const translate = useTranslate();
@@ -300,7 +305,7 @@ function HostedContents(props: BrowserProps & { readonly browser: Browser; reado
   return (
     <>
       {browser.newFolder && <NewHostedFolder browser={browser} />}
-      {folders.map((folder) => (
+      {folders.slice(0, props.shown).map((folder) => (
         <HostedFolderRow key={folder.path} name={folder.name} browser={browser} onOpen={() => browser.setFolder(folder.path)} />
       ))}
       <div
@@ -318,7 +323,7 @@ function HostedContents(props: BrowserProps & { readonly browser: Browser; reado
           }
         }}
       >
-        {files.map((file) => (
+        {files.slice(0, Math.max(0, props.shown - folders.length)).map((file) => (
           <HostedTile key={file.key} file={file} props={props} browser={browser} />
         ))}
       </div>
@@ -390,8 +395,8 @@ function HostedTile({ file, props, browser }: { readonly file: MediaFile; readon
   return (
     <div
       className={`asset-tile hosted-tile ${pick ? 'pickable' : ''} ${pick?.current === file.url ? 'selected' : ''} ${over ? 'drop-before' : ''}`}
-      draggable={!renaming && pick === undefined}
-      title={
+      draggable={!renaming && pick === undefined && !browser.fixedNames}
+      data-tooltip={
         pick ? translate('assets.tile.use', { path: file.name }) : `${file.name}${file.sizeBytes === undefined ? '' : ` · ${formatBytes(file.sizeBytes)}`}`
       }
       onDragStart={(event) => event.dataTransfer.setData(HOSTED_DRAG, file.name)}
@@ -417,7 +422,7 @@ function HostedTile({ file, props, browser }: { readonly file: MediaFile; readon
       {renaming ? (
         <NameInput name={file.name} onCommit={(value) => browser.rename(entry, value)} />
       ) : (
-        <div className="asset-name" onDoubleClick={() => browser.setRenaming(entry)}>
+        <div className="asset-name" onDoubleClick={browser.fixedNames ? undefined : () => browser.setRenaming(entry)}>
           {file.name}
         </div>
       )}
@@ -428,8 +433,12 @@ function HostedTile({ file, props, browser }: { readonly file: MediaFile; readon
           items={[
             { label: translate('assets.tile.copyLink'), icon: <CopyIcon size={13} />, onSelect: () => void copyLink(file.url, translate, props.showToast) },
             { label: translate('assets.hosted.openLink'), icon: <ExternalIcon size={13} />, onSelect: () => void openLink(file.url) },
-            { label: translate('assets.tile.replace'), icon: <UploadIcon size={13} />, onSelect: () => browser.replace(file) },
-            { label: translate('assets.hosted.rename'), icon: <PencilIcon size={13} />, onSelect: () => browser.setRenaming(entry) },
+            ...(browser.fixedNames
+              ? []
+              : [
+                  { label: translate('assets.tile.replace'), icon: <UploadIcon size={13} />, onSelect: () => browser.replace(file) },
+                  { label: translate('assets.hosted.rename'), icon: <PencilIcon size={13} />, onSelect: () => browser.setRenaming(entry) },
+                ]),
             { label: translate('assets.delete.action'), icon: <TrashIcon size={13} />, danger: true, onSelect: () => browser.remove(entry) },
           ]}
         />

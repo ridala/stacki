@@ -161,6 +161,15 @@ export const messages = {
   'styleModel.embed.card.followCanvasFollow': 'Tuval boyutunu izle (0)',
   'styleModel.embed.card.followCanvasHold': 'Tuval boyutunu izlemeyi durdur (0)',
   'styleModel.embed.card.other': 'Diğer',
+  'styleModel.embed.card.pinNamed': '{location} sabitle',
+  'styleModel.embed.card.pinRowTip': 'Sabitle: başka öğeler seçerken stiller burada yazılmaya devam eder (Shift+Enter)',
+  'styleModel.embed.card.pinnedTip': 'Stiller {location} konumuna sabitlendi. Sabitlemeyi kaldırmak için tıklayın',
+  'styleModel.embed.card.pinQueryElsewhereTip':
+    '{location} konumuna sabitlendi, ancak bu sorgu {current} içinde yazılı, bu yüzden stiller oraya gider. Sabitlemeyi kaldırmak için tıklayın',
+  'styleModel.embed.card.pinUnreachableTip':
+    '{location} konumuna sabitlendi, ancak bu konum bu seçim için stil tutamaz, bu yüzden stiller {current} konumuna gider. Sabitlemeyi kaldırmak için tıklayın',
+  'styleModel.embed.card.unpinNamed': '{location} sabitlemesini kaldır',
+  'styleModel.embed.card.unpinRowTip': 'Sabitlendi: stiller buraya gider. Sabitlemeyi kaldırmak için tıklayın (Shift+Enter)',
   'styleModel.embed.card.context': 'Stil bağlamı',
   'styleModel.embed.card.editQuery': '{query} düzenle',
   'styleModel.embed.card.fetching': 'Gömüler alınıyor…',
@@ -298,6 +307,9 @@ export const messages = {
   'styleModel.inline.branch.whenSet': '{name} ayarlı olduğunda',
   'styleModel.inline.label': 'Satır içi stiller',
   'styleModel.inline.reason.componentUnreadable': 'Bu stili yazan bileşen okunamadı.',
+  'styleModel.inline.reason.componentDrops': '{file} öğesine stil aktarmıyor, bu nedenle buradaki satır içi stil yok sayılır.',
+  'styleModel.inline.reason.componentWrites':
+    'Bu öğenin stilini {file} kendisi yazıyor, bu nedenle yalnızca bu örneğe ait bir stil kaybolur veya bileşenin stilinin yerini alır.',
   'styleModel.inline.reason.fromProp': 'Bir dal, metin yerine bir prop’tan değer veriyor, bu yüzden Ayarlar’da düzenlenir.',
   'styleModel.inline.reason.onlyChain': 'Burada yalnızca her biri bir metin veya şablon veren bir koşul zinciri düzenlenebilir.',
   'styleModel.inline.reason.rendersNothing': 'Bu style özniteliği hiçbir şey işlemiyor.',

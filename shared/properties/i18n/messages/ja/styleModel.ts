@@ -160,6 +160,15 @@ export const messages = {
   'styleModel.embed.card.followCanvasFollow': 'キャンバスのサイズに追従（0）',
   'styleModel.embed.card.followCanvasHold': 'キャンバスのサイズへの追従を停止（0）',
   'styleModel.embed.card.other': 'その他',
+  'styleModel.embed.card.pinNamed': '{location} に固定',
+  'styleModel.embed.card.pinRowTip': '固定：他の要素を選択しても、スタイルをここに書き込み続けます（Shift+Enter）',
+  'styleModel.embed.card.pinnedTip': 'スタイルは {location} に固定されています。クリックで固定を解除',
+  'styleModel.embed.card.pinQueryElsewhereTip':
+    '{location} に固定されていますが、このクエリは {current} に書かれているため、スタイルはそちらに入ります。クリックで固定を解除',
+  'styleModel.embed.card.pinUnreachableTip':
+    '{location} に固定されていますが、この選択のスタイルを保持できないため、スタイルは {current} に入ります。クリックで固定を解除',
+  'styleModel.embed.card.unpinNamed': '{location} の固定を解除',
+  'styleModel.embed.card.unpinRowTip': '固定中：スタイルはここに入ります。クリックで固定を解除（Shift+Enter）',
   'styleModel.embed.card.context': 'スタイルのコンテキスト',
   'styleModel.embed.card.editQuery': '{query}を編集',
   'styleModel.embed.card.fetching': '埋め込みを取得しています…',
@@ -298,6 +307,9 @@ export const messages = {
   'styleModel.inline.branch.whenSet': '{name}が設定されている場合',
   'styleModel.inline.label': 'インラインスタイル',
   'styleModel.inline.reason.componentUnreadable': 'このスタイルを書き出しているコンポーネントを読み込めませんでした。',
+  'styleModel.inline.reason.componentDrops': '{file} は要素にスタイルを渡さないため、ここで指定したインラインスタイルは無視されます。',
+  'styleModel.inline.reason.componentWrites':
+    'この要素のスタイルは {file} 自体が書き出しているため、このインスタンスだけのスタイルは失われるか、コンポーネントのスタイルを置き換えます。',
   'styleModel.inline.reason.fromProp': 'テキストではなくpropから値を受け取る分岐があるため、設定で編集します。',
   'styleModel.inline.reason.onlyChain': 'ここで編集できるのは、各条件がテキストまたはテンプレートを返す条件の連鎖のみです。',
   'styleModel.inline.reason.rendersNothing': 'このstyle属性は何も出力しません。',

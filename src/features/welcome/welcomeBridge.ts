@@ -4,13 +4,13 @@ import { boolean, count, list, optional, pathText, record, text } from '../../..
 import { parseIpcPayload } from '../../../shared/ipc/ipcPayloads';
 import type { Result } from '../../../shared/core/result';
 import type { CreatePackageManager } from '../../../shared/properties/packageManager';
+import type { CreateFormatter } from '../../../shared/properties/formatting/formatterRegistry';
 import { cleanError } from '../../lib/cleanError';
 import { parseAstroCopyCheck, parseAstroCopyReply, parseSiteFolderChoice, type AstroCopyRequest } from '../../../shared/ipc/astroCopy';
 import { parseFolderOpenChoice, parseFolderOpenChoices, type FolderOpenChoice } from '../../../shared/ipc/folderOpen';
 import { parseShadcnPresetReply, type StarterRequest } from '../../../shared/ipc/shadcnStarter';
 
 export type RecentProject = IpcResults['recents:list'][number];
-export type ProjectDialog = IpcResults['project:openDialog'];
 export type ParentDialog = { readonly canceled: true } | { readonly canceled: false; readonly parentPath: string };
 export type ProjectTemplate = 'basics' | 'blog' | 'starlight' | 'minimal';
 
@@ -22,6 +22,7 @@ export interface AstroProjectOptions {
   readonly git: boolean;
   readonly ai: boolean;
   readonly packageManager: CreatePackageManager;
+  readonly formatter: CreateFormatter;
 }
 
 export function parseRecentProjects(input: unknown): readonly RecentProject[] {
@@ -43,17 +44,6 @@ export function parseRefreshThumb(input: unknown): IpcResults['recents:refreshTh
     return { ok: true, ...common };
   }
   return { ok: false, error: text(value['error']), ...common };
-}
-
-export function parseProjectDialog(input: unknown): ProjectDialog {
-  const value = record(input);
-  if (boolean(value['canceled'])) {
-    return { canceled: true };
-  }
-  if (value['error'] !== undefined) {
-    return { canceled: false, error: text(value['error']) };
-  }
-  return { canceled: false, projectPath: pathText(value['projectPath']) };
 }
 
 export function parseParentDialog(input: unknown): ParentDialog {
@@ -137,6 +127,7 @@ export function createAstroProject(options: AstroProjectOptions) {
     git: options.git,
     ai: options.ai,
     packageManager: options.packageManager,
+    formatter: options.formatter,
   });
   return welcomeRequest(parseAstroResult, () => window.avb.createAstroProject(payload));
 }

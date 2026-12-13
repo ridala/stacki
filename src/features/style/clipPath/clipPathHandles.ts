@@ -1,5 +1,5 @@
 // Inset radii and sides, the handles a shape is edited by — which one a
-// drag target is, its colour, its label — and comparing shapes, points and
+// drag target is, its color, its label — and comparing shapes, points and
 // radii (ClipPath.tsx).
 
 import type { Translator } from '../../../../shared/properties/i18n/messageRef';
@@ -20,9 +20,6 @@ import {
 import { assert } from '../../../../shared/core/assert';
 import { CORNERS } from './clipPathConstants';
 import { formatPercent, formatCssUnitValue, formatCssCoordinatePoint } from './clipPathMeasure';
-
-// The most parts a box list (inset sides, corner radii) has.
-const BOX_PARTS_MAX = 4;
 
 export function makeInsetRadii(radius: number): CornerRadii {
   return {
@@ -56,7 +53,8 @@ export function formatRadiusList(values: number[]) {
 // so one rule serves both.
 export function expandBoxParts(parts: readonly string[]): readonly [string, string, string, string] {
   assert(parts.length >= 1, 'expandBoxParts: a box list has at least one part');
-  assert(parts.length <= BOX_PARTS_MAX, 'expandBoxParts: a box list has at most four parts');
+  // Four is CSS's own grammar: a box has four sides.
+  assert(parts.length <= 4, 'expandBoxParts: a box list has at most four parts');
   const first = parts[0] ?? '';
   const second = parts[1] ?? first;
   return [first, second, parts[2] ?? first, parts[3] ?? second];

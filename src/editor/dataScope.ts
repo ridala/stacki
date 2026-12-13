@@ -1,6 +1,7 @@
 // What is in scope in a page's frontmatter: marked queries, the names a
 // binding can use, and the chips a code field draws (dataSuggest.ts).
 
+import type { TemplateCodeName } from '../../shared/page/templateCodeTypes';
 import { parseDeclarations, type ImportLike, parseDestructures, looksCallable, collectionCallIn } from './dataSource';
 import type { ImportedValue } from './importedValues';
 import type { TreeNode } from './dataSample';
@@ -8,7 +9,6 @@ import type { LoopCopy } from './loopSelection';
 
 // Numbered names tried for a collection's entries before settling on `…X`: a
 // page reads a handful of collections, never dozens under one name.
-export const COLLECTION_NAME_ATTEMPTS_MAX = 50;
 
 // Stamped on the queries Stacki writes itself, so it can take them away again
 // when the last thing using them goes — and never take away one that was
@@ -98,6 +98,8 @@ export interface DataContext {
   readonly frontmatter?: string;
   readonly imports?: readonly ImportLike[];
   readonly ancestorHeads?: readonly string[];
+  /** What the enclosing loops' callbacks declare before their markup (`const label = …`), outermost first. */
+  readonly ancestorCode?: readonly TemplateCodeName[];
   readonly propsSample?: unknown;
   /**
    * The component is being edited from one instance of it on a page, and
@@ -179,6 +181,10 @@ export interface SchemaField {
   readonly default?: unknown;
   readonly shape?: readonly ShapeMember[];
   readonly shapeIsList?: boolean;
+  /** The component the prop is handed to and takes its options from (shared/properties/propForwarding.ts). */
+  readonly forwardedFrom?: string;
+  /** The declared type as written, for a prop whose value is set in code: `ImageMetadata` makes it an image. */
+  readonly typeText?: string;
 }
 
 export interface ScopeChip {
@@ -283,7 +289,8 @@ export function autoQueryName(collection: string, taken: ReadonlySet<string> = n
   if (!taken.has(base)) {
     return base;
   }
-  for (let i = 2; i < COLLECTION_NAME_ATTEMPTS_MAX; i++) {
+  // One more try than there are names taken, so one of them is free.
+  for (let i = 2; i <= taken.size + 2; i++) {
     if (!taken.has(`${base}${i}`)) {
       return `${base}${i}`;
     }

@@ -98,11 +98,6 @@ export function iterationsOf(node: Node, loopPaths: readonly string[]): PreviewI
   return found.slice(0, ITERATION_LIMITS.loopsMax);
 }
 
-/** Forgets every mark: the page was replaced. */
-export function forgetIterationMarks(): void {
-  marks = [];
-}
-
 /**
  * The passes a click names for the copy `run` of the node at `nodePath`: one per loop around it that
  * marked its passes, the loop named by its own path. Empty when no loop around the node did.

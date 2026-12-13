@@ -24,10 +24,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { assert } from '../../../shared/core/assert';
 import { toArray, toRecord } from '../../../shared/core/record';
 import { err, ok, type Result } from '../../../shared/core/result';
-import { parseChatSettings, type AiFailure, type ChatSetting } from '../../../shared/ipc/aiChat';
+import { parseChatSettings, type AiFailure, type ChatImageReply, type ChatSetting } from '../../../shared/ipc/aiChat';
 import type { AgentId } from '../../../shared/properties/ai/agentIds';
 import { AI_LIMITS } from '../../../shared/properties/ai/aiLimits';
 import { described } from './aiMessages';
+import { copyChatImages, deleteChatImages, readChatImage, saveChatImage, type KeptImage } from './chatImageStore';
 import {
   parseChatEvent,
   parseChatSection,
@@ -37,6 +38,7 @@ import {
   toSectionId,
   type ChatEvent,
   type ChatId,
+  type ChatImageId,
   type ChatList,
   type ChatSection,
   type ChatSummary,
@@ -56,8 +58,19 @@ export type TitleSource = (typeof TITLE_SOURCES)[number];
 export interface ChatRecord extends ChatSummary {
   readonly titleSource: TitleSource;
   readonly sessionId: string | undefined;
+  /**
+   * The session's last change as the agent listed it when Stacki last wrote to it or caught up with it (agentHost.ts
+   * `catchUp`): a later one was made elsewhere. Absent until then, and in records from older builds.
+   */
+  readonly sessionSeen?: SessionSeen | undefined;
   /** Settings chosen before the chat had a session, applied once it has one. */
   readonly settings: readonly ChatSetting[];
+}
+
+/** One session's last change as listed, in the agent's clock (milliseconds); a mark for another session is no mark. */
+export interface SessionSeen {
+  readonly sessionId: string;
+  readonly updatedAt: number;
 }
 
 export interface ChatIndex {
@@ -199,7 +212,17 @@ export class ChatStore {
     if (copied.length > 0) {
       this.append(projectPath, created.value.record.id, copied);
     }
+    copyChatImages(this.projectDirectory(projectPath), chat, created.value.record.id);
     return ok(created.value.record);
+  }
+
+  /** Keeps the full copy of a sent image for `chat`; undefined when it could not be kept (chatImageStore.ts). */
+  saveImage(projectPath: string, chat: ChatId, image: KeptImage): ChatImageId | undefined {
+    return saveChatImage(this.projectDirectory(projectPath), toChatId(chat), image);
+  }
+
+  readImage(projectPath: string, chat: ChatId, image: ChatImageId): ChatImageReply | undefined {
+    return readChatImage(this.projectDirectory(projectPath), toChatId(chat), image);
   }
 
   delete(projectPath: string, chat: ChatId): void {
@@ -208,6 +231,7 @@ export class ChatStore {
     const directory = this.projectDirectory(projectPath);
     fs.rmSync(path.join(directory, 'chats', `${chat}.jsonl`), { force: true });
     fs.rmSync(path.join(directory, 'reviews', `${chat}.json`), { force: true });
+    deleteChatImages(directory, toChatId(chat));
     assert(!fs.existsSync(path.join(directory, 'chats', `${chat}.jsonl`)), 'delete: the transcript is gone');
   }
 
@@ -405,7 +429,23 @@ function withSession(summary: ChatSummary, entry: unknown): ChatRecord {
     settings = []; // Lost settings only mean the agent's own defaults.
   }
   const titleSource = parseTitleSource(toRecord(entry)?.['titleSource']);
-  return { ...summary, titleSource, sessionId: typeof session === 'string' && session.length <= AI_LIMITS.idCharsMax ? session : undefined, settings };
+  const sessionId = typeof session === 'string' && session.length <= AI_LIMITS.idCharsMax ? session : undefined;
+  const sessionSeen = parseSessionSeen(toRecord(entry)?.['sessionSeen']);
+  return { ...summary, titleSource, sessionId, ...(sessionSeen === undefined ? {} : { sessionSeen }), settings };
+}
+
+/** A stored mark; a missing or damaged one is none, which only costs one catch-up that finds nothing new. */
+export function parseSessionSeen(input: unknown): SessionSeen | undefined {
+  const record = toRecord(input);
+  const sessionId = record?.['sessionId'];
+  const updatedAt = record?.['updatedAt'];
+  if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > AI_LIMITS.idCharsMax) {
+    return undefined;
+  }
+  if (typeof updatedAt !== 'number' || !Number.isSafeInteger(updatedAt) || updatedAt < 0) {
+    return undefined;
+  }
+  return { sessionId, updatedAt };
 }
 
 /** A stored title source; a missing or unknown one is 'first-line', so a record from an older build keeps working. */
@@ -615,6 +655,8 @@ export function forkRecord(
     unread: false,
     forkOf: source.id,
     sessionId: undefined,
+    // The fork gets a session of its own; the original's mark says nothing about it.
+    sessionSeen: undefined,
   };
   const next = normalizeIndex({ ...index, chats: [...index.chats, record] });
   const stored = next.chats.find((candidate) => candidate.id === id);

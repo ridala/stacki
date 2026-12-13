@@ -9,13 +9,16 @@ import type { CmsConnectionStore } from '../content/cmsConnectionStore';
 import type { SanityLogin } from '../content/sanityLogin';
 import type { CmsCheckRequest, CmsCheckResult, CmsSaveResult } from '../../shared/properties/cmsConnections';
 import type { RemoteResult } from '../../shared/properties/cmsRemote';
+import { wireRemoteDocument } from '../../shared/properties/cmsRemoteTypeWire';
 import { cmsFailureMessage, cmsFailureProblem, cmsRemoteService } from '../content/cmsRemoteService';
+import { withStudioTypes } from '../content/sanityStudioTypes';
 import { fetchLinkPreview } from '../content/linkPreview';
 import { forgetPayloadSession, PayloadError } from '../content/payloadClient';
 import { checkPayload, payloadTargetOf } from '../content/payloadAccess';
 import { clearPayloadSchemas } from '../content/payloadSchema';
 import { payloadRemoteService } from '../content/payloadService';
 import { IMAGE_EXTENSIONS, SANITY_UPLOAD_BYTES_MAX } from '../content/sanityUpload';
+import { readSanitySite } from '../content/sanitySite';
 import { translateMain } from '../lib/mainLocale';
 import { described } from '../../shared/properties/i18n/messageRef';
 
@@ -65,6 +68,8 @@ export function registerCmsConnectionHandlers(
   });
   host.ipcMain.handle('cmsConnections:check', (_event, input) => checkConnection(store, root(input.projectPath), input.request));
   host.ipcMain.handle('cmsConnections:sanityLogin', (_event, input) => login.request(root(input.projectPath), input.request));
+  // What the site's own files say about Sanity, for the CMS panel before any connection: no network, no key.
+  host.ipcMain.handle('cmsConnections:sanitySite', (_event, input) => readSanitySite(root(input.projectPath)));
   registerCmsRemoteHandlers(host, store, root);
   // A video link's card in a CMS field; the payload parser admits video host links only.
   host.ipcMain.handle('cmsRemote:linkPreview', (_event, input) => remote(() => fetchLinkPreview(input.url)));
@@ -83,12 +88,26 @@ function registerCmsRemoteHandlers(host: Pick<MainHost, 'ipcMain' | 'showOpenDia
   ipcMain.handle('cmsRemote:create', (_event, input) => remote(() => service(input.projectPath, input.connectionId).create(input.collection)));
   ipcMain.handle('cmsRemote:delete', (_event, input) => remote(() => service(input.projectPath, input.connectionId).remove(input.ids)));
   ipcMain.handle('cmsRemote:move', (_event, input) => remote(() => service(input.projectPath, input.connectionId).move(input.move)));
-  ipcMain.handle('cmsRemote:document', (_event, input) => remote(() => service(input.projectPath, input.connectionId).document(input.id)));
-  ipcMain.handle('cmsRemote:template', (_event, input) => remote(() => service(input.projectPath, input.connectionId).template(input.collection)));
-  ipcMain.handle('cmsRemote:write', (_event, input) => remote(() => service(input.projectPath, input.connectionId).write(input.write)));
-  ipcMain.handle('cmsRemote:act', (_event, input) => remote(() => service(input.projectPath, input.connectionId).act(input.id, input.action)));
+  ipcMain.handle('cmsRemote:document', (_event, input) =>
+    remote(() => service(input.projectPath, input.connectionId).document(input.id).then(wireRemoteDocument)),
+  );
+  ipcMain.handle('cmsRemote:template', (_event, input) =>
+    remote(() => service(input.projectPath, input.connectionId).template(input.collection).then(wireRemoteDocument)),
+  );
+  ipcMain.handle('cmsRemote:write', (_event, input) =>
+    remote(() => service(input.projectPath, input.connectionId).write(input.write).then(wireRemoteDocument)),
+  );
+  ipcMain.handle('cmsRemote:act', (_event, input) =>
+    remote(() =>
+      service(input.projectPath, input.connectionId)
+        .act(input.id, input.action)
+        .then((document) => document && wireRemoteDocument(document)),
+    ),
+  );
   ipcMain.handle('cmsRemote:history', (_event, input) => remote(() => service(input.projectPath, input.connectionId).history(input.id)));
-  ipcMain.handle('cmsRemote:restore', (_event, input) => remote(() => service(input.projectPath, input.connectionId).restore(input.id, input.revision)));
+  ipcMain.handle('cmsRemote:restore', (_event, input) =>
+    remote(() => service(input.projectPath, input.connectionId).restore(input.id, input.revision).then(wireRemoteDocument)),
+  );
   ipcMain.handle('cmsRemote:references', (_event, input) => remote(() => service(input.projectPath, input.connectionId).references(input.types)));
   // The person picks the file in the system dialog; a cancel is no asset, not a failure.
   ipcMain.handle('cmsRemote:upload', (_event, input) =>
@@ -130,11 +149,12 @@ function connectionService(store: CmsConnectionStore, root: (projectPath: string
     if (connection.kind === 'payload') {
       return payloadRemoteService(payloadTargetOf(connection, token), { named: connection.collections });
     }
-    return cmsRemoteService(project, {
+    const sanity = cmsRemoteService(project, {
       projectId: connection.projectId,
       dataset: connection.dataset,
       token,
     });
+    return withStudioTypes(sanity, project);
   };
 }
 

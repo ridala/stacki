@@ -2,9 +2,9 @@ import { useTranslate } from '../../lib/i18n/useTranslate';
 import Popup from '../../ui/Popup';
 import React, { useState } from 'react';
 import { BOUNDARY_LIMITS } from '../../../shared/core/boundary';
-import { assert } from '../../../shared/core/assert';
 import { buildCommitSubject, COMMIT_CONVENTION_NONE, type CommitConvention } from './commitType';
 import { CommitSubjectPreview } from './CommitTypePicker';
+import { useGrowingSlice } from '../../ui/growingSlice';
 
 export interface SwitchBranchProps {
   readonly from: string;
@@ -22,7 +22,6 @@ export interface SwitchBranchProps {
 // both reasonable, and picking one silently is how the edits ended up on the
 // wrong branch in the first place.
 export default function SwitchBranchModal(props: SwitchBranchProps) {
-  assert(props.files.length <= BOUNDARY_LIMITS.itemsMax, 'Branch switch: file limit exceeded');
   const [message, setMessage] = useState('');
   return <SwitchBranchBody {...props} message={message} setMessage={setMessage} />;
 }
@@ -104,10 +103,14 @@ function SwitchBranchFooter({
       <button onClick={onCancel} disabled={working}>
         {translate('ui.cancel')}
       </button>
-      <button onClick={() => onCommitFirst(message.trim() || `Update ${from}`)} disabled={working} title={translate('git.switch.commitFirstTitle', { from })}>
+      <button
+        onClick={() => onCommitFirst(message.trim() || `Update ${from}`)}
+        disabled={working}
+        data-tooltip={translate('git.switch.commitFirstTitle', { from })}
+      >
         {translate('git.switch.commitFirst')}
       </button>
-      <button className="primary" disabled={working} onClick={onLeaveHere} title={translate('git.switch.leaveTitle', { from })}>
+      <button className="primary" disabled={working} onClick={onLeaveHere} data-tooltip={translate('git.switch.leaveTitle', { from })}>
         {translate('git.switch.leave', { from })}
       </button>
     </div>
@@ -115,19 +118,16 @@ function SwitchBranchFooter({
 }
 
 function SwitchBranchFiles({ files }: Pick<SwitchBranchProps, 'files'>) {
-  const translate = useTranslate();
-  assert(files.length <= BOUNDARY_LIMITS.itemsMax, 'Branch switch: file limit exceeded');
-  const shown = files.slice(0, 5);
-  const rest = files.length - shown.length;
-  if (shown.length === 0) {
+  const slice = useGrowingSlice('dirty', files.length, 100);
+  if (files.length === 0) {
     return undefined;
   }
   return (
-    <ul className="dirty-files">
-      {shown.map((file) => (
+    <ul className="dirty-files" ref={slice.rootRef}>
+      {files.slice(0, slice.shown).map((file) => (
         <li key={file}>{file}</li>
       ))}
-      {rest > 0 && <li className="more">{translate('git.switch.more', { count: rest })}</li>}
+      {slice.more && <li ref={slice.sentinelRef} aria-hidden="true" />}
     </ul>
   );
 }

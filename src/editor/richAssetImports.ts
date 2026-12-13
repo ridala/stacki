@@ -8,9 +8,9 @@
 import { assert } from '../../shared/core/assert';
 import { LIMITS } from '../../shared/core/limits';
 import type { Attr, ImportDecl } from '../../shared/page/pageNode';
+import { IMAGE_FILE, VIDEO_FILE, renderedAssetPath } from '../../shared/page/renderedAssetPath';
 
-const IMAGE_FILE = /\.(png|jpe?g|webp|avif|gif|svg|tiff?)$/i;
-const VIDEO_FILE = /\.(mp4|webm|mov|m4v|ogv)$/i;
+export { renderedAssetPath };
 /** The elements whose `src` may name a file of the project. */
 const MEDIA_TAGS: ReadonlySet<string> = new Set(['img', 'video', 'source']);
 
@@ -58,19 +58,6 @@ function shownAddress(expression: string, scope: AssetScope): string | undefined
   const path = entry === undefined ? undefined : importedAssetPath(entry.path, scope.directory);
   // An image's import is its metadata and is read through `.src`; any other file's import is the address itself.
   return path !== undefined && IMAGE_FILE.test(path) === (match[2] !== undefined) ? path : undefined;
-}
-
-/** The address the preview renders for a project file, without the development server's own query and prefix. */
-export function renderedAssetPath(address: string): string {
-  const path = address.split(/[?#]/)[0] ?? '';
-  if (!IMAGE_FILE.test(path) && !VIDEO_FILE.test(path)) {
-    return address;
-  }
-  if (path.startsWith('/src/')) {
-    return path;
-  }
-  const at = path.startsWith('/@fs/') ? path.lastIndexOf('/src/') : -1;
-  return at < 0 ? address : path.slice(at);
 }
 
 /** Content as the file holds it, with each imported media `src` shown as its path: what the rich text view reads. */
@@ -237,9 +224,6 @@ export function unusedAddedImports(
   return new Set(unused.map((entry) => entry.name));
 }
 
-// How many numbered names are tried before giving up.
-const BINDING_SUFFIX_MAX = 100;
-
 // A readable name for the import, from the file's: `lumos-background.svg` is `lumosBackground`.
 function freeBinding(path: string, taken: ReadonlySet<string>): string {
   const file = (path.split('/').pop() ?? '').replace(/\.[^.]+$/, '');
@@ -250,7 +234,8 @@ function freeBinding(path: string, taken: ReadonlySet<string>): string {
     .join('')
     .slice(0, 48);
   const wanted = joined === '' ? 'asset' : /^\d/.test(joined) ? `asset${joined}` : joined;
-  for (let suffix = 1; suffix <= BINDING_SUFFIX_MAX; suffix++) {
+  // One more number than there are names it could collide with: one of them is free.
+  for (let suffix = 1; suffix <= taken.size + RESERVED.size + 1; suffix++) {
     const candidate = suffix === 1 ? wanted : `${wanted}${suffix}`;
     if (!taken.has(candidate) && !RESERVED.has(candidate)) {
       return candidate;

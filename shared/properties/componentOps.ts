@@ -13,17 +13,11 @@
 import { assert } from '../core/assert';
 import { record } from '../core/boundary';
 import { parseComponentPath, type ComponentRule } from './componentAccess';
-import { DEFAULT_LIMITS, type ComponentDefaults, type ComponentRecipe, type RecipeChild } from './componentDefaults';
+import { RECIPE_WALK_LIMITS, type ComponentDefaults, type ComponentRecipe, type RecipeChild } from './componentDefaults';
 
 export const COMPONENT_OP_LIMITS = {
   /** Names tried for a copy (`FooCopy`, `FooCopy2`, ...) before the operation gives up. */
   copyNameAttemptsMax: 1000,
-  /** Files in a folder that can be copied or deleted in one operation. */
-  folderFilesMax: 256,
-  /** Folders deep a copied or deleted folder may nest. */
-  folderDepthMax: 8,
-  /** Text bytes in a folder that can be copied or deleted in one operation. */
-  folderBytesMax: 4_194_304,
   /** A folder of at least this many files is confirmed before it is copied ("more than 5"). */
   folderConfirmFilesMin: 6,
   /** Deletions whose undo main keeps at once; the oldest is forgotten past this. */
@@ -122,7 +116,6 @@ export function copyName(stem: string, isTaken: (candidate: string) => boolean):
 /** What deleting `file` removes from component defaults: its recipe, and every nested reference to it. */
 export function dropDefaultsFor(config: ComponentDefaults, owns: (file: string) => boolean): ComponentDefaults {
   assert(config.version === 1, 'Cleanup reads the current recipe format');
-  assert(Object.keys(config.components).length <= DEFAULT_LIMITS.componentsMax, 'Cleanup starts from bounded parsed configuration');
   const kept = Object.entries(config.components).filter(([file]) => !owns(file));
   const cleaned = kept.map(([file, recipe]) => [file, withoutChildren(recipe, 0, owns)] as const);
   assert(cleaned.length <= Object.keys(config.components).length, 'Cleanup never adds a recipe');
@@ -130,7 +123,7 @@ export function dropDefaultsFor(config: ComponentDefaults, owns: (file: string) 
 }
 
 function withoutChildren(recipe: ComponentRecipe, depth: number, owns: (file: string) => boolean): ComponentRecipe {
-  assert(depth <= DEFAULT_LIMITS.depthMax, 'Recipe nesting is bounded by the recipe parser');
+  assert(depth <= RECIPE_WALK_LIMITS.depthMax, 'Cleanup follows the stored nesting');
   if (recipe.children === undefined) {
     return recipe;
   }

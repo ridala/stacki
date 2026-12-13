@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { isFileLoadingAllowed, normalizePath, resolveConfig } from 'vite';
+import { isFileServingAllowed, normalizePath, resolveConfig } from 'vite';
 import { draftDependencyRoot, writeStudioConfig } from '../scripts/workspace';
 
 test('linked dependencies extend the detected Vite workspace without admitting the source project', async (context) => {
@@ -18,10 +18,10 @@ test('linked dependencies extend the detected Vite workspace without admitting t
   assert.equal(dependencyRoot, dependencies);
   const vite = await resolveStudioVite(workspace, packageRoot, dependencyRoot);
   assert.equal(vite.server.fs.strict, true);
-  assert.equal(isFileLoadingAllowed(vite, normalizePath(path.join(workspaceRoot, 'shared.js'))), true);
-  assert.equal(isFileLoadingAllowed(vite, normalizePath(path.join(dependencies, 'renderer', 'client.js'))), true);
-  assert.equal(isFileLoadingAllowed(vite, normalizePath(path.join(dependencies, '.env'))), false);
-  assert.equal(isFileLoadingAllowed(vite, normalizePath(path.join(source, 'private.js'))), false);
+  assert.equal(isFileServingAllowed(vite, normalizePath(path.join(workspaceRoot, 'shared.js'))), true);
+  assert.equal(isFileServingAllowed(vite, normalizePath(path.join(dependencies, 'renderer', 'client.js'))), true);
+  assert.equal(isFileServingAllowed(vite, normalizePath(path.join(dependencies, '.env'))), false);
+  assert.equal(isFileServingAllowed(vite, normalizePath(path.join(source, 'private.js'))), false);
 });
 
 test('linked dependencies extend only the custom allow list and retain its deny rules and plugins', async (context) => {
@@ -35,10 +35,10 @@ test('linked dependencies extend only the custom allow list and retain its deny 
   const vite = await resolveStudioVite(workspace, packageRoot, await draftDependencyRoot(workspace, source));
   assert.ok(vite.plugins.some((plugin) => plugin.name === 'project-plugin'));
   assert.equal(vite.server.fs.strict, true);
-  assert.equal(isFileLoadingAllowed(vite, normalizePath(path.join(workspaceRoot, 'assets', 'shared.js'))), true);
-  assert.equal(isFileLoadingAllowed(vite, normalizePath(path.join(workspaceRoot, 'unlisted.js'))), false);
-  assert.equal(isFileLoadingAllowed(vite, normalizePath(path.join(dependencies, 'renderer', 'client.js'))), true);
-  assert.equal(isFileLoadingAllowed(vite, normalizePath(path.join(dependencies, 'renderer', 'client.private.js'))), false);
+  assert.equal(isFileServingAllowed(vite, normalizePath(path.join(workspaceRoot, 'assets', 'shared.js'))), true);
+  assert.equal(isFileServingAllowed(vite, normalizePath(path.join(workspaceRoot, 'unlisted.js'))), false);
+  assert.equal(isFileServingAllowed(vite, normalizePath(path.join(dependencies, 'renderer', 'client.js'))), true);
+  assert.equal(isFileServingAllowed(vite, normalizePath(path.join(dependencies, 'renderer', 'client.private.js'))), false);
 });
 
 test('an explicit empty allow list and disabled strict mode keep the project settings', async (context) => {

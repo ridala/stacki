@@ -5,7 +5,7 @@
 //
 // A paste inside the file it was copied from is the ordinary paste, untouched.
 
-import { useCallback } from 'react';
+import { createElement, useCallback } from 'react';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { preflightVerdict } from '../../../shared/engine/preflight';
 import { preflightRefusalText } from '../../../shared/ipc/preflightMessages';
@@ -20,6 +20,7 @@ import type { NewStyleTagSettings } from '../../../shared/properties/newStyleTag
 import { rebaseProjectImport } from '../../ipc/appBridge';
 import { choiceDialog, confirmDialog } from '../../ui/ConfirmDialog';
 import { reportActionToast } from '../../ui/errorNotices';
+import { toastTicket, type ToastTicket } from '../../ui/toastRelevance';
 import type { NodeClipboard } from '../appTypes';
 import type { ScanComponent } from '../../../shared/properties/projectScan';
 import type { Translator } from '../../lib/i18n/localeContext';
@@ -99,11 +100,13 @@ export function useContextPaste(
         reportActionToast(preflightRefusalText(verdict.error.findings, translate), 'error', []);
         return 'handled';
       }
+      // Taken before the edit, so the paste is the one edit its summary explains (toastRelevance.ts).
+      const ticket = toastTicket();
       if (!commitEdit(gesture)) {
         return 'handled';
       }
       setSelectedId(bundle.node.id);
-      announce(bundle, translate, undo);
+      announce(bundle, translate, ticket, undo);
       return 'handled';
     },
     [commitEdit, insertables, pageStateRef, projectRef, resolveImportPath, setSelectedId, translate, undo],
@@ -171,26 +174,34 @@ async function instanceBundle(name: string, context: ChoiceContext): Promise<Pas
   };
 }
 
-// The summary toast, with Undo and What changed.
-function announce(bundle: PasteBundle, translate: Translator, undo: () => Promise<void>): void {
+// The summary toast, with Undo and What changed. Its Undo is the history's, so the toast leaves once the paste's step is
+// undone or redone or another edit lands: Undo would then take back something else. The paste selects what it pasted,
+// so a new selection keeps it.
+function announce(bundle: PasteBundle, translate: Translator, ticket: ToastTicket, undo: () => Promise<void>): void {
   const summary = pasteSummary(bundle.changes, translate);
   if (summary === undefined) {
     return;
   }
   const lines = pasteChangeLines(bundle.changes, translate);
-  reportActionToast(summary, 'info', [
-    { label: translate('editor.paste.undo'), run: () => undo() },
-    {
-      label: translate('editor.paste.whatChanged'),
-      run: async () => {
-        await confirmDialog({
-          title: translate('editor.paste.whatChangedTitle'),
-          body: lines.map((line) => `• ${line}`).join('\n'),
-          cancelLabel: translate('ui.close'),
-        });
+  reportActionToast(
+    summary,
+    'info',
+    [
+      { label: translate('editor.paste.undo'), run: () => undo() },
+      {
+        label: translate('editor.paste.whatChanged'),
+        run: async () => {
+          await confirmDialog({
+            title: translate('editor.paste.whatChangedTitle'),
+            // Every change is listed; a long list scrolls inside the dialog rather than running off the window.
+            body: createElement('div', { className: 'paste-changes' }, lines.map((line) => `• ${line}`).join('\n')),
+            cancelLabel: translate('ui.close'),
+          });
+        },
       },
-    },
-  ]);
+    ],
+    { binding: { ticket, editsOwn: 1, selection: 'keep' } },
+  );
 }
 
 /** The scope's default for new style tags, read fresh; the last value the Style panel read when the file cannot be. */

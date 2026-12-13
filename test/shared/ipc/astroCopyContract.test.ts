@@ -15,8 +15,10 @@ import {
   parseAstroCopyReply,
   parseAstroCopyRequest,
   parseSiteFolderChoice,
+  NESTED_SITE_LIMITS,
   shortenLocation,
 } from '#dist/shared/ipc/astroCopy.js';
+import { parseCloneResult } from '#dist/shared/ipc/githubRepository.js';
 import { parseIpcPayload } from '#dist/shared/ipc/ipcPayloads.js';
 
 const request = { sourcePath: '/Users/me/Sites/shop', parentPath: '/Users/me/Sites', name: 'shop-astro' };
@@ -84,13 +86,69 @@ test('a location is shown from home as ~, and a deep one by its last folders', (
 
 test('every folder choice parses, and an unknown kind or a relative path is refused', () => {
   const plain = { kind: 'plainWebsite', sourcePath: '/s/shop', parentPath: '/s', name: 'shop-astro', homePath: '/Users/me' };
+  const workspace = {
+    kind: 'workspace',
+    workspaceRoot: '/s/mono',
+    apps: [{ name: 'web', relativePath: 'apps/web', projectPath: '/s/mono/apps/web' }],
+  };
   assert.deepEqual(parseSiteFolderChoice({ kind: 'canceled' }), { kind: 'canceled' });
   assert.deepEqual(parseSiteFolderChoice({ kind: 'astro', projectPath: '/s/site' }), { kind: 'astro', projectPath: '/s/site' });
+  assert.deepEqual(parseSiteFolderChoice(workspace), workspace);
   assert.deepEqual(parseSiteFolderChoice(plain), plain);
-  assert.deepEqual(parseSiteFolderChoice({ kind: 'notWebsite', folderPath: '/s/notes' }), { kind: 'notWebsite', folderPath: '/s/notes' });
+  const neither = { kind: 'notWebsite', folderPath: '/s/notes', searched: 'part' };
+  assert.deepEqual(parseSiteFolderChoice(neither), neither);
+  assert.throws(() => parseSiteFolderChoice({ kind: 'notWebsite', folderPath: '/s/notes' }), /SiteSearchReach/);
   assert.throws(() => parseSiteFolderChoice({ kind: 'astro', projectPath: 'site' }), /absolute/);
+  assert.throws(() => parseSiteFolderChoice({ kind: 'workspace', workspaceRoot: '/s/mono', apps: [] }), /at least one/);
+  assert.throws(
+    () =>
+      parseSiteFolderChoice({
+        kind: 'workspace',
+        workspaceRoot: '/s/mono',
+        apps: [{ name: 'web', relativePath: '../web', projectPath: '/s/mono/apps/web' }],
+      }),
+    /relative/,
+  );
+  assert.throws(
+    () =>
+      parseSiteFolderChoice({
+        kind: 'workspace',
+        workspaceRoot: '/s/mono',
+        apps: [
+          { name: 'web', relativePath: 'apps/web', projectPath: '/s/mono/apps/web' },
+          { name: 'web2', relativePath: 'apps/web', projectPath: '/s/mono/apps/web' },
+        ],
+      }),
+    /duplicate/,
+  );
   assert.throws(() => parseSiteFolderChoice({ ...plain, name: 'a/b' }), /Name/);
   assert.throws(() => parseSiteFolderChoice({ kind: 'error' }), /unknown value/);
+});
+
+test('websites inside a folder parse with their bounds, and a path outside the folder is refused', () => {
+  const found = { projectPath: '/s/mono/apps/web', relative: 'apps/web', name: 'web' };
+  const unnamed = { projectPath: '/s/mono/site', relative: 'site', name: undefined };
+  const nested = { kind: 'nestedSites', folderPath: '/s/mono', sites: [found, unnamed], searched: 'part', instead: { kind: 'nothing' } };
+  assert.deepEqual(parseSiteFolderChoice(nested), nested);
+  const copy = { ...nested, instead: { kind: 'plainWebsite', offer: { sourcePath: '/s/mono', parentPath: '/s', name: 'mono-astro', homePath: '/s' } } };
+  assert.deepEqual(parseSiteFolderChoice(copy), copy);
+  assert.deepEqual(parseSiteFolderChoice({ ...nested, instead: { kind: 'openFolder' } }), { ...nested, instead: { kind: 'openFolder' } });
+  const refused = (change: Readonly<Record<string, unknown>>, message: RegExp) => assert.throws(() => parseSiteFolderChoice({ ...nested, ...change }), message);
+  refused({ sites: [] }, /at least one/);
+  // Every site found is offered, however many a monorepo holds.
+  assert.deepEqual(parseSiteFolderChoice({ ...nested, sites: Array.from({ length: 500 }, () => found) }), {
+    ...nested,
+    sites: Array.from({ length: 500 }, () => found),
+  });
+  refused({ sites: [{ ...found, projectPath: '/s/other' }] }, /inside the picked folder/);
+  refused({ sites: [{ ...found, projectPath: '/s/mono' }] }, /inside the picked folder/);
+  refused({ sites: [{ ...found, projectPath: '/s/mono-old/web' }] }, /inside the picked folder/);
+  refused({ sites: [{ ...found, relative: '../web' }] }, /below the picked one/);
+  refused({ sites: [{ ...found, name: 'x'.repeat(NESTED_SITE_LIMITS.nameCharsMax + 1) }] }, /package name/);
+  refused({ searched: 'some' }, /SiteSearchReach/);
+  refused({ instead: { kind: 'delete' } }, /unknown value/);
+  assert.deepEqual(parseCloneResult({ canceled: false, nested }), { canceled: false, nested });
+  assert.throws(() => parseCloneResult({ canceled: false, nested: { kind: 'astro', projectPath: '/s/mono' } }), /unknown value/);
 });
 
 test('a check reply is a target or a known problem', () => {
@@ -114,8 +172,6 @@ test('a create reply carries the project and its report, or one of the failures 
   assert.deepEqual(parseAstroCopyReply({ ok: true, value: created }), { ok: true, value: created });
   const failures = [
     { code: 'not-plain-website' },
-    { code: 'too-many-files', limit: 20000 },
-    { code: 'too-many-bytes', limit: 4294967296 },
     { code: 'file-too-large', limit: 10, file: 'video.mp4' },
     { code: 'package-manager-missing', manager: 'pnpm' },
     { code: 'copy-failed', detail: 'ENOSPC' },
@@ -124,7 +180,7 @@ test('a create reply carries the project and its report, or one of the failures 
   for (const failure of failures) {
     assert.deepEqual(parseAstroCopyReply({ ok: false, error: failure }), { ok: false, error: failure });
   }
-  assert.throws(() => parseAstroCopyReply({ ok: false, error: { code: 'too-many-files' } }), /Expected number/);
+  assert.throws(() => parseAstroCopyReply({ ok: false, error: { code: 'file-too-large', file: 'a' } }), /Expected number/);
   assert.throws(() => parseAstroCopyReply({ ok: false, error: { code: 'package-manager-missing', manager: 'deno' } }), /unknown value/);
   assert.throws(() => parseAstroCopyReply({ ok: false, error: { code: 'exploded' } }), /unknown value/);
   assert.throws(() => parseAstroCopyReply({ ok: true, value: { ...created, keptAsFilesCount: 0 } }), /fewer than listed/);

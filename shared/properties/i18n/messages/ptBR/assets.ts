@@ -48,6 +48,7 @@ export const messages = {
   'assets.connect.bunny.noZones': 'Esta conta ainda não tem zonas de armazenamento.',
   'assets.connect.bunny.open': 'Abrir minha chave de API do Bunny',
   'assets.connect.bunny.publicLabel': 'URL da pull zone',
+  'assets.connect.cdnHost': 'Nome do host da CDN',
   'assets.connect.checking': 'Verificando a conexão…',
   'assets.connect.connecting': 'Conectando…',
   'assets.connect.edit': 'Editar {label}',
@@ -56,11 +57,15 @@ export const messages = {
   'assets.connect.falkenstein': 'Falkenstein (de, principal)',
   'assets.connect.hint.bunny':
     'A senha da zona de armazenamento fica em Storage → sua zona → FTP & API Access. A URL da pull zone é o endereço da CDN conectado à zona (Pull zones → sua zona → Hostnames).', // review
+  'assets.connect.hint.bunnyStream':
+    'No Bunny, abra Stream → sua biblioteca → API. Copie o ID da biblioteca, o nome do host da CDN e a chave de API. Ative o MP4 fallback em Encoding para que o link de um vídeo toque em qualquer navegador.',
   'assets.connect.hint.r2':
     'Crie um token de API do R2 com Object Read & Write para este bucket (R2 → Manage API tokens). A URL pública é a URL pública de desenvolvimento do bucket ou o domínio personalizado dele (R2 → bucket → Settings).', // review
   'assets.connect.hint.s3':
     'Qualquer host que fale a API do S3: AWS S3, Backblaze B2, DigitalOcean Spaces, Wasabi, MinIO. A URL pública é de onde os arquivos do bucket são servidos.', // review
   'assets.connect.host': 'Host', // same
+  'assets.connect.libraryId': 'ID da biblioteca',
+  'assets.connect.libraryKey': 'Chave de API da biblioteca',
   'assets.connect.looking': 'Procurando…',
   'assets.connect.name': 'Nome',
   'assets.connect.publicUrl': 'URL pública',
@@ -119,14 +124,27 @@ export const messages = {
   'assets.error.storageRemoveFailed': 'Não foi possível remover o recurso armazenado anterior',
   'assets.error.storageSaveFailed': 'Não foi possível salvar o recurso no armazenamento permanente',
   'assets.error.tooBig': 'O recurso excede {size} MB',
-  'assets.error.tooLarge': 'Esse arquivo é grande demais para editar no app (mais de 5 MB).',
   'assets.error.uploadMax': 'Envie no máximo {count} arquivos por vez.',
+  'assets.filter.all': 'Todos os tipos',
+  'assets.filter.audio': 'Áudio',
+  'assets.filter.document': 'Documentos',
+  'assets.filter.font': 'Fontes',
+  'assets.filter.image': 'Imagens',
+  'assets.filter.label': 'Tipo: {kind}',
+  'assets.filter.menu': 'Filtrar por tipo',
+  'assets.filter.other': 'Outros arquivos',
+  'assets.filter.vector': 'SVGs', // same
+  'assets.filter.video': 'Vídeos',
+  'assets.flat.pathTitle': '{path} · Para mover este arquivo, mude para Por pasta',
+  'assets.flat.truncated': 'Mostrando os primeiros {shown} de {total} recursos',
   'assets.folderName': 'Nome da pasta',
   'assets.header.newFolder': 'Nova pasta',
+  'assets.header.newFolderFlat': 'Mude para Por pasta para adicionar uma pasta',
   'assets.header.openFirst': 'Abra public/ ou src/ primeiro',
   'assets.header.select': 'Selecionar',
   'assets.header.selectTitle': 'Selecione recursos para comprimir ou excluir juntos',
   'assets.header.upload': 'Enviar recursos',
+  'assets.header.uploadTo': 'Enviar para {folder}',
   'assets.hosted.deleteFileBody':
     'O arquivo é excluído do host e tudo que aponta para ele deixa de encontrá-lo. Os hosts não têm lixeira, então isso não pode ser desfeito.', // review
   'assets.hosted.deleteFolderBody': 'A pasta e tudo que há nela são excluídos do host. Os hosts não têm lixeira, então isso não pode ser desfeito.',
@@ -146,6 +164,7 @@ export const messages = {
   'assets.input.key.paste': '{what}: campo obrigatório.',
   'assets.input.key.printable': '{what}: apenas caracteres imprimíveis em uma linha.', // review
   'assets.input.label': 'O nome de uma conexão tem de 1 a {max} caracteres.',
+  'assets.input.libraryId': 'O ID de uma biblioteca é o número que o Bunny mostra em Stream → API.',
   'assets.input.region': 'Uma região é formada por letras minúsculas, dígitos e hifens, p. ex. us-east-1.',
   'assets.input.secret.bunny': 'O Bunny Storage usa a senha da sua zona de armazenamento.',
   'assets.input.secret.keyPair': 'Este host usa um ID de chave de acesso e uma chave de acesso secreta.',
@@ -187,9 +206,13 @@ export const messages = {
   'assets.pick.audio': 'Escolha um arquivo de áudio',
   'assets.pick.file': 'Escolha um arquivo',
   'assets.pick.image': 'Escolha uma imagem',
+  'assets.pick.replacing': 'Substituindo {name}',
   'assets.pick.video': 'Escolha um vídeo',
   'assets.provider.s3': 'Compatível com S3',
   'assets.request.failed': 'A solicitação de mídia falhou.',
+  'assets.scope.all': 'Todos os recursos',
+  'assets.scope.folders': 'Por pasta',
+  'assets.scope.label': 'Mostrar recursos',
   'assets.search.noMatch': 'Nenhum recurso corresponde',
   'assets.search.placeholder': 'Buscar recursos',
   'assets.selection.all': 'Todos os recursos',
@@ -211,6 +234,7 @@ export const messages = {
   'assets.selection.selectAll': 'Selecionar todos os recursos',
   'assets.selection.selectAllTitle': 'Selecionar tudo',
   'assets.selection.wait': 'Aguarde o lote atual terminar',
+  'assets.sort.folder': 'Pasta',
   'assets.sort.label': 'Ordem: {sort}',
   'assets.sort.largest': 'Maiores primeiro',
   'assets.sort.menu': 'Ordenar recursos',
@@ -219,6 +243,7 @@ export const messages = {
   'assets.sort.newest': 'Mais recentes primeiro',
   'assets.sort.oldest': 'Mais antigos primeiro',
   'assets.sort.smallest': 'Menores primeiro',
+  'assets.sort.type': 'Tipo',
   'assets.source.addConnector': 'Adicionar conector',
   'assets.source.project': 'Projeto',
   'assets.source.removeBody': 'O Stacki esquece este host e suas chaves. Os arquivos no host não são alterados e os links para eles continuam funcionando.',
@@ -229,6 +254,7 @@ export const messages = {
   'assets.tile.copyLink': 'Copiar link',
   'assets.tile.options': 'Opções de {name}',
   'assets.tile.replace': 'Substituir…',
+  'assets.tile.showInFolder': 'Mostrar na pasta',
   'assets.tile.use': 'Usar {path}',
   'assets.title': 'Recursos',
   'assets.toast.alreadyGone': 'Esse recurso já tinha sumido.',

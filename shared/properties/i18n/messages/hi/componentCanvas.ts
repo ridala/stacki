@@ -20,10 +20,6 @@ export const messages = {
     other: 'यहाँ के {count} फ़्रेम अलग-अलग मान दिखाते हैं। यहाँ सेट किया गया मान हर फ़्रेम के अपने मान को वैसा ही रहने देगा।',
   },
   'componentCanvas.level.mixedLayout': 'ये समूह अलग-अलग तरह से लगे हैं। सभी को एक जैसा लगाने के लिए कोई एक चुनें।',
-  'componentCanvas.level.mixedShared': {
-    one: 'यहाँ {count} फ़्रेम अलग मान दिखाता है। यहाँ सेट किया गया मान उस पर लागू होता है।',
-    other: 'यहाँ {count} फ़्रेम अलग-अलग मान दिखाते हैं। यहाँ सेट किया गया मान सभी पर लागू होता है।',
-  },
   'componentCanvas.level.overrides': {
     one: 'यहाँ {count} फ़्रेम अपना अलग मान रखता है। उसे यह मान देने के लिए रीसेट करें।',
     other: 'यहाँ {count} फ़्रेम अपना अलग मान रखते हैं। उन्हें यह मान देने के लिए रीसेट करें।',
@@ -36,6 +32,7 @@ export const messages = {
   'componentCanvas.panel.background': 'पृष्ठभूमि',
   'componentCanvas.panel.backgroundVariable': 'वेरिएबल से जोड़ें',
   'componentCanvas.panel.fixed': 'स्थिर',
+  'componentCanvas.panel.frame': 'फ़्रेम',
   'componentCanvas.panel.frames': {
     one: '{count} फ़्रेम',
     other: '{count} फ़्रेम',
@@ -43,8 +40,8 @@ export const messages = {
   'componentCanvas.panel.height': 'ऊँचाई',
   'componentCanvas.panel.hug': 'कंटेंट के अनुसार',
   'componentCanvas.panel.layout': 'लेआउट',
-  'componentCanvas.panel.layout.column': 'एक के नीचे एक',
-  'componentCanvas.panel.layout.row': 'अगल-बगल',
+  'componentCanvas.panel.layout.column': 'कॉलम',
+  'componentCanvas.panel.layout.row': 'पंक्ति',
   'componentCanvas.panel.layout.wrap': 'रैप',
   'componentCanvas.panel.mixed': 'मिश्रित',
   'componentCanvas.panel.overriddenHere': 'इस कंपोनेंट का अपना मान है, इसलिए यह बदलाव यहाँ नहीं दिखता।',
@@ -54,12 +51,8 @@ export const messages = {
   'componentCanvas.panel.scope.all': 'सभी फ़्रेम',
   'componentCanvas.panel.scope.component': 'यह कंपोनेंट',
   'componentCanvas.panel.scope.frame': 'यह फ़्रेम',
-  'componentCanvas.panel.scope.hint':
-    'आपके सेट किए गए आकार, पृष्ठभूमि और प्रॉप मान कहाँ लागू हों: इस फ़्रेम पर, किसी एक मान के हर फ़्रेम पर, या हर फ़्रेम पर। फ़्रेम की अपनी सेटिंग ज़्यादा व्यापक सेटिंग से ऊपर रहती है।',
   'componentCanvas.panel.scope.label': 'इस पर लागू करें',
-  'componentCanvas.panel.scope.part': 'हर {part} फ़्रेम',
   'componentCanvas.panel.scope.project': 'सभी कंपोनेंट',
-  'componentCanvas.panel.size': 'आकार',
   'componentCanvas.panel.transparent': 'पारदर्शी',
   'componentCanvas.panel.width': 'चौड़ाई',
   'componentCanvas.popup.expand': 'फ़्रेम सेटिंग्स विस्तृत करें',

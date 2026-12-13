@@ -80,7 +80,7 @@ export const messages = {
   'git.busy.pulling': 'Wird abgerufen …',
   'git.busy.switching': 'Wird gewechselt …',
   'git.busy.working': 'Wird bearbeitet …',
-  'git.changes.more': { one: '{count} weitere Datei nicht angezeigt', other: '{count} weitere Dateien nicht angezeigt' },
+  'git.changes.discard': 'Änderungen an {name} verwerfen',
   'git.changes.title': 'Änderungen',
   'git.chip.committed': 'Änderungen gespeichert',
   'git.chip.committedSwitched': 'Auf {from} gespeichert, jetzt auf {branch}',
@@ -140,6 +140,11 @@ export const messages = {
   'git.conflict.toReview': '{count} zu prüfen',
   'git.conflict.yourEdit': 'Deine Änderung',
   'git.conflict.yourEdits': 'Deine Änderungen',
+  'git.discard.body':
+    'Die Datei geht zurück auf den Stand des letzten Commits. Alles, was du seitdem darin geändert hast, geht verloren, und das lässt sich nicht rückgängig machen.',
+  'git.discard.confirm': 'Änderungen verwerfen',
+  'git.discard.done': 'Änderungen an {name} verworfen',
+  'git.discard.title': 'Änderungen an {name} verwerfen?',
   'git.done': 'Fertig',
   'git.error.authFailed':
     'GitHub hat deine Anmeldung nicht akzeptiert. Melde dich in den Veröffentlichungseinstellungen erneut an und versuche es noch einmal.',
@@ -155,6 +160,7 @@ export const messages = {
   'git.error.deleteTrunk': '„{branch}“ ist der Branch, zu dem alles zurückkehrt. Würdest du ihn löschen, hätte das Projekt keine Hauptlinie mehr.',
   'git.error.deleteWorktree': '„{branch}“ ist in einem anderen Worktree ({path}) ausgecheckt. Schließe oder wechsle diesen zuerst.', // review
   'git.error.detachedHead': 'Du bist auf keinem Branch, daher gibt es nichts zu senden oder zu pullen. Wechsle zuerst zu einem Branch.',
+  'git.error.folderNotInVersion': 'Den Ordner dieser Website gab es in dieser Version noch nicht. Es gibt nichts anzuzeigen oder wiederherzustellen.',
   'git.error.identityMissing':
     'Git weiß noch nicht, wer du bist. Lege deinen Namen und deine E-Mail-Adresse fest (git config --global user.name und user.email) und speichere dann erneut.',
   'git.error.locked':
@@ -183,8 +189,6 @@ export const messages = {
   'git.error.restoreUnsaved': 'Hier gibt es ungespeicherte Änderungen. Speichere sie zuerst – beim Zurückgehen würden sie überschrieben.',
   'git.error.signingFailed':
     'Git konnte den Commit nicht signieren. Prüfe deinen Signaturschlüssel oder schalte das Signieren mit „git config commit.gpgsign false“ aus.',
-  'git.error.statusTooLarge':
-    'Mehr als {count} Dateien haben sich geändert. Füge generierte Ordner (wie node_modules) zu .gitignore hinzu und öffne die Liste dann erneut.',
   'git.error.switchFailed': 'Der Wechsel zu „{branch}“ war nicht möglich.',
   'git.error.timedOut':
     'Git hat zu lange gebraucht und wurde gestoppt. Versuche es erneut; falls es wieder passiert, prüfe, ob das Netzwerk oder ein Commit-Hook langsam ist.',
@@ -210,7 +214,7 @@ export const messages = {
   'git.file.moved.why': 'Diese Datei wurde verschoben oder umbenannt',
   'git.file.new': 'Neu',
   'git.file.new.inVersion': 'Neu in dieser Version',
-  'git.file.new.why': 'Diese Datei ist neu – sie ist nicht in der zuletzt gespeicherten Version',
+  'git.file.new.why': 'Diese Datei ist neu – sie ist nicht im letzten Commit',
   'git.file.unknownWhy': 'Git nennt das „{status}“',
   'git.publish.checkingCli': 'GitHub CLI wird geprüft …',
   'git.publish.cliMissing': 'GitHub CLI (gh) ist nicht installiert. Installiere es von cli.github.com und führe dann gh auth login aus.',
@@ -248,6 +252,15 @@ export const messages = {
   'git.pull.none': 'Keine Änderungen zum Abrufen',
   'git.pull.unavailable': 'GitHub konnte nicht geprüft werden. Es wird automatisch erneut versucht. {message}',
   'git.pull.upToDate': 'Bereits auf dem Stand von GitHub',
+  'git.reminder.chip': 'Seit {duration} ungespeicherte Änderungen',
+  'git.reminder.dot.due': 'Zeit für eine Version: {reason}',
+  'git.reminder.dot.pending': 'Änderungen noch nicht in einer Version gespeichert',
+  'git.reminder.hint.due': 'Farbiger Punkt: Es hat sich viel Arbeit angesammelt. Speichere sie am besten als Version.',
+  'git.reminder.hint.pending':
+    'Grauer Punkt: Du hast Änderungen, die noch nicht in einer Version gespeichert sind. Er ändert nach einer Stunde oder bei {lines} geänderten Zeilen die Farbe.',
+  'git.reminder.lines': { one: '{count} geänderte Zeile noch nicht gespeichert', other: '{count} geänderte Zeilen noch nicht gespeichert' },
+  'git.restore.fileBodyFinal':
+    'Sie geht zurück auf den Stand von „{subject}“. Deine aktuelle Version der Datei wird ersetzt, und das lässt sich nicht rückgängig machen.',
   'git.studio.branchExists': 'Diesen Branch gibt es bereits.',
   'git.studio.branchGone': 'Diesen Branch gibt es nicht mehr.',
   'git.studio.branchLimit': 'Studio unterstützt höchstens {max} Branches.',
@@ -289,7 +302,6 @@ export const messages = {
   'git.switch.commitFirstTitle': 'Auf {from} speichern, dann wechseln',
   'git.switch.leave': 'Auf {from} lassen',
   'git.switch.leaveTitle': 'Auf {from} beiseitelegen und bei der Rückkehr wieder aufnehmen',
-  'git.switch.more': '+{count} weitere',
   'git.switch.title': 'Diese Änderungen können nicht mitkommen',
   'git.sync.conflict': 'GitHub und der Entwurf haben denselben Inhalt geändert. Wähle, welche Version für diese Dateien bleibt.',
   'git.sync.keepDraft': 'Entwurfsversionen behalten',
@@ -314,6 +326,5 @@ export const messages = {
   'git.type.scopeInvalid': 'Ein Bereich enthält keine Leerzeichen, Klammern oder Doppelpunkte.',
   'git.type.scopeLabel': 'Commit-Bereich',
   'git.type.scopePlaceholder': 'Bereich, z. B. nav',
-  'git.type.scopeTooLong': 'Ein Bereich hat höchstens {max} Zeichen.',
   'git.type.search': 'Typen suchen',
 } as const satisfies CatalogOf<MessageKey>;

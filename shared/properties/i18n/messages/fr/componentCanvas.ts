@@ -21,10 +21,6 @@ export const messages = {
     other: 'Les {count} cadres ici affichent des valeurs différentes. Une valeur définie ici laisse la valeur propre de chaque cadre telle quelle.',
   },
   'componentCanvas.level.mixedLayout': 'Ces groupes sont disposés différemment. Choisissez une disposition pour les disposer tous de la même façon.',
-  'componentCanvas.level.mixedShared': {
-    one: 'Le {count} cadre ici affiche une valeur différente. Une valeur définie ici lui est appliquée.',
-    other: 'Les {count} cadres ici affichent des valeurs différentes. Une valeur définie ici s’applique à tous.',
-  },
   'componentCanvas.level.overrides': {
     one: '{count} cadre ici conserve sa propre valeur. Réinitialisez pour lui donner celle-ci.',
     other: '{count} cadres ici conservent leur propre valeur. Réinitialisez pour leur donner celle-ci.',
@@ -37,6 +33,7 @@ export const messages = {
   'componentCanvas.panel.background': 'Arrière-plan',
   'componentCanvas.panel.backgroundVariable': 'Connecter à une variable',
   'componentCanvas.panel.fixed': 'Fixe',
+  'componentCanvas.panel.frame': 'Cadre',
   'componentCanvas.panel.frames': {
     one: '{count} cadre',
     other: '{count} cadres',
@@ -44,8 +41,8 @@ export const messages = {
   'componentCanvas.panel.height': 'Hauteur',
   'componentCanvas.panel.hug': 'Au contenu',
   'componentCanvas.panel.layout': 'Disposition',
-  'componentCanvas.panel.layout.column': 'Empilés',
-  'componentCanvas.panel.layout.row': 'Côte à côte',
+  'componentCanvas.panel.layout.column': 'Colonne',
+  'componentCanvas.panel.layout.row': 'Ligne',
   'componentCanvas.panel.layout.wrap': 'Retour à la ligne',
   'componentCanvas.panel.mixed': 'Mixte',
   'componentCanvas.panel.overriddenHere': 'Ce composant a sa propre valeur, ce changement ne s’affiche donc pas ici.',
@@ -55,12 +52,8 @@ export const messages = {
   'componentCanvas.panel.scope.all': 'Tous les cadres',
   'componentCanvas.panel.scope.component': 'Ce composant',
   'componentCanvas.panel.scope.frame': 'Ce cadre',
-  'componentCanvas.panel.scope.hint':
-    'Où s’appliquent la taille, l’arrière-plan et les valeurs de props que vous définissez : à ce cadre, à tous les cadres d’une même valeur ou à tous les cadres. Le réglage propre à un cadre l’emporte sur un réglage plus large.',
   'componentCanvas.panel.scope.label': 'Appliquer à',
-  'componentCanvas.panel.scope.part': 'Tous les cadres {part}',
   'componentCanvas.panel.scope.project': 'Tous les composants',
-  'componentCanvas.panel.size': 'Taille',
   'componentCanvas.panel.transparent': 'Transparent', // same
   'componentCanvas.panel.width': 'Largeur',
   'componentCanvas.popup.expand': 'Développer les réglages du cadre',

@@ -184,12 +184,12 @@ function collapseMapWalk(
   }
 }
 
-/** The colour family a row and its open subtree block share. Plain markup has none: it uses the accent. */
+/** The color family a row and its open subtree block share. Plain markup has none: it uses the accent. */
 export type NavigatorFamily = 'component' | 'loop' | 'cond';
 
 /**
- * Which family a row belongs to. Why one function: the row's own colour and its subtree's tint both read this
- * answer, so a block can never be drawn in a different colour than the row that heads it. Loops and conditions (and
+ * Which family a row belongs to. Why one function: the row's own color and its subtree's tint both read this
+ * answer, so a block can never be drawn in a different color than the row that heads it. Loops and conditions (and
  * their else) share one purple, a component is green; a row bound to data without being a component reads as a loop.
  */
 export function navigatorFamily(node: NavigatorNode, options: { readonly componentRow: boolean }): NavigatorFamily | undefined {
@@ -199,8 +199,8 @@ export function navigatorFamily(node: NavigatorNode, options: { readonly compone
   if (node.kind === 'cond' || node.kind === 'branch') {
     return 'cond';
   }
-  if (node.kind === 'map') {
-    return 'loop';
+  if (node.kind === 'map' || node.kind === 'function') {
+    return 'loop'; // Markup drawn by code reads as logic, as a loop does.
   }
   const props = 'props' in node ? node.props : undefined;
   const children = 'children' in node ? node.children : undefined;

@@ -154,14 +154,6 @@ export function foundTotals(files: readonly SyncFile[]): { readonly places: numb
   return { places: files.reduce((sum, file) => sum + file.occurrences.length, 0), files: files.length };
 }
 
-/** The scan's files with each place's `checked` set from the person's boxes (the dialog's and the card's boxes agree). */
-export function withChecked(files: readonly SyncFile[], checked: CheckedPlaces): readonly SyncFile[] {
-  return files.map((file) => ({
-    ...file,
-    occurrences: file.occurrences.map((place) => ({ ...place, checked: checked.has(placeKey(file.rel, place.locator)) })),
-  }));
-}
-
 /** The checked places of a set of files, in the form the file rows read. */
 export function checkedOf(files: readonly SyncFile[]): CheckedPlaces {
   return new Set(files.flatMap((file) => file.occurrences.filter((place) => place.checked).map((place) => placeKey(file.rel, place.locator))));

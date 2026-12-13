@@ -17,11 +17,14 @@ import { sameFilesystemPath } from '../../lib/platform';
 import { LoginShellSettings } from '../../lib/loginShellSettings';
 import { buildShellEnv } from '../../lib/shellEnvironment';
 import type { MainHost } from '../mainHost';
+import type { AppIpc } from '../../lib/ipcSenders';
 import { AgentHost, NEW_CHAT_TITLE, type AgentHostDeps } from './agentHost';
 import { AgentSetup } from './agentSetup';
+import type { ClaudeBillingStore } from './claudeBillingStore';
+import type { ClaudeBilling } from '../../lib/claudeSubscriptionOnly';
 import { findCli } from './agentRegistry';
 import { McpSignIn, type ProjectServer } from './mcpSignIn';
-import { readMcpListing } from '../../content/mcpFiles';
+import { readMcpListing, readMcpServers } from '../../content/mcpFiles';
 import { described } from './aiMessages';
 import { UnreadableFile, type LedgerFiles } from './changeLedger';
 import { closeInterruptedTurns } from './chatEvents';
@@ -61,6 +64,8 @@ export interface AiHandlerOptions {
   readonly trackChanges: () => boolean;
   /** The saved "Auto-compact at" percentage: read when an adapter is spawned (so it applies to adapters started afterwards); `set` saves and answers whether it was saved. */
   readonly autoCompact: { readonly get: () => number | undefined; readonly set: (percent: number | undefined) => boolean };
+  /** Who pays for Claude: the person's own choice, sealed on this computer (claudeBillingStore.ts). The subscription unless they chose otherwise. */
+  readonly claudeBilling: ClaudeBillingStore;
   /** Whether a window is visible and not minimized: an agent is only started early for a person who is looking at the app. Absent means yes. */
   readonly isForeground?: () => boolean;
   /** The small preview of a sent image kept in its chat (attachmentThumbnail.ts); absent: sent images keep their name only. */
@@ -103,6 +108,8 @@ export function registerAiHandlers(host: Pick<MainHost, 'ipcMain' | 'openProject
       snapshots: GIT_SNAPSHOTS,
       environment: buildShellEnv,
       agentEnvironment,
+      projectMcpServers: readMcpServers,
+      claudeBilling: () => options.claudeBilling.current(),
       permit: (agent) => agentSetup().permit(agent),
       sessionSignal: (agent, signal) => agentSetup().sessionSignal(agent, signal),
       now: Date.now,
@@ -136,9 +143,12 @@ export function registerAiHandlers(host: Pick<MainHost, 'ipcMain' | 'openProject
   let setup: AgentSetup | undefined;
   const agentSetup = (): AgentSetup => {
     setup ??= new AgentSetup({
+      claudeBilling: () => options.claudeBilling.current().kind,
       environment: buildShellEnv,
       agentEnvironment,
       signInCompleted: (agent) => agentHost().noteSignedIn(agent),
+      sessionNeedsSignIn: (agent) => agentHost().needsSignIn(agent),
+      clientVersion: options.version(),
       openExternal: (url) => void host.shell.openExternal(url),
       publish: (state) => {
         host.send('ai:setupState', state);
@@ -149,6 +159,18 @@ export function registerAiHandlers(host: Pick<MainHost, 'ipcMain' | 'openProject
     });
     return setup;
   };
+  // Who pays for Claude. Only this channel changes it, and only the person's own request does (an `enable` carries the
+  // confirmation, parsed in shared/ipc/claudeBillingChannel.ts). A change lets every Claude process go, so the next message
+  // starts one in the new environment, and the sign-in is read again.
+  host.ipcMain.handle('ai:billing', (_event, request) => {
+    const before = options.claudeBilling.current();
+    const reply = options.claudeBilling.apply(request);
+    if (reply.ok && billingDiffers(before, options.claudeBilling.current())) {
+      agentHost().billingChanged();
+      agentSetup().billingChanged();
+    }
+    return reply;
+  });
   host.ipcMain.handle('ai:setup', (_event, input) => {
     open(input.projectPath);
     return agentSetup().act(input.agent, input.action);
@@ -246,6 +268,15 @@ export function registerAiHandlers(host: Pick<MainHost, 'ipcMain' | 'openProject
     const events = closeInterruptedTurns(transcript.events, agentHost().runningTurn(root, input.chat));
     return ok({ summary: summaryOf(record), events, full: transcript.full });
   });
+  host.ipcMain.handle('ai:chatImage', (_event, input) => {
+    const root = open(input.projectPath);
+    if (chats().find(root, input.chat) === undefined) {
+      return err({ code: 'chat-missing' as const, ...described('ai.error.chatMissing') });
+    }
+    const image = chats().readImage(root, input.chat, input.image);
+    // The panel falls back to the message's small preview and says so in its own words.
+    return image === undefined ? err({ code: 'invalid' as const, ...described('ai.images.smallOnly') }) : ok(image);
+  });
   host.ipcMain.handle('ai:prompt', (_event, input) => {
     const root = open(input.projectPath);
     // A steer injects into the running turn (and starts one when none runs); a send is refused while a turn runs.
@@ -273,6 +304,33 @@ export function registerAiHandlers(host: Pick<MainHost, 'ipcMain' | 'openProject
   host.ipcMain.handle('ai:chatFork', (_event, input) => {
     const forked = chats().fork(open(input.projectPath), input.chat, Date.now());
     return forked.ok ? ok(summaryOf(forked.value)) : forked;
+  });
+  host.ipcMain.handle('ai:externalSessions', (_event, input) => agentHost().externalSessions(open(input.projectPath), input.agent, input.cursor));
+  // A session started outside Stacki becomes a chat. The chat is made first, so the replayed history has a transcript to
+  // land in, and removed again when the agent could not open the session, so a failure leaves no empty chat behind.
+  host.ipcMain.handle('ai:chatImport', async (_event, input) => {
+    const root = open(input.projectPath);
+    if (
+      chats()
+        .readIndex(root)
+        .chats.some((record) => record.sessionId === input.sessionId)
+    ) {
+      return err({ code: 'invalid' as const, ...described('ai.error.sessionHeld') });
+    }
+    // The list's title is the agent's own, so the agent may name the chat again later; a person's rename still wins.
+    const titleSource = input.title === undefined ? 'first-line' : 'ai';
+    const record = chats().create(root, input.agent, input.title ?? NEW_CHAT_TITLE, Date.now(), [], titleSource);
+    if (record === undefined) {
+      return err({ code: 'read-only' as const, ...described('ai.error.chatsFull', { count: AI_LIMITS.chatsMax }) });
+    }
+    const imported = await agentHost().importSession(root, record.id, input.sessionId);
+    if (!imported.ok) {
+      agentHost().forget(root, record.id);
+      chats().delete(root, record.id);
+      return imported;
+    }
+    const stored = chats().find(root, record.id);
+    return stored === undefined ? err({ code: 'chat-missing' as const, ...described('ai.error.chatMissing') }) : ok(summaryOf(stored));
   });
   host.ipcMain.handle('ai:chatMove', (_event, input) =>
     listResult(chats().mutate(open(input.projectPath), (index) => moveChat(index, input.chat, input.section, input.before))),
@@ -312,6 +370,13 @@ export function registerAiHandlers(host: Pick<MainHost, 'ipcMain' | 'openProject
   });
   host.ipcMain.handle('ai:cancel', (_event, input) => {
     agentHost().cancel(open(input.projectPath), input.chat);
+    return { ok: true as const };
+  });
+  host.ipcMain.handle('ai:elicitation', (_event, input) => agentHost().answerElicitation(open(input.projectPath), input.chat, input.request, input.answer));
+  // Answered once the catch-up is over, so the panel can say a long one is running; what it adds reaches the panel as
+  // `ai:events` before the answer.
+  host.ipcMain.handle('ai:chatCatchUp', async (_event, input) => {
+    await agentHost().catchUp(open(input.projectPath), input.chat);
     return { ok: true as const };
   });
   host.ipcMain.handle('ai:permission', (_event, input) => agentHost().answerPermission(open(input.projectPath), input.chat, input.request, input.answer));
@@ -384,7 +449,7 @@ function sameProject(root: string, projectPath: string): boolean {
 }
 
 /** `ai:ack`: a one-way send, parsed before it reaches the event pump. */
-export function registerAiSendChannels(ipcMain: Pick<Electron.IpcMain, 'on'>, agents: () => AgentHost): void {
+export function registerAiSendChannels(ipcMain: Pick<AppIpc, 'on'>, agents: () => AgentHost): void {
   ipcMain.on('ai:ack', (_event: unknown, input: unknown) => {
     const payload = parseSendPayload('ai:ack', input);
     if (payload !== undefined) {
@@ -446,4 +511,12 @@ export function signInServers(projectRoot: string): readonly ProjectServer[] {
     const ownToken = remote?.headers.some((header) => header.name.toLowerCase() === 'authorization') === true;
     return { name: server.name, kind: remote !== undefined && !ownToken ? 'oauth-capable' : 'other' };
   });
+}
+
+/** Whether a Claude process started under `before` would run under another bill than one started under `after`: another choice, or another key. */
+function billingDiffers(before: ClaudeBilling, after: ClaudeBilling): boolean {
+  if (before.kind === 'api-key' && after.kind === 'api-key') {
+    return before.key !== after.key;
+  }
+  return before.kind !== after.kind;
 }

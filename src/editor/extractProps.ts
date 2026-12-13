@@ -41,6 +41,10 @@ function expressionsOf(node: TreeView): readonly string[] {
   if (node.kind === 'cond') {
     out.push(String(node.test ?? ''));
   }
+  // A function in the template reads outer names in its code (what it declares itself is no outer name).
+  if (node.kind === 'function') {
+    out.push(...(node.parts ?? []));
+  }
   // A loop's data is read outside the loop; its body runs inside it.
   if (node.kind === 'map') {
     out.push(loopHead(node.head)?.data ?? String(node.head ?? ''));
@@ -111,13 +115,4 @@ export function propsForExtraction(node: TreeView | undefined, scope: Iterable<s
 
   walk(node, new Set(), 0);
   return found;
-}
-
-/** The frontmatter line a component with these props opens with. */
-export function propsDestructure(props: readonly string[] | undefined): string {
-  const names = (props || []).filter(Boolean);
-  if (!names.length) {
-    return '';
-  }
-  return `const { ${names.join(', ')} } = Astro.props;`;
 }

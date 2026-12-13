@@ -162,6 +162,15 @@ export const messages = {
   'styleModel.embed.card.followCanvasFollow': 'De canvasgrootte volgen (0)',
   'styleModel.embed.card.followCanvasHold': 'Stoppen met het volgen van de canvasgrootte (0)',
   'styleModel.embed.card.other': 'Overig',
+  'styleModel.embed.card.pinNamed': '{location} vastzetten',
+  'styleModel.embed.card.pinRowTip': 'Vastzetten: blijf stijlen hier schrijven terwijl je andere elementen selecteert (Shift+Enter)',
+  'styleModel.embed.card.pinnedTip': 'Stijlen zijn vastgezet op {location}. Klik om los te maken',
+  'styleModel.embed.card.pinQueryElsewhereTip':
+    'Vastgezet op {location}, maar deze query staat in {current}, dus de stijlen gaan daarheen. Klik om los te maken',
+  'styleModel.embed.card.pinUnreachableTip':
+    'Vastgezet op {location}, dat geen stijlen voor deze selectie kan bevatten, dus de stijlen gaan naar {current}. Klik om los te maken',
+  'styleModel.embed.card.unpinNamed': '{location} losmaken',
+  'styleModel.embed.card.unpinRowTip': 'Vastgezet: stijlen gaan hierheen. Klik om los te maken (Shift+Enter)',
   'styleModel.embed.card.context': 'Stijlcontext',
   'styleModel.embed.card.editQuery': '{query} bewerken',
   'styleModel.embed.card.fetching': 'Embeds ophalen…',
@@ -300,6 +309,9 @@ export const messages = {
   'styleModel.inline.branch.whenSet': 'wanneer {name} is ingesteld',
   'styleModel.inline.label': 'Inlinestijlen',
   'styleModel.inline.reason.componentUnreadable': 'De component die deze stijl schrijft, kon niet worden gelezen.',
+  'styleModel.inline.reason.componentDrops': '{file} geeft geen stijl door aan zijn element, dus een inline stijl zou hier genegeerd worden.',
+  'styleModel.inline.reason.componentWrites':
+    '{file} schrijft de stijl van dit element zelf, dus een stijl alleen voor deze instantie zou verloren gaan of die van het component vervangen.',
   'styleModel.inline.reason.fromProp': 'Een vertakking geeft een waarde uit een prop in plaats van tekst, dus ze wordt bewerkt in Instellingen.',
   'styleModel.inline.reason.onlyChain': 'Alleen een keten van voorwaarden die elk een tekst of sjabloon geven, kan hier worden bewerkt.',
   'styleModel.inline.reason.rendersNothing': 'Dit style-attribuut rendert niets.',

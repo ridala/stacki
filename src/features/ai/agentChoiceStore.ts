@@ -44,8 +44,6 @@ export interface AgentChoiceState {
 let stored: StoredAgentChoices = readStored();
 let state: AgentChoiceState = { projectPath: undefined, choices: choicesFor(stored, ''), definitions: { kind: 'unknown' } };
 const listeners = new Set<() => void>();
-/** The panel, its dialog and a hand-off: a handful at most. */
-const LISTENERS_MAX = 16;
 let unsubscribe: (() => void) | undefined;
 
 function readStored(): StoredAgentChoices {
@@ -77,7 +75,6 @@ export function agentChoiceState(): AgentChoiceState {
 }
 
 function subscribe(listener: () => void): () => void {
-  assert(listeners.size < LISTENERS_MAX, 'Agent choice listeners are bounded');
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -171,12 +168,4 @@ function pendingResolution(choice: AgentChoice): ResolvedAgentChoice {
 /** The settings a new chat of `provider` for `surface` starts with: the chosen agent's session option, or none. */
 export function agentSettingsForSurface(surface: AgentSurface, provider: AgentId): readonly RememberedSetting[] {
   return agentSettingsFor(resolvedChoice(surface), provider);
-}
-
-/** Forgets the window's listeners: for tests and project close. */
-export function resetAgentChoiceStore(): void {
-  unsubscribe?.();
-  unsubscribe = undefined;
-  stored = readStored();
-  update({ projectPath: undefined, choices: choicesFor(stored, ''), definitions: { kind: 'unknown' } });
 }

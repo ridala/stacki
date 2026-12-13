@@ -1,14 +1,18 @@
 // Frame settings, in the popover over the component canvas (ComponentCanvasFramePopup.tsx): the size, background and
-// layout of what is selected on the canvas or in the Navigator. One "Apply to" at the top says which frames an edit
-// reaches (CanvasScopeControl.tsx), and every one of them then shows it; it starts at this frame. Where the frames in
-// scope differ, the field says so, its label is the Style panel's orange, and Reset gives them all one value. Layout
-// arranges the groups the scope holds, or on the canvas root the page itself. Which props get their own frames and the
-// frames' preview values are the Settings panel's (src/app/shell/canvasFrameSettings.tsx).
+// layout of the box selected on the canvas or in the Navigator (never of the component inside it, whose settings are its
+// props). One "Apply to" at the top says which frames an edit reaches (CanvasScopeControl.tsx): All frames, every box
+// at the selected one's depth, where it starts, or This frame, the override. Each field's label says where its value
+// stands, in the Style panel's colors: blue where it is set at the chosen scope (its menu resets it), orange where it
+// comes from a wider one (All frames, seen from This frame) or where frames in scope keep values of their own
+// (This-frame values, seen from All frames; an All-frames edit leaves them, the tip counts them and Reset gives them the
+// scope's value). Layout arranges what a box holds: a selected group's box lays out the groups of several the scope
+// holds, and on the canvas root the whole canvas; a frame holds only its component, drawn as a block, so it offers no
+// Layout. Which props get their own frames and the frames' preview values are the Settings panel's
+// (src/app/shell/canvasFrameSettings.tsx).
 import { useEffect, useState, type ReactNode, type KeyboardEvent } from 'react';
 import { assert } from '../../../../shared/core/assert';
 import {
   levelArrangement,
-  CANVAS_LEVEL,
   CANVAS_LIMITS,
   canvasRoot,
   type CanvasArrangement,
@@ -30,8 +34,10 @@ import type { Translator } from '../../../lib/i18n/localeContext';
 import ColorSwatch from '../../style/components/ColorSwatch';
 import VariableConnect from '../../style/VariableConnect';
 import { prettyComponentName } from './frameLabel';
-import { canvasLevels, groupFrames, layoutTargets } from './canvasGroups';
-import { CanvasSectionHeading } from './CanvasScopeControl';
+import { boxPlaces, heldBoxes, canvasLevels, groupFrames, layoutTargets, rootLayoutTargets } from './canvasGroups';
+import { CanvasSectionHeading, selectedPlace } from './CanvasScopeControl';
+import { levelTip } from './frameLabel';
+import { boxOverrides, boxSource, resolveBox } from '../../../../shared/properties/canvasBoxSizes';
 import { COMPONENT_SCOPE, PROJECT_SCOPE, type CanvasOpen, type ComponentCanvasControl } from './componentCanvasSession';
 import './componentCanvas.css';
 import { CAPTION_LABEL_FOR } from '../../../ui/captionLabel';
@@ -43,7 +49,8 @@ const FIXED_HEIGHT_PX = 300;
 
 // Turned Fixed, a side starts at what the selected frame shows now, so nothing jumps; bounded as every size is.
 function fixedStart(canvas: ComponentCanvasControl, state: CanvasOpen, side: 'width' | 'height'): number {
-  const drawn = canvas.drawnSize(state.frame)?.[side];
+  const box = state.picked.kind === 'group' ? { kind: 'group' as const, key: state.picked.key } : { kind: 'frame' as const, key: state.frame };
+  const drawn = canvas.drawnSize(box)?.[side];
   const pixels = drawn === undefined || drawn === 0 ? (side === 'width' ? FIXED_WIDTH_PX : FIXED_HEIGHT_PX) : Math.round(drawn);
   return Math.min(Math.max(pixels, CANVAS_LIMITS.sizePxMin), CANVAS_LIMITS.sizePxMax);
 }
@@ -60,7 +67,7 @@ export function ComponentCanvasPanel({ canvas, state }: { readonly canvas: Compo
         <span className="badge">{translate('componentCanvas.panel.frames', { count: state.layout.frames.length })}</span>
       </div>
       <section className="component-canvas-section component-canvas-scope-row">
-        <CanvasSectionHeading canvas={canvas} state={state} section="frame" title={translate('componentCanvas.panel.scope.label')} />
+        <CanvasSectionHeading canvas={canvas} state={state} section="frame" look="field" title={translate('componentCanvas.panel.scope.label')} />
       </section>
       {state.subject === 'root' ? <RootSection canvas={canvas} state={state} /> : <FrameSection canvas={canvas} state={state} />}
     </div>
@@ -69,22 +76,38 @@ export function ComponentCanvasPanel({ canvas, state }: { readonly canvas: Compo
 
 function FrameSection({ canvas, state }: { readonly canvas: ComponentCanvasControl; readonly state: CanvasOpen }) {
   const translate = useTranslate();
-  const reached = new Set(framesInScope(state));
-  const targets = layoutTargets(groupFrames(state.layout.frames), reached);
+  const targets = frameLayoutTargets(state);
+  // A group's box sizes the group; a frame's box sizes the frame (each Hug or Fixed).
+  const group = groupSizes(state);
   return (
     <>
-      <section className="component-canvas-section" aria-label={translate('componentCanvas.panel.size')}>
-        <SectionTitle title={translate('componentCanvas.panel.size')} />
-        <LengthField side="width" canvas={canvas} state={state} />
-        <LengthField side="height" canvas={canvas} state={state} />
-      </section>
-      <section className="component-canvas-section" aria-label={translate('componentCanvas.panel.background')}>
+      {/* One section per subject, as the canvas root's is: a heading, then its fields. */}
+      <section className="component-canvas-section" aria-label={translate('componentCanvas.panel.frame')}>
+        <SectionTitle title={translate('componentCanvas.panel.frame')} />
+        <SizeField side="width" canvas={canvas} state={state} group={group} />
+        <SizeField side="height" canvas={canvas} state={state} group={group} />
         <BackgroundField canvas={canvas} state={state} />
       </section>
-      {/* Only a group of several has children to lay out: where the scope holds none, there is no Layout. */}
       {targets.length > 0 && <LayoutSection canvas={canvas} state={state} targets={targets} />}
     </>
   );
+}
+
+// One side's size field, whichever box is selected: one element either way, its content drawn by the frame's or the
+// group's field called in place, so selecting a group after a frame changes its words and choices and never mounts the
+// field again (the selection-follow suite pins that). Each draws the same elements and calls the same one hook.
+function SizeField({
+  side,
+  canvas,
+  state,
+  group,
+}: {
+  readonly side: 'width' | 'height';
+  readonly canvas: ComponentCanvasControl;
+  readonly state: CanvasOpen;
+  readonly group: { readonly depth: number; readonly groups: readonly string[] } | undefined;
+}) {
+  return group === undefined ? LengthField({ side, canvas, state }) : GroupLengthField({ side, canvas, state, group });
 }
 
 function SectionTitle({ title, extra }: { readonly title: string; readonly extra?: ReactNode }) {
@@ -98,15 +121,55 @@ function SectionTitle({ title, extra }: { readonly title: string; readonly extra
   );
 }
 
+/**
+ * The levels a box's Layout arranges: every group of several the scope holds whole, while a group's box is selected.
+ * None for a frame's box (selected through it or its component), whatever the scope reaches: a frame holds only its
+ * component, drawn as a block, so it has nothing to lay out and Frame settings shows no Layout for it (the owner's rule;
+ * All frames reaches every group, whose layouts would otherwise be offered under a frame that has none). A group around
+ * one box has no direction to choose either (owner: direction only matters with two or more), even where All frames
+ * also reaches groups of several. Exported for its test.
+ */
+export function frameLayoutTargets(state: CanvasOpen): readonly string[] {
+  const tree = groupFrames(state.layout.frames);
+  const places = boxPlaces(tree);
+  const place = selectedPlace(state, places);
+  if (place.kind === 'frame' || heldBoxes(places, place).length < 2) {
+    return [];
+  }
+  return layoutTargets(tree, new Set(framesInScope(state)));
+}
+
+// While a group's box is selected: its depth and the groups at that depth the scope reaches, whose own size the fields
+// edit (useDesktopComponentCanvas.ts groupSizeTarget writes it the same way). Undefined for a frame's box.
+function groupSizes(state: CanvasOpen): { readonly depth: number; readonly groups: readonly string[] } | undefined {
+  if (state.picked.kind !== 'group') {
+    return undefined;
+  }
+  const places = boxPlaces(groupFrames(state.layout.frames));
+  const place = selectedPlace(state, places);
+  const scope = state.scopes.frame;
+  const groups = places.filter((candidate) => candidate.kind === 'group' && candidate.depth === place.depth && scopeHolds(scope, candidate.key));
+  assert(
+    groups.some((candidate) => candidate.key === place.key),
+    'The scope reaches the selected group',
+  );
+  return { depth: place.depth, groups: groups.map((candidate) => candidate.key) };
+}
+
 // The frames Frame settings' scope reaches; none at a root scope.
 function framesInScope(state: CanvasOpen): readonly string[] {
   const scope = state.scopes.frame;
   return state.layout.frames.map((candidate) => candidate.key).filter((key) => scopeHolds(scope, key));
 }
 
-// How the direct children of each level the control arranges are laid out: the canvas's own (while <html> is
-// selected), or every group the scope holds. A level somebody chose is a set value (blue, with Reset back to the
-// defaults); one nobody chose is plain; levels arranged differently show no choice, in orange, until one is made.
+// How the direct children of each level the control arranges are laid out: the canvas's own and every group's (while
+// <html> is selected), or every group the scope holds. The heading's own label says what is set, as every field label in
+// Frame settings does: blue where a level is chosen here, the Style panel's orange where the levels differ, plain where
+// nothing is chosen; either colored label offers Reset, which puts every level back to its default.
+//
+// One choice is always marked: the first level's (the canvas's own on the root, else the outermost group's), chosen or
+// default. Levels that differ used to mark none, which read as no layout at all (owner report: at This component no
+// arrow was lit); the orange label now says they differ, and pressing the marked choice still gives it to them all.
 function LayoutSection({
   canvas,
   state,
@@ -120,12 +183,12 @@ function LayoutSection({
   const title = translate('componentCanvas.panel.layout');
   const levels = canvasLevels(groupFrames(state.layout.frames), state.layout.frames);
   const found = targets.map((level) => levelArrangement(state.settings.components[state.component.file], level, levels));
-  const shown = new Set(found.map((level) => level.value));
   const first = found[0];
   assert(first !== undefined, 'A Layout control arranges a level');
-  const value: CanvasArrangement | 'mixed' = shown.size === 1 ? first.value : 'mixed';
+  const value = first.value;
+  const mixed = found.some((level) => level.value !== value);
   const chosen = found.some((level) => level.chosen);
-  // Drawn with the Style panel's direction icons; each choice's words are its tooltip and accessible name.
+  // Drawn with the Style panel's direction icons; each choice's words (Row, Column, Wrap) are its tooltip and name.
   const option = (arrangement: CanvasArrangement, icon: ReactNode, name: string) => ({
     value: arrangement,
     label: icon,
@@ -137,15 +200,19 @@ function LayoutSection({
     option('column', <ArrowDownIcon />, translate('componentCanvas.panel.layout.column')),
     option('wrap', <RowWrapIcon />, translate('componentCanvas.panel.layout.wrap')),
   ];
+  assert(
+    options.some((candidate) => candidate.value === value),
+    'The Layout control marks one of its choices',
+  );
   return (
     <section className="component-canvas-section" aria-label={title}>
       <div className="component-canvas-heading-row">
         <span className="component-canvas-heading-title">
           <ResetLabel
             label={title}
-            active={chosen}
-            tone={value === 'mixed' ? 'overridden' : undefined}
-            tip={value === 'mixed' ? translate('componentCanvas.level.mixedLayout') : undefined}
+            active={chosen || mixed}
+            tone={mixed ? 'overridden' : undefined}
+            tip={mixed ? translate('componentCanvas.level.mixedLayout') : undefined}
             onReset={() => canvas.setArrangement(targets, undefined)}
           />
         </span>
@@ -153,7 +220,7 @@ function LayoutSection({
         {state.scopes.frame === PROJECT_SCOPE && <span className="component-canvas-own">{translate('componentCanvas.panel.scope.component')}</span>}
       </div>
       <div className="props-field">
-        <SegmentedControl<CanvasArrangement | 'mixed'>
+        <SegmentedControl<CanvasArrangement>
           // Levels of their own: the highlight never slides over from the levels shown before.
           key={targets.join('\n')}
           className="component-canvas-arrangement"
@@ -161,7 +228,8 @@ function LayoutSection({
           value={value}
           options={options}
           onChange={(next) => {
-            if (next !== value && next !== 'mixed') {
+            // Levels that differ take the marked choice too: it is only the first level's.
+            if (next !== value || mixed) {
               canvas.setArrangement(targets, next);
             }
           }}
@@ -172,8 +240,9 @@ function LayoutSection({
 }
 
 // The canvas itself, while its root (the page's <html>) is selected: its background, the surface every frame sits on,
-// for this component's canvas or every component's, and how its top-level groups are laid out. Its classes are the
-// Settings panel's class field (canvasFrameSettings.tsx), at the same choice.
+// for this component's canvas or every component's, and how the whole canvas is laid out: its top level and every group
+// in it (rootLayoutTargets). Its classes are the Settings panel's class field (canvasFrameSettings.tsx), at the same
+// choice.
 function RootSection({ canvas, state }: { readonly canvas: ComponentCanvasControl; readonly state: CanvasOpen }) {
   const translate = useTranslate();
   const title = translate('componentCanvas.panel.root.title');
@@ -183,7 +252,7 @@ function RootSection({ canvas, state }: { readonly canvas: ComponentCanvasContro
         <SectionTitle title={title} extra={<InfoHint text={translate('componentCanvas.panel.root.about')} />} />
         <BackgroundField canvas={canvas} state={state} />
       </section>
-      <LayoutSection canvas={canvas} state={state} targets={[CANVAS_LEVEL]} />
+      <LayoutSection canvas={canvas} state={state} targets={rootLayoutTargets(groupFrames(state.layout.frames))} />
     </>
   );
 }
@@ -209,7 +278,7 @@ function differences(state: CanvasOpen, setting: SharedSetting, translate: Trans
   const found = sharedOverrides(settings, frames, scope, setting);
   const reached = framesInScope(state).length;
   assert(found.length <= reached, 'Only frames in scope keep their own value');
-  const differ = mixed ? translate('componentCanvas.level.mixedShared', { count: reached }) : undefined;
+  const differ = mixed ? translate('componentCanvas.level.mixed', { count: reached }) : undefined;
   if (found.length === 0) {
     return { mixed, tip: differ, count: 0 };
   }
@@ -232,53 +301,161 @@ function LengthField({ side, canvas, state }: { readonly side: 'width' | 'height
   const scope = state.scopes.frame;
   const settings = state.settings.components[state.component.file];
   // What the frames in scope show; while the selected frame is being resized on the canvas, the size the pointer gives it.
-  const dragged = state.resizing?.frame === state.frame ? state.resizing[side] : undefined;
+  const dragged = state.resizing?.kind === 'frame' && state.resizing.frame === state.frame ? state.resizing[side] : undefined;
   // Frames in scope that differ: hug and fixed together select neither; fixed sizes alone leave the pixels empty.
   const lengths = sideValues(state, side);
   const shownMixed = dragged === undefined && lengths.length > 1;
   const value = dragged ?? (shownMixed ? (lengths.every((length) => length !== 'hug') ? 'mixed' : 'unknown') : sharedFrame(state)[side]);
   const own = settings?.frames?.[scope]?.[side] !== undefined;
   const { tip, count } = differences(state, side, translate);
+  const wider = own || tip !== undefined ? undefined : widerSource(state, side, translate);
   // Hug over all frames is what no setting says, so it is written as no setting rather than as "hug".
   const set = (next: FrameLength) => canvas.edit({ kind: 'field', field: side, value: next === 'hug' && scope === '' ? undefined : next });
   return (
     <div className="props-field">
       <FieldTitle>
-        <ResetLabel
-          label={label}
-          active={own || count > 0}
-          tone={tip === undefined ? undefined : 'overridden'}
-          tip={tip}
-          onReset={() => (count === 0 ? canvas.edit({ kind: 'field', field: side, value: undefined }) : canvas.resetOverrides('frame', side))}
-        />
-      </FieldTitle>
-      <div className="component-canvas-length">
-        <SegmentedControl<'hug' | 'fixed' | 'unknown'>
-          ariaLabel={label}
-          value={value === 'hug' ? 'hug' : value === 'unknown' ? 'unknown' : 'fixed'}
-          options={[
-            { value: 'hug', label: translate('componentCanvas.panel.hug') },
-            { value: 'fixed', label: translate('componentCanvas.panel.fixed') },
-          ]}
-          onChange={(mode) => set(mode === 'hug' ? 'hug' : fixedStart(canvas, state, side))}
-        />
-        {value !== 'hug' && value !== 'unknown' && (
-          <CommitInput
-            ariaLabel={translate('componentCanvas.panel.pixels', { side: label })}
-            value={value === 'mixed' ? '' : String(value)}
-            {...(value === 'mixed' ? { placeholder: translate('componentCanvas.panel.mixed') } : {})}
-            suffix="px"
-            stepMin={CANVAS_LIMITS.sizePxMin}
-            onCommit={(text) => {
-              const pixels = Math.round(Number(text));
-              if (Number.isFinite(pixels)) {
-                set(Math.min(Math.max(pixels, CANVAS_LIMITS.sizePxMin), CANVAS_LIMITS.sizePxMax));
-              }
-            }}
+        {wider === undefined ? (
+          <ResetLabel
+            label={label}
+            active={own || count > 0}
+            tone={tip === undefined ? undefined : 'overridden'}
+            tip={tip}
+            onReset={() => (count === 0 ? canvas.edit({ kind: 'field', field: side, value: undefined }) : canvas.resetOverrides('frame', side))}
           />
+        ) : (
+          <InheritedLabel label={label} tip={wider} />
         )}
-      </div>
+      </FieldTitle>
+      <LengthControl label={label} value={value} fixedStart={() => fixedStart(canvas, state, side)} onSet={set} />
     </div>
+  );
+}
+
+// A group's own size (canvasBoxSizes.ts), while its box is selected: Hug around what it holds, or Fixed. The groups at its
+// depth the scope reaches show it; the label is blue where the scope sets it, orange where a narrower group keeps its own
+// (Reset gives them this one) or where the value comes from a wider scope, as a frame's size field does.
+function GroupLengthField({
+  side,
+  canvas,
+  state,
+  group,
+}: {
+  readonly side: 'width' | 'height';
+  readonly canvas: ComponentCanvasControl;
+  readonly state: CanvasOpen;
+  readonly group: { readonly depth: number; readonly groups: readonly string[] };
+}) {
+  const translate = useTranslate();
+  const label = translate(side === 'width' ? 'componentCanvas.panel.width' : 'componentCanvas.panel.height');
+  const scope = state.scopes.frame;
+  const settings = state.settings.components[state.component.file];
+  assert(state.picked.kind === 'group', 'A group size field is shown for a selected group');
+  const selected = state.picked.key;
+  const lengths = [...new Set(group.groups.map((key) => resolveBox(settings, group.depth, key)[side]))];
+  // While the selected group's edge is dragged on the canvas, the size the pointer gives it.
+  const dragged = state.resizing?.kind === 'group' && state.resizing.frame === selected ? state.resizing[side] : undefined;
+  const shown = lengths.length > 1 ? (lengths.every((length) => length !== 'hug') ? 'mixed' : 'unknown') : (lengths[0] ?? 'hug');
+  const value = dragged ?? shown;
+  const own = settings?.boxes?.[String(group.depth)]?.[scope]?.[side] !== undefined;
+  const overrides = boxOverrides(settings, group.depth, group.groups, scope, side);
+  const tip = overrides.length === 0 ? undefined : translate('componentCanvas.level.overrides', { count: overrides.length });
+  const source = boxSource(settings, group.depth, selected, side);
+  const frame = state.layout.frames.find((candidate) => candidate.key === state.frame);
+  assert(frame !== undefined, 'The selected frame is a frame of the canvas');
+  const wider = own || tip !== undefined || source === undefined || source === scope ? undefined : levelTip(source, frame, translate);
+  // Hug at the widest scope is what no setting says, so it is written as none.
+  const set = (next: FrameLength) => canvas.edit({ kind: 'field', field: side, value: next === 'hug' && scope === '' ? undefined : next });
+  return (
+    <div className="props-field">
+      <FieldTitle>
+        {wider === undefined ? (
+          <ResetLabel
+            label={label}
+            active={own || overrides.length > 0}
+            tone={tip === undefined ? undefined : 'overridden'}
+            tip={tip}
+            onReset={() => (overrides.length === 0 ? canvas.edit({ kind: 'field', field: side, value: undefined }) : canvas.resetOverrides('frame', side))}
+          />
+        ) : (
+          <InheritedLabel label={label} tip={wider} />
+        )}
+      </FieldTitle>
+      <LengthControl label={label} value={value} fixedStart={() => fixedStart(canvas, state, side)} onSet={set} />
+    </div>
+  );
+}
+
+// A side's choice and its pixels: Hug or Fixed, for a frame as for a group (canvasChrome.ts fillRules; a frame in a
+// group of a fixed size fills it). A frame's choice read "Fill" while neighbours stretched it, which they no longer do.
+function LengthControl({
+  label,
+  value,
+  fixedStart: start,
+  onSet,
+}: {
+  readonly label: string;
+  readonly value: FrameLength | 'mixed' | 'unknown';
+  readonly fixedStart: () => number;
+  readonly onSet: (next: FrameLength) => void;
+}) {
+  const translate = useTranslate();
+  return (
+    <div className="component-canvas-length">
+      <SegmentedControl<'hug' | 'fixed' | 'unknown'>
+        ariaLabel={label}
+        value={value === 'hug' ? 'hug' : value === 'unknown' ? 'unknown' : 'fixed'}
+        options={[
+          { value: 'hug', label: translate('componentCanvas.panel.hug') },
+          { value: 'fixed', label: translate('componentCanvas.panel.fixed') },
+        ]}
+        onChange={(mode) => onSet(mode === 'hug' ? 'hug' : start())}
+      />
+      {value !== 'hug' && value !== 'unknown' && (
+        <CommitInput
+          ariaLabel={translate('componentCanvas.panel.pixels', { side: label })}
+          value={value === 'mixed' ? '' : String(value)}
+          {...(value === 'mixed' ? { placeholder: translate('componentCanvas.panel.mixed') } : {})}
+          suffix="px"
+          stepMin={CANVAS_LIMITS.sizePxMin}
+          onCommit={(text) => {
+            const pixels = Math.round(Number(text));
+            if (Number.isFinite(pixels)) {
+              onSet(Math.min(Math.max(pixels, CANVAS_LIMITS.sizePxMin), CANVAS_LIMITS.sizePxMax));
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Where a frame setting the scope does not set comes from, as the inherited label's tip: a wider entry (All frames,
+ * seen from This frame, or a group's). Undefined where no entry gives it (the frame hugs, or shows no background).
+ */
+function widerSource(state: CanvasOpen, setting: SharedSetting, translate: Translator): string | undefined {
+  const scope = state.scopes.frame;
+  if (scope === PROJECT_SCOPE || scope === COMPONENT_SCOPE) {
+    return undefined;
+  }
+  const settings = state.settings.components[state.component.file];
+  const source = resolveFrame(settings, scope).origins.get(setting);
+  if (source === undefined) {
+    return undefined;
+  }
+  assert(source !== scope, 'A value the scope sets itself is its own, not inherited');
+  const frame = state.layout.frames.find((candidate) => candidate.key === state.frame);
+  assert(frame !== undefined, 'The selected frame is a frame of the canvas');
+  return levelTip(source, frame, translate);
+}
+
+// A label whose value comes from a wider level: the Style panel's orange for an inherited value, its tip saying where
+// it is set. Nothing to reset here, since nothing here holds it: an edit sets the field's own value over it.
+function InheritedLabel({ label, tip }: { readonly label: string; readonly tip: string | undefined }) {
+  return (
+    <span className="prop-label embed-editor_prop-orange component-canvas-inherited" data-tooltip={tip}>
+      {label}
+    </span>
   );
 }
 
@@ -308,7 +485,7 @@ function BackgroundField({ canvas, state }: { readonly canvas: ComponentCanvasCo
   const own = rootScope ? rootOwn !== undefined : settings?.frames?.[scope]?.background !== undefined;
   const { tip, count, mixed } = differences(state, 'background', translate);
   const inherited = !own && shown.value !== undefined && tip === undefined;
-  // Frames in scope that differ show no one colour: the swatch is empty and the field says Mixed.
+  // Frames in scope that differ show no one color: the swatch is empty and the field says Mixed.
   const differ = !rootScope && mixed;
   const value = differ ? undefined : shown.value;
   const label = translate('componentCanvas.panel.background');
@@ -323,13 +500,8 @@ function BackgroundField({ canvas, state }: { readonly canvas: ComponentCanvasCo
     <div className="props-field">
       <FieldTitle>
         {inherited ? (
-          <span
-            className="prop-label embed-editor_prop-orange component-canvas-inherited"
-            // The canvas root borrows only from every component's canvas, and says so.
-            title={rootScope ? translate('componentCanvas.panel.scope.project') : undefined}
-          >
-            {label}
-          </span>
+          // The canvas root borrows only from every component's canvas, and says so; a frame says which level gives it.
+          <InheritedLabel label={label} tip={rootScope ? translate('componentCanvas.panel.scope.project') : widerSource(state, 'background', translate)} />
         ) : (
           <ResetLabel
             label={label}
@@ -342,7 +514,7 @@ function BackgroundField({ canvas, state }: { readonly canvas: ComponentCanvasCo
       </FieldTitle>
       <div
         className="component-canvas-color"
-        // A colour borrowed from every component's canvas shows only as the empty field's placeholder: Backspace or Delete
+        // A color borrowed from every component's canvas shows only as the empty field's placeholder: Backspace or Delete
         // there removes it here (Transparent, the page's own background), as in the class field. Read on the row, since
         // what is typed into is the variable editor drawn over the input.
         onKeyDownCapture={(event) => {
@@ -445,7 +617,7 @@ function BackgroundInput({
   );
 }
 
-// A field's title in the props panel's own label (styles.css `.props-field label`): one size, colour and gap to its
+// A field's title in the props panel's own label (styles.css `.props-field label`): one size, color and gap to its
 // control for every field, whether the title is plain text or a label that resets its value. A press on it activates
 // nothing, as the props panel's labels do not (PropFieldLabel.tsx).
 function FieldTitle({ children }: { readonly children: ReactNode }) {

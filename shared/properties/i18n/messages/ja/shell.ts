@@ -140,12 +140,12 @@ export const messages = {
   'shell.publish.commitMessage': 'コミットメッセージ',
   'shell.publish.commitPlaceholder': '変更内容を説明',
   'shell.publish.commitTitle': '変更をコミット',
-  'shell.publish.preparing': '公開を準備中…',
   'shell.refusal.classAdd': 'Stackiはクラス「{name}」を追加できませんでした。クラス名を確認して再試行してください。',
   'shell.refusal.elementGone': '要素がなくなりました',
   'shell.refusal.noElement': '要素が選択されていません',
   'shell.refusal.notQueued': '編集をキューに追加できませんでした',
   'shell.refusal.plainText': 'プレーンテキストにはクラスを付けるタグがありません。右クリックして、先に「変換」を使用してください。', // review
+  'shell.codeWindow.closingTag': '保存するには {tag} を削除してください。ブロックが途中で閉じてしまうため、削除するまで変更は保存されません。',
   'shell.rejection.anchorAmbiguous': 'ファイルが変更され、編集した要素に一致する要素が複数あります。',
   'shell.rejection.anchorMoved': '編集した要素が元の位置にありません。',
   'shell.rejection.couldntApply': 'Stackiはこの編集を適用できませんでした。{reason}',

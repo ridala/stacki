@@ -2,9 +2,10 @@
 // group of hooks on the ones before it, then the property edits and the view
 // model (App.tsx).
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { classNamesIn, classSourceKind } from '../../../shared/page/classNames';
 import { useCoreState } from './appLifecycle';
+import { useFrontmatterManagerEdits } from './frontmatterManagerEdits';
 import { useLifecycle } from './appNavigation';
 import { useNavigation } from './appHistory';
 import { useHistory } from './appNodeEdits';
@@ -81,6 +82,7 @@ export function usePropertyEdits(
   const branchEdits = useBranchEdits(coreState, history);
   const loopEdits = useLoopEdits(coreState, history);
   const contentEdits = useContentEdits(coreState, history);
+  const frontmatterManager = useFrontmatterManagerEdits(coreState, history);
   return {
     ...comment,
     ...classEdits,
@@ -92,6 +94,7 @@ export function usePropertyEdits(
     ...branchEdits,
     ...loopEdits,
     ...contentEdits,
+    ...frontmatterManager,
   };
 }
 
@@ -104,6 +107,10 @@ export function useViewModel(
 ) {
   const scopeContext = useScopeContext(shortcuts, pageOps, coreState);
   useInstanceProps(scopeContext, coreState);
+  // A component opened from an instance reads its `Astro.props` loops with what that instance passes.
+  const { setDynamicAstroProps } = shortcuts;
+  const openedProps = coreState.currentPage?.kind === 'component' ? scopeContext.instanceProps : undefined;
+  useEffect(() => setDynamicAstroProps(openedProps), [openedProps, setDynamicAstroProps]);
   const tagOptionsScope = useTagOptions(coreState, pageOps, shortcuts);
   const codeWindow = useCodeWindow(coreState, shortcuts, pageOps, lifecycle);
   const symbolFile = useSymbolFile(coreState, pageOps, lifecycle);

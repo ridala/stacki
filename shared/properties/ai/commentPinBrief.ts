@@ -3,8 +3,8 @@
 // on is commentPins.ts; this file is the layer under it and under the chat model, so both can read it without
 // importing each other.
 import { assert } from '../../core/assert';
-import { toArray, toRecord } from '../../core/record';
 import { isProjectRelativePath, parseDraftSegments, plainTextOf, type ComposerSegments } from './mentions';
+import { object, list, text, oneOf } from './mentions';
 
 // Pins on one project's board, and the images one pin holds. Named apart so the bounds of a send are made from them:
 // whatever the board can hold, one send can carry and Claude can run at once, so none of those is ever met first.
@@ -265,9 +265,8 @@ const QUESTION_LINE = /^\s*(?:#{1,6}\s+)?(?:\*\*)?question for pin\s*#?(\d{1,4})
 const CHOICE_LINE = /^\s*(?:[-*•]|\d{1,2}[.)])\s+(.+)$/u;
 
 /**
- * The questions a message asks about pins, in the order asked. Why a written form and not a question tool: Claude's
- * own question tool is off for a client that cannot draw ACP forms (Stacki declares no `elicitation`), and Codex
- * has none here, so a pin's agent can only ask in words. A line "Question for pin 2: …" asks; the list lines right
+ * The questions a message asks about pins, in the order asked. Pin replies use a written form because this
+ * lets Stacki associate each question with a specific pin across adapters. A line "Question for pin 2: …" asks; the list lines right
  * under it are the choices. Words without that line are not read as a question. Total and bounded: it reads the last
  * `questionScanCharsMax` characters and returns at most `questionsPerTextMax` questions.
  */
@@ -365,35 +364,6 @@ function pinNumber(input: unknown): number {
   return value;
 }
 
-function object(input: unknown, name: string): Record<string, unknown> {
-  const value = toRecord(input);
-  if (value === undefined) {
-    throw new Error(`${name}: expected object`);
-  }
-  return value;
-}
-
-function list(input: unknown, max: number, name: string): readonly unknown[] {
-  const values = toArray(input);
-  if (values === undefined) {
-    throw new Error(`${name}: expected array`);
-  }
-  if (values.length > max) {
-    throw new Error(`${name}: exceeds limit`);
-  }
-  return values;
-}
-
-function text(input: unknown, max: number, name: string): string {
-  if (typeof input !== 'string') {
-    throw new Error(`${name}: expected string`);
-  }
-  if (input.length > max) {
-    throw new Error(`${name}: exceeds limit`);
-  }
-  return input;
-}
-
 function nonEmpty(input: unknown, max: number, name: string): string {
   const value = text(input, max, name);
   if (value.trim().length === 0) {
@@ -438,12 +408,4 @@ function positive(input: unknown, max: number, name: string): number {
     throw new Error(`${name}: expected a positive width`);
   }
   return value;
-}
-
-function oneOf<T extends string>(input: unknown, allowed: readonly T[], name: string): T {
-  const found = allowed.find((candidate) => candidate === input);
-  if (found === undefined) {
-    throw new Error(`${name}: unknown value`);
-  }
-  return found;
 }

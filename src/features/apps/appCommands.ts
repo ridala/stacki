@@ -357,10 +357,3 @@ function writeRebinds(projectPath: string, rebinds: CommandRebinds): void {
     // No storage: the rebind holds until the editor closes.
   }
 }
-
-/** For tests: forget the project, apps, rebinds and queued runs. */
-export function resetAppCommands(): void {
-  queued.clear();
-  role = undefined;
-  store = { projectPath: undefined, apps: [], registered: new Map(), rebinds: {}, bound: [] };
-}

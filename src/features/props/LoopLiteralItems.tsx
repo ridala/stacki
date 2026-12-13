@@ -8,13 +8,13 @@ import { useEffect, useState } from 'react';
 import useListReorder from '../../ui/useListReorder';
 import ExprInput from '../../ui/ExprInput';
 import { useCodeAccess } from '../../ui/CodeAccess';
-import { BracesIcon, DragIcon, TrashIcon } from '../../ui/Icons';
-import { assert } from '../../../shared/core/assert';
-import { isArrayLiteral, LOOP_LITERAL_LIMITS } from '../../editor/loopLiteral';
+import { DragIcon, TrashIcon } from '../../ui/Icons';
+import { isArrayLiteral } from '../../editor/loopLiteral';
 import { SectionHeader } from './LoopRows';
 import { moved } from './LoopItems';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { commitInPlace } from '../../ui/commitInPlace';
+import { CodeBraceButton } from '../../ui/CodeBraceButton';
 
 /**
  * A custom list's items: rows of text while every item is a string, and, behind the `{}` beside the label, the
@@ -42,23 +42,19 @@ export function LiteralItemsSection(props: {
   }, [items]);
   const shown = open || items === undefined;
   const toggle = access ? (
-    <button
-      type="button"
-      className={`prop-expr-toggle${shown ? ' on' : ''}`}
-      title={
+    <CodeBraceButton
+      label={translate('props.loop.literal.itemsAsCode')}
+      tip={
         items === undefined
           ? translate('props.loop.literal.areCode')
           : shown
             ? translate('props.loop.literal.useRows')
             : translate('props.loop.literal.writeCode')
       }
-      aria-pressed={shown}
-      aria-label={translate('props.loop.literal.itemsAsCode')}
-      disabled={items === undefined}
+      pressed={shown}
+      availability={items === undefined ? 'disabled' : 'enabled'}
       onClick={() => setOpen(!shown)}
-    >
-      <BracesIcon size={12} />
-    </button>
+    />
   ) : undefined;
   if (shown) {
     return (
@@ -121,16 +117,13 @@ function ItemsCode(props: { readonly data: string; readonly onCode: (code: strin
 function ItemRows(props: { readonly items: readonly string[]; readonly toggle: React.ReactNode; readonly onChange: (items: readonly string[]) => void }) {
   const translate = useTranslate();
   const { items } = props;
-  const write = (next: readonly string[]): void => {
-    assert(next.length <= LOOP_LITERAL_LIMITS.itemsMax, 'A typed list is bounded');
-    props.onChange(next);
-  };
+  const write = props.onChange;
   const reorder = useListReorder({ count: items.length, onMove: (source, target) => write(moved(items, source, target)) });
   return (
     <div className="loop-settings-section">
       <SectionHeader
         title={translate('props.loop.literal.items')}
-        addable={items.length < LOOP_LITERAL_LIMITS.itemsMax}
+        addable={true}
         toggle={props.toggle}
         onAdd={() => write([...items, translate('props.loop.literal.newItem', { number: items.length + 1 })])}
       />
@@ -151,7 +144,7 @@ function ItemRows(props: { readonly items: readonly string[]; readonly toggle: R
                 type="button"
                 className="loop-settings-item-remove"
                 aria-label={translate('props.loop.items.remove')}
-                title={translate('ui.remove')}
+                data-tooltip={translate('ui.remove')}
                 onClick={() => write(items.filter((_, at) => at !== index))}
               >
                 <TrashIcon size={13} />
@@ -180,7 +173,6 @@ function LiteralInput(props: { readonly value: string; readonly onCommit: (value
     <input
       className="loop-settings-literal-input"
       value={draft}
-      maxLength={LOOP_LITERAL_LIMITS.itemCharsMax}
       spellCheck={false}
       aria-label={translate('props.loop.literal.item')}
       onChange={(event) => setDraft(event.target.value)}

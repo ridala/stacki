@@ -14,7 +14,7 @@ import { assert } from '../core/assert';
 import { record, text } from '../core/boundary';
 import { parseMessageRef, parseOptionalMessageRef, type MessageRef } from '../core/i18n/messageReference';
 import { toArray } from '../core/record';
-import { described, englishText, messageRef, type Described, type TypedMessageRef } from './i18n/messageRef';
+import { described, messageRef, type Described, type TypedMessageRef } from './i18n/messageRef';
 import { APP_LIMITS, parseAppId, parseAppVersion, parseGitHubSource, parseReleaseTag, parseSha256, type AppGitHubSource } from './apps';
 import { MARKETPLACE_LICENSE } from './appMarketplace';
 import { parseGitHubLogin } from './projectRoles';
@@ -44,9 +44,6 @@ export const DEFAULT_APP_SHARE_VISIBILITY: AppShareVisibility = 'private';
 /** The steps of a share, in order; a public share adds the license with the files. */
 export const APP_SHARE_STEPS = ['create-repository', 'add-topic', 'commit-files', 'create-release'] as const;
 export type AppShareStep = (typeof APP_SHARE_STEPS)[number];
-
-/** The steps of adding the MIT license to an existing repository. */
-export const APP_LICENSE_STEPS = ['commit-license'] as const;
 
 export type AppStepStatus = 'pending' | 'running' | 'done' | 'failed';
 
@@ -228,11 +225,6 @@ export function shareStepRef(step: AppShareStep, visibility: AppShareVisibility)
       return exhaustive;
     }
   }
-}
-
-/** What each share step is called while it runs, in English (logs, tests). */
-export function shareStepLabel(step: AppShareStep, visibility: AppShareVisibility): string {
-  return englishText(shareStepRef(step, visibility));
 }
 
 /** The step states for a progress list: done before `current`, running at it, pending after; failed when the run failed there. */

@@ -1,10 +1,13 @@
 import { stat } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
-import { walk, safePath, readSource, supportedPath } from '../project/projectServer';
+import { walk, safePath, readListedSource, supportedPath } from '../project/projectServer';
+import { PLATFORM_LIMITS } from '../../../vendor/stacki/shared/core/limits';
 import type { createRooms } from '../collaboration/rooms';
 import { projectFoldersFor } from '../../../vendor/stacki/electron/lib/projectFolders';
 import { folderHolding } from '../../../vendor/stacki/shared/properties/projectFolders';
 import { record, sourcePath, string } from '../../shared/validation';
+import { requestRole } from '../roles/serverAccess';
+import { assertStyleSave } from '../roles/writeRules';
 
 export async function styleFiles(root: string, astro: boolean) {
   const files = [];
@@ -19,7 +22,8 @@ export async function styleFiles(root: string, astro: boolean) {
       continue;
     }
     const size = (await stat(await safePath(root, file))).size;
-    if (astro && (size > 512 * 1024 || !/<style\b[^>]*\bis:global\b[^>]*>/i.test(await readSource(root, file)))) {
+    // Read whatever its size: a large component's global styles belong in the list like any other's.
+    if (astro && !/<style\b[^>]*\bis:global\b[^>]*>/i.test(await readListedSource(root, file, PLATFORM_LIMITS.stringUnitsMax))) {
       continue;
     }
     files.push({
@@ -41,10 +45,12 @@ export async function saveSource(request: IncomingMessage, rooms: ReturnType<typ
   const source = string(data['source']);
   const base = string(data['base']);
   const room = await rooms.get(file);
+  const role = await requestRole(room.root, request);
   return rooms.coordinator.run(async () => {
     if (room.text.toString() !== base) {
       throw new Error('Another editor changed this file. Reload the style panel before editing again.');
     }
+    await assertStyleSave(role, { file, before: base, after: source }, rooms.guard);
     await room.setSource(source);
     return { ok: true };
   });

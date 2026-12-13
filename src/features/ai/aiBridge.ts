@@ -5,16 +5,19 @@
 import { err, type Result } from '../../../shared/core/result';
 import { count } from '../../../shared/core/boundary';
 import { parseIpcPayload, type IpcPayloads } from '../../../shared/ipc/ipcPayloads';
+import { parseClaudeBillingReply, type ClaudeBillingReply, type ClaudeBillingRequest } from '../../../shared/ipc/claudeBillingChannel';
 import {
   parseAgentAvailability,
   parseAiAgentsReply,
   parseAiEventsPush,
   parseAiResult,
   parseAiStatusPush,
+  parseChatImageReply,
   parseChatList,
   parseChatTranscript,
   parseCompactStarted,
   parseDiffReply,
+  parseExternalSessionPage,
   parseMentionReply,
   parsePinsSaved,
   parsePromptTurn,
@@ -31,8 +34,10 @@ import {
   type AiEventsPush,
   type AiFailure,
   type AiStatusPush,
+  type ChatImageReply,
   type ChatTranscript,
   type DiffReply,
+  type ExternalSessionPage,
   type ReviewOutcome,
   type ScreenshotReply,
   type RecordReply,
@@ -153,6 +158,12 @@ export function aiPinsWrite(input: IpcPayloads['ai:pinsWrite']): Promise<AiReply
 }
 
 /** The saved "Auto-compact at" percentage (undefined: the agent's default). */
+/** Who pays for Claude: reads the choice, or changes it (shared/ipc/claudeBillingChannel.ts). Never carries a key back. */
+export function aiBilling(request: ClaudeBillingRequest): Promise<AiReply<ClaudeBillingReply>> {
+  const payload = parseIpcPayload('ai:billing', request);
+  return call(() => window.avb.aiBilling(payload), parseClaudeBillingReply);
+}
+
 export function aiAutoCompactGet(): Promise<AiReply<AutoCompactReply>> {
   const payload = parseIpcPayload('ai:autoCompactGet', {});
   return call(() => window.avb.aiAutoCompactGet(payload), parseAutoCompactReply);
@@ -173,6 +184,18 @@ export function aiChatFork(input: IpcPayloads['ai:chatFork']): Promise<AiReply<C
   return callResult(() => window.avb.aiChatFork(payload), parseChatSummary);
 }
 
+/** One page of the agent's sessions in this project that no chat holds yet. */
+export function aiExternalSessions(input: IpcPayloads['ai:externalSessions']): Promise<AiReply<ExternalSessionPage>> {
+  const payload = parseIpcPayload('ai:externalSessions', input);
+  return callResult(() => window.avb.aiExternalSessions(payload), parseExternalSessionPage);
+}
+
+/** Opens one of those sessions as a new chat; answers once its history is in the chat's transcript. */
+export function aiChatImport(input: IpcPayloads['ai:chatImport']): Promise<AiReply<ChatSummary>> {
+  const payload = parseIpcPayload('ai:chatImport', input);
+  return callResult(() => window.avb.aiChatImport(payload), parseChatSummary);
+}
+
 /** Moves a chat; the reply is the whole list, which replaces the renderer's copy. */
 export function aiChatMove(input: IpcPayloads['ai:chatMove']): Promise<AiReply<ChatList>> {
   const payload = parseIpcPayload('ai:chatMove', input);
@@ -185,6 +208,11 @@ export function aiSections(input: IpcPayloads['ai:sections']): Promise<AiReply<C
 }
 
 /** A pending file's text before and after a turn. */
+export function aiChatImage(input: IpcPayloads['ai:chatImage']): Promise<AiReply<ChatImageReply>> {
+  const payload = parseIpcPayload('ai:chatImage', input);
+  return callResult(() => window.avb.aiChatImage(payload), parseChatImageReply);
+}
+
 export function aiDiff(input: IpcPayloads['ai:diff']): Promise<AiReply<DiffReply>> {
   const payload = parseIpcPayload('ai:diff', input);
   return callResult(() => window.avb.aiDiff(payload), parseDiffReply);
@@ -211,6 +239,22 @@ export function aiCancel(input: IpcPayloads['ai:cancel']): Promise<AiReply<true>
   const payload = parseIpcPayload('ai:cancel', input);
   return call(
     () => window.avb.aiCancel(payload),
+    () => true as const,
+  );
+}
+
+export function aiElicitation(input: IpcPayloads['ai:elicitation']): Promise<AiReply<unknown>> {
+  const payload = parseIpcPayload('ai:elicitation', input);
+  return callResult(
+    () => window.avb.aiElicitation(payload),
+    () => true,
+  );
+}
+
+export function aiChatCatchUp(input: IpcPayloads['ai:chatCatchUp']): Promise<AiReply<true>> {
+  const payload = parseIpcPayload('ai:chatCatchUp', input);
+  return call(
+    () => window.avb.aiChatCatchUp(payload),
     () => true as const,
   );
 }

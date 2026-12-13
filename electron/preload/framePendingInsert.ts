@@ -102,11 +102,6 @@ export function revertCanvasInserts(): void {
   }
 }
 
-/** Whether stand-ins are shown and waiting for the page to confirm them. */
-export function canvasInsertsPending(): boolean {
-  return shown.length > 0;
-}
-
 /** The patcher's two moments (morphClient.ts): before it patches, and after. */
 export function listenForCanvasInserts(): void {
   let replay: readonly Replayed[] = [];

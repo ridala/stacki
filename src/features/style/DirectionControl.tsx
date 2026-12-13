@@ -12,6 +12,7 @@ import { ChevronIcon, PlusIcon, tooltipArrowStyle } from './components/MenuParts
 import VariableConnect from './VariableConnect';
 import KeywordConnect, { useOpenVariablePicker } from './KeywordConnect';
 import { parseImportant, withImportant } from './model/styleDisplay';
+import { useFocusOnceReady } from './BordersSection';
 // Its bar is drawn with the segmented control's classes (u-segmented).
 import '../../ui/segmentedControl.css';
 
@@ -358,22 +359,6 @@ function MenuArrow({ open, busy, onToggle }: { open: boolean; busy: boolean; onT
       <ChevronIcon />
     </button>
   );
-}
-
-// Focus the custom field once its `unset` write settles (input is disabled mid-save).
-// Returns the request to make when entering custom mode.
-function useFocusOnceReady({ customMode, busy, inputRef }: { customMode: boolean; busy: boolean; inputRef: React.RefObject<HTMLInputElement> }) {
-  const wantFocus = useRef(false);
-  useEffect(() => {
-    if (customMode && wantFocus.current && !busy) {
-      wantFocus.current = false;
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }
-  }, [customMode, busy, inputRef]);
-  return () => {
-    wantFocus.current = true;
-  };
 }
 
 interface ShownTip {

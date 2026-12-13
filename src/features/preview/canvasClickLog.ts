@@ -47,19 +47,10 @@ export function recordCanvasClick(entry: CanvasClickEntry): void {
   assert(entries.length <= CANVAS_CLICK_LOG_ENTRIES_MAX, 'The click log stays inside its bound');
 }
 
-export function canvasClickEntries(): readonly CanvasClickEntry[] {
-  return [...entries];
-}
-
 /** The log as plain text, oldest first: one line per entry. Names no file, path or page content. */
 export function canvasClickLogText(): string {
   const lines = entries.map(
     (entry) => `${Math.round(entry.atMs)}ms ${entry.outcome}${entry.code === undefined ? '' : ` ${entry.code}`} attempt=${entry.attempt}`,
   );
   return ['Stacki canvas clicks (most recent last)', ...lines].join('\n');
-}
-
-/** Empties the log (tests, and nothing else). */
-export function clearCanvasClickLog(): void {
-  entries.length = 0;
 }

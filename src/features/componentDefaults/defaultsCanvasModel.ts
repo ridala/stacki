@@ -7,7 +7,7 @@ import type { Attr } from '../../../shared/page/pageNode';
 import type { DefaultsCanvasSession } from '../../../shared/properties/defaultsCanvas';
 import {
   componentFile,
-  DEFAULT_LIMITS,
+  RECIPE_WALK_LIMITS,
   resolveComponentRecipe,
   type ComponentRecipe,
   type DefaultValue,
@@ -64,7 +64,8 @@ export function renderDefaultsInstance(
         .at(-1)
         ?.replace(/\.astro$/, '') ?? 'Component';
     let name = /^[A-Z][\w]*$/.test(base) ? base : 'Component';
-    for (let index = 0; index <= DEFAULT_LIMITS.sourceCharsMax; index++) {
+    // Each taken candidate is written in the source or held by an import, so one of these many is free.
+    for (let index = 0; index <= source.length + imports.size; index++) {
       if (!source.includes(name) && ![...imports.values()].includes(name)) {
         break;
       }
@@ -88,7 +89,7 @@ export function renderDefaultsInstance(
     return name;
   };
   const render = (node: ResolvedNode, depth: number): string => {
-    assert(depth <= DEFAULT_LIMITS.depthMax, 'Canvas rendering has bounded depth');
+    assert(depth <= RECIPE_WALK_LIMITS.depthMax, 'Canvas rendering follows the resolved nesting');
     if ('literal' in node) {
       return node.verbatim ?? encodeText(node.literal);
     }
@@ -111,7 +112,7 @@ export function renderDefaultsInstance(
   };
   const gone = new Set(snapshot.missingAssets);
   const body = render(withoutMissingAssets(result.value, (file) => !gone.has(file)).node, 0);
-  assert(additions.length <= DEFAULT_LIMITS.nodesMax, 'Canvas imports fit the expanded tree');
+  assert(additions.length === imports.size - existing.size, 'Each new import is declared once');
   return { body, declarations: additions.join('\n') };
 }
 
@@ -133,6 +134,7 @@ export interface CanvasNode {
   readonly shorthand?: boolean;
   /** A comment written in braces. */
   readonly jsx?: boolean;
+  readonly script?: 'block' | 'line';
   readonly value?: string;
   readonly props?: Readonly<Record<string, Attr>> | undefined;
   readonly children?: readonly CanvasNode[] | undefined;
@@ -170,12 +172,10 @@ export function recipeFromCanvas(model: CanvasModel, session: DefaultsCanvasSess
   if (canvasContext(model.nodes, session.targetPath) !== session.context) {
     throw new Error('Only edit inside the component whose defaults you are setting.');
   }
-  let count = 0;
+  // The canvas is the user's own page: every node of it converts, at any depth (AGENTS.md rule 11).
   const convert = (node: CanvasNode, depth: number): RecipeChild => {
-    count += 1;
-    if (depth > DEFAULT_LIMITS.depthMax || count > DEFAULT_LIMITS.nodesMax) {
-      throw new Error('Default children exceed the insertion limit.');
-    }
+    assert(depth >= 1, 'A converted child sits below the owner');
+    assert(depth <= RECIPE_WALK_LIMITS.depthMax, 'Canvas conversion follows the page nesting');
     if (node.kind === 'text') {
       return { literal: node.value ?? '' };
     }
@@ -188,7 +188,6 @@ export function recipeFromCanvas(model: CanvasModel, session: DefaultsCanvasSess
     return kind.kind === 'component' ? { component: kind.file, inherit: false, ...recipe } : { ...kind.element, ...recipe };
   };
   const recipe = canvasNodeRecipe(root, imports, (child) => convert(child, 1));
-  assert(count <= DEFAULT_LIMITS.nodesMax, 'Canvas conversion respects the node bound');
   assert(root.kind === 'component', 'A defaults canvas owns a component instance');
   return recipe;
 }
@@ -196,7 +195,7 @@ export function recipeFromCanvas(model: CanvasModel, session: DefaultsCanvasSess
 function keptMarkup(node: CanvasNode): string | undefined {
   const value = node.value ?? '';
   // Each comment keeps its own form: an HTML comment ships in the built page and a braces one does not.
-  const comment = node.jsx === true ? `{/*${value}*/}` : `<!--${value}-->`;
+  const comment = node.jsx === true || node.script !== undefined ? `{/*${value}*/}` : `<!--${value}-->`;
   const written = node.kind === 'comment' ? comment : node.kind === 'expr' ? value : undefined;
   return written !== undefined && isStaticMarkup(written) ? written : undefined;
 }

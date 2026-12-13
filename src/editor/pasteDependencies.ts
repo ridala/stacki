@@ -38,10 +38,12 @@
 // Pure: no I/O, no clock. The host reads the clipboard, rebases import specifiers and writes.
 
 import { assert } from '../../shared/core/assert';
+import { escapeRegExp } from '../../shared/core/regExpText';
 import { LIMITS } from '../../shared/core/limits';
 import type { ImportDecl } from '../../shared/page/pageNode';
 import { readModuleScope, type JsAnalysis } from '../../shared/engine/jsScope';
 import { renamedFrontmatter } from '../../shared/engine/variableRename';
+import { identifierMentionSource } from '../../shared/page/identifierMention';
 import { readStatements, type FrontmatterStatement } from './extractFrontmatter';
 import { parseDestructures } from './dataSource';
 import { identifiersIn, namesUsedIn } from './frontmatterMove';
@@ -478,7 +480,7 @@ function statementCode(statement: FrontmatterStatement, read: SourceRead): strin
 function renamedCode(text: string, renames: ReadonlyMap<string, string>): string {
   let out = text;
   for (const [from, to] of renames) {
-    if (new RegExp(`(?<![\\w$])${from.replace(/\$/g, '\\$')}(?![\\w$])`).test(out)) {
+    if (new RegExp(`(?<![\\w$])${escapeRegExp(from)}(?![\\w$])`).test(out)) {
       out = renamedFrontmatter(out, { from, to });
     }
   }
@@ -530,6 +532,8 @@ function mapped(node: EditorNode, depth: number, rewrite: (code: string) => stri
     own = { ...own, value: own.value.replace(/\{([^{}]*)\}/g, (_, inner: string) => `{${rewrite(inner)}}`) };
   } else if (own.kind === 'map') {
     own = { ...own, head: rewrite(own.head) };
+  } else if (own.kind === 'function') {
+    own = { ...own, parts: own.parts.map(rewrite) };
   } else if (own.kind === 'cond') {
     own = { ...own, test: rewrite(own.test) };
   }
@@ -613,7 +617,9 @@ function codeOf(node: EditorNode): readonly string[] {
     if (next.kind === 'expr' || next.kind === 'text') {
       out.push(next.value);
     } else if (next.kind === 'map') {
-      out.push(next.head, ...(next.body ?? []));
+      out.push(next.head, ...(next.body ?? []), ...(next.bodyParts ?? []));
+    } else if (next.kind === 'function') {
+      out.push(...next.parts);
     } else if (next.kind === 'cond') {
       out.push(next.test);
     }
@@ -629,7 +635,7 @@ function selfContained(code: string): boolean {
 
 /** A value for an unknown that renders and does not throw where the markup uses it. */
 export function placeholderFor(name: string, code: string): string {
-  const escaped = name.replace(/\$/g, '\\$');
+  const escaped = escapeRegExp(name);
   if (new RegExp(`(?<![\\w$.])${escaped}\\s*\\??\\.\\s*(map|filter|forEach|slice|length|some|every|find|flatMap|reduce|sort|at|join)\\b`).test(code)) {
     return '[]';
   }
@@ -640,5 +646,5 @@ export function placeholderFor(name: string, code: string): string {
 }
 
 function declaredByText(code: string, name: string): boolean {
-  return new RegExp(`\\b(const|let|var|function|class)\\s+[^;=]*\\b${name.replace(/\$/g, '\\$')}\\b`).test(code);
+  return new RegExp(`\\b(const|let|var|function|class)\\s+[^;=]*${identifierMentionSource(name)}`).test(code);
 }

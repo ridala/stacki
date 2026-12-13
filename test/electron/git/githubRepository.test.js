@@ -93,6 +93,63 @@ test('clone handler creates a new Astro checkout and refuses an existing directo
     assert.equal(git(result.projectPath, ['rev-parse', 'HEAD']), git(source, ['rev-parse', 'HEAD']));
     await assert.rejects(clone({}, { repository: 'owner/site' }), /EEXIST/);
     assert.equal(fs.existsSync(path.join(result.projectPath, 'package.json')), true);
+    // A monorepo whose site sits in a folder of its own: the clone offers it rather than refusing or opening the root.
+    fs.rmSync(path.join(source, 'package.json'));
+    fs.mkdirSync(path.join(source, 'apps', 'web'), { recursive: true });
+    fs.writeFileSync(path.join(source, 'apps', 'web', 'astro.config.mjs'), 'export default {};');
+    git(source, ['add', '--all']);
+    git(source, ['commit', '--message', 'Move the site']);
+    fs.rmSync(result.projectPath, { recursive: true, force: true });
+    const monorepo = await clone({}, { repository: 'owner/site' });
+    assert.equal(monorepo.canceled, false);
+    assert.deepEqual(monorepo.nested.sites, [{ projectPath: path.join(parent, 'site', 'apps', 'web'), relative: 'apps/web', name: undefined }]);
+  } finally {
+    tools.run = originalRun;
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('clone handler resolves a nested Astro app inside a cloned monorepo and grants setup access', async () => {
+  const { registerGitRepositoryHandlers } = require('#dist/electron/handlers/gitRepositoryHandlers.js');
+  const { createProjectSetupAccess } = require('#dist/electron/handlers/projectSetupHandlers.js');
+  const tools = require('#dist/electron/lib/nodeTools.js');
+  const originalRun = tools.run;
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stacki-clone-mono-'));
+  try {
+    const source = path.join(directory, 'source');
+    const parent = path.join(directory, 'downloads');
+    fs.mkdirSync(path.join(source, 'apps', 'landing'), { recursive: true });
+    fs.mkdirSync(parent);
+    git(source, ['init', '--initial-branch=main']);
+    git(source, ['config', 'user.name', 'Test']);
+    git(source, ['config', 'user.email', 'test@example.com']);
+    fs.writeFileSync(path.join(source, 'pnpm-workspace.yaml'), "packages:\n  - 'apps/*'\n");
+    fs.writeFileSync(path.join(source, 'apps', 'landing', 'package.json'), JSON.stringify({ name: '@mono/landing', dependencies: { astro: '^7.0.0' } }));
+    fs.writeFileSync(path.join(source, 'apps', 'landing', 'astro.config.mjs'), 'export default {};');
+    git(source, ['add', '.']);
+    git(source, ['commit', '--message', 'Monorepo with Astro landing app']);
+    tools.run = async (command, args, cwd) => {
+      assert.equal(command, 'gh');
+      assert.deepEqual(args, ['repo', 'clone', 'https://github.com/owner/mono', '.']);
+      return { stdout: git(cwd, ['clone', source, '.']), stderr: '' };
+    };
+    const handlers = new Map();
+    const setup = createProjectSetupAccess();
+    registerGitRepositoryHandlers(
+      {
+        ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+        showOpenDialog: async () => ({ canceled: false, filePaths: [parent] }),
+      },
+      setup,
+      () => true,
+    );
+    const clone = handlers.get('git:clone');
+    const result = await clone({}, { repository: 'owner/mono' });
+    const expectedAppPath = path.join(parent, 'mono', 'apps', 'landing');
+    assert.equal(result.canceled, false);
+    assert.equal(result.nested.kind, 'nestedSites');
+    assert.deepEqual(result.nested.sites, [{ projectPath: expectedAppPath, relative: 'apps/landing', name: '@mono/landing' }]);
+    assert.ok(setup.authorize(expectedAppPath, undefined));
   } finally {
     tools.run = originalRun;
     fs.rmSync(directory, { recursive: true, force: true });

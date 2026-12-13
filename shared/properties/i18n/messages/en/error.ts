@@ -12,7 +12,6 @@ export const messages = {
   'error.bridge.noFilePaths': 'Those files have no path on this computer to upload from.',
   'error.bridge.sanityUnreachable': 'Could not reach Sanity sign-in. Please try again.',
   'error.cms.connectionSaveFailed': 'Could not save the connection.',
-  'error.cms.fileTooLarge': 'This file is too large to edit here (over 2 MB).',
   'error.cms.invalidJson': 'Not valid JSON — {detail}',
   'error.component.alreadyThere': 'a file is already there',
   'error.component.foreignFiles': 'This folder holds files that are not components, so it is left alone.',
@@ -25,7 +24,6 @@ export const messages = {
   'error.component.nameUnavailable': 'There is no free name for a copy of {name}.',
   'error.component.notComponent': 'That is not a component.',
   'error.component.outside': 'Only files in the project’s component folders can be copied or deleted here.',
-  'error.component.tooLarge': 'This folder is too big to copy or delete in one step.',
   'error.component.unknownUndo': 'That deletion can no longer be undone.',
   'error.component.writeFailed': 'Could not write {file}: {reason}',
   'error.componentRemoval.changedSince': '{file} changed since. Nothing was changed; try again.',
@@ -42,9 +40,11 @@ export const messages = {
   'error.componentRename.restored': 'The rename failed and every file was put back: {detail}',
   'error.componentRename.same': 'Choose a different name or folder.',
   'error.componentRename.unreadable': '{file} mentions this component but cannot be read safely, so nothing was changed. Fix that file first.',
+  'error.documents.changedWhileSaving': '{name} changed in another program while saving, so your change was not written.',
   'error.documents.createFailed': 'Could not create {file}',
   'error.documents.createRaced': '{file} changed as it was created',
   'error.documents.exists': '{file} already exists',
+  'error.documents.fileInUse': 'Another program is using {name}. Try again in a moment.',
   'error.documents.flushFailed': '{file} was saved, but its folder could not be flushed: {reason}',
   'error.documents.lockFailed': 'Could not lock {file}: {reason}',
   'error.documents.lockHeld': '{file} is being saved by another program',
@@ -113,10 +113,6 @@ export const messages = {
   'error.publish.reviewNeedsRepository': 'Reviews require a GitHub repository.',
   'error.publish.reviewNeedsSignIn': 'Sign in to GitHub before opening a review.',
   'error.publish.reviewNoChanges': 'There are no changes to submit for review.',
-  'error.publish.snapshotFileLimit': 'Publish exceeds the 10,000-file snapshot limit.',
-  'error.publish.snapshotSizeLimit': 'Publish exceeds the 256 MiB snapshot limit.',
-  'error.publish.sourceFileLimit': 'Git inspection exceeds the 100,000-file limit.',
-  'error.publish.sourceSizeLimit': 'Git inspection exceeds the 8 GiB source limit.',
   'error.selectors.stylesInvalid': '.stacki/styles.json is invalid: {reason}',
   'error.studio.authNotInstalled': 'Studio is not installed in this project.',
   'error.studio.authWrite': 'The sign-in settings could not be written to studio/cloudflare/wrangler.jsonc.',
@@ -136,6 +132,8 @@ export const messages = {
   'error.terminal.outsideProject': 'Terminal can only open inside the current project.',
   'error.thumbnails.devServerSlow': 'the dev server did not start in time',
   'error.thumbnails.noDependencies': 'This project has no dependencies installed yet.',
+  'error.project.yarnPlugAndPlay':
+    'This project’s packages were installed with Yarn Plug’n’Play, which Stacki can’t preview yet. Set nodeLinker to node-modules in .yarnrc.yml, install again and reopen.',
 } as const satisfies CatalogOf<`error.${string}`>;
 
 export type MessageKey = keyof typeof messages;

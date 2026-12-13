@@ -161,6 +161,15 @@ export const messages = {
   'styleModel.embed.card.followCanvasFollow': 'Ikuti ukuran kanvas (0)',
   'styleModel.embed.card.followCanvasHold': 'Berhenti mengikuti ukuran kanvas (0)',
   'styleModel.embed.card.other': 'Lainnya',
+  'styleModel.embed.card.pinNamed': 'Sematkan {location}',
+  'styleModel.embed.card.pinRowTip': 'Sematkan: tetap tulis gaya di sini saat Anda memilih elemen lain (Shift+Enter)',
+  'styleModel.embed.card.pinnedTip': 'Gaya disematkan ke {location}. Klik untuk melepas sematan',
+  'styleModel.embed.card.pinQueryElsewhereTip':
+    'Disematkan ke {location}, tetapi query ini ditulis di {current}, jadi gaya masuk ke sana. Klik untuk melepas sematan',
+  'styleModel.embed.card.pinUnreachableTip':
+    'Disematkan ke {location}, yang tidak dapat menampung gaya untuk pilihan ini, jadi gaya masuk ke {current}. Klik untuk melepas sematan',
+  'styleModel.embed.card.unpinNamed': 'Lepas sematan {location}',
+  'styleModel.embed.card.unpinRowTip': 'Disematkan: gaya masuk ke sini. Klik untuk melepas sematan (Shift+Enter)',
   'styleModel.embed.card.context': 'Konteks gaya',
   'styleModel.embed.card.editQuery': 'Edit {query}', // same
   'styleModel.embed.card.fetching': 'Mengambil embed…',
@@ -299,6 +308,9 @@ export const messages = {
   'styleModel.inline.branch.whenSet': 'saat {name} sudah diatur',
   'styleModel.inline.label': 'Gaya inline',
   'styleModel.inline.reason.componentUnreadable': 'Komponen yang menulis gaya ini tidak dapat dibaca.',
+  'styleModel.inline.reason.componentDrops': '{file} tidak meneruskan gaya ke elemennya, jadi gaya inline di sini akan diabaikan.',
+  'styleModel.inline.reason.componentWrites':
+    '{file} menulis sendiri gaya elemen ini, jadi gaya khusus instans ini akan hilang atau menggantikan gaya komponen.',
   'styleModel.inline.reason.fromProp': 'Sebuah cabang memberikan nilai dari prop, bukan teks, jadi diedit di Pengaturan.',
   'styleModel.inline.reason.onlyChain': 'Hanya rangkaian kondisi, yang masing-masing memberikan teks atau template, yang dapat diedit di sini.',
   'styleModel.inline.reason.rendersNothing': 'Atribut style ini tidak merender apa pun.',

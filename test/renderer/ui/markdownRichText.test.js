@@ -206,11 +206,13 @@ test('blocks added, removed and moved leave the others byte-identical', () => {
   assert.match(write(editor), /\* one\n\* two\n\* three\n/);
 });
 
-test('MDX imports, components and HTML blocks are kept as their own blocks', () => {
+test('MDX imports and components are kept as their own blocks; an HTML block is an HTML block', () => {
   const body = 'import Card from "../Card.astro";\n\nBefore.\n\n<Card title="Hi" />\n\n<div class="note">\nHTML\n</div>\n\nAfter.\n';
   const editor = open(body);
   const kept = [...editor.host.querySelectorAll('.stacki-markdown-kept')].map((block) => block.textContent);
-  assert.deepEqual(kept, ['import Card from "../Card.astro";', '<Card title="Hi" />', '<div class="note">\nHTML\n</div>']);
+  assert.deepEqual(kept, ['import Card from "../Card.astro";', '<Card title="Hi" />']);
+  const html = [...editor.host.querySelectorAll('.stacki-markdown-html')].map((block) => block.textContent);
+  assert.deepEqual(html, ['<div class="note">\nHTML\n</div>']);
   assert.equal(editor.projection.restricted, false);
   editor.host.querySelectorAll('p')[1].textContent = 'After, edited.';
   assert.equal(write(editor), body.replace('After.', 'After, edited.'));
@@ -265,6 +267,9 @@ function softBreaksAsSpaces(html) {
       node.data = node.data.replace(/\s*\n\s*/g, ' ');
     }
   }
+  // An indented block is printed fenced, so it reads back carrying the fence it was printed with; the fence is how a
+  // block is written, not what the editor shows.
+  template.content.querySelectorAll('pre[data-fence]').forEach((pre) => pre.removeAttribute('data-fence'));
   return template.innerHTML;
 }
 
@@ -284,4 +289,39 @@ test('every page written fresh from the editor’s HTML reads back as the same f
     const again = softBreaksAsSpaces(markdown.markdownHTML(markdown.parseMarkdown(fresh)));
     assert.equal(again, softBreaksAsSpaces(editor.projection.html), `${name}: printing keeps what the editor showed`);
   }
+});
+
+test('a backslash typed just before formatting stays a backslash and the formatting stays', () => {
+  const cases = [
+    ['bold', 'a\\<strong>bold</strong>', 'a\\\\**bold**\n'],
+    ['a link', 'a\\<a href="/x">link</a>', 'a\\\\[link](/x)\n'],
+    ['the end of link text', '<a href="/x">end\\</a> after', '[end\\\\](/x) after\n'],
+    ['the end of bold', '<strong>end\\</strong> after', '**end\\\\** after\n'],
+    ['a hard break', 'one\\<br>two', 'one\\\\\\\ntwo\n'],
+  ];
+  for (const [name, html, expected] of cases) {
+    const editor = open('Old.\n');
+    editor.host.querySelector('p').innerHTML = html;
+    const written = write(editor);
+    assert.equal(written, expected, name);
+    assert.equal(write(open(written)), written, `${name}: reads back the same`);
+  }
+});
+
+test('formatting nested far deeper than the old depth bound is still written as Markdown', () => {
+  const editor = open('x\n');
+  const levels = 60;
+  editor.host.innerHTML = Array.from({ length: levels }, (_, level) => `<ul><li>level <strong>${level}</strong>`).join('') + '</li></ul>'.repeat(levels);
+  assert.match(write(editor), /- level \*\*59\*\*/, 'the bottom item keeps its bold and its list marker');
+});
+
+test('a body too large for the exact matcher keeps every unchanged block byte for byte', () => {
+  const body = Array.from({ length: 2_500 }, (_, index) => `Paragraph __${index}__ stays.\n`).join('\n');
+  const editor = open(body);
+  const paragraphs = editor.host.querySelectorAll('p');
+  paragraphs[0].textContent = 'First changed.';
+  paragraphs[paragraphs.length - 1].textContent = 'Last changed.';
+  const written = write(editor);
+  assert.match(written, /^First changed\.\n/);
+  assert.match(written, /Paragraph __1200__ stays\./, 'the original spelling of an untouched block');
 });

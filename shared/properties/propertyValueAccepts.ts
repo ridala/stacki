@@ -12,12 +12,10 @@
 import { assert } from '../core/assert';
 
 export const VALUE_ACCEPTS_LIMITS = {
-  /** Variable hops followed before giving up: a chain this long is a cycle, not a design. */
-  depthMax: 8,
-  /** `var()` references replaced in one value. */
-  substitutionsMax: 64,
-  /** A declared value longer than this is not a font weight or a variable chain. */
-  valueCharsMax: 4_096,
+  /** Variable hops followed (a cycle stops at once): the resolver recurses once per hop, and 512 stay inside a call stack. */
+  depthMax: 512,
+  /** A substituted value: Chromium treats a custom property that expands past 2 MiB as invalid (kMaxVariableBytes). */
+  valueCharsMax: 2 * 1024 * 1024,
 } as const;
 
 /** Finds the declared value of a custom property by its name without the `--`, or undefined when it is not declared. */
@@ -27,7 +25,6 @@ export type VariableLookup = (name: string) => string | undefined;
 export type ValuePredicate = (computed: string) => boolean;
 
 const FONT_WEIGHT_KEYWORDS: ReadonlySet<string> = new Set(['normal', 'bold', 'bolder', 'lighter']);
-const FONT_WEIGHT_MIN = 1;
 const FONT_WEIGHT_MAX = 1000;
 // The Weight picker's own floor: CSS accepts 1 to 1000, but a project's plain numbers
 // below 100 (spacing steps, text sizes, `--viewport-min`) are never weights anyone
@@ -38,15 +35,6 @@ const FONT_WEIGHT_OFFERED_MIN = 100;
 const FONT_WEIGHT_OFFERED_STEP = 50;
 // A CSS number: optional sign, digits with an optional fraction, optional exponent. Units are not numbers.
 const CSS_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
-
-/**
- * Is `computed` a valid `font-weight`: normal, bold, bolder or lighter, or a
- * number from 1 to 1000 inclusive (CSS Fonts 4 allows fractions). The global
- * keywords are not weights a variable can hold, so they are refused.
- */
-export function isValidFontWeight(computed: string): boolean {
-  return acceptsFontWeight(computed, FONT_WEIGHT_MIN);
-}
 
 /**
  * Is `computed` a font weight the Weight picker offers: the same keywords, and
@@ -78,7 +66,7 @@ function acceptsFontWeight(computed: string, weightMin: number): boolean {
 }
 
 // Keywords that belong to other properties or are CSS-wide, so a variable holding one is a
-// text-transform, a text-wrap, a colour or the like, never a family list. Matched on an
+// text-transform, a text-wrap, a color or the like, never a family list. Matched on an
 // unquoted single-word item; a quoted "Normal" is a family name and passes.
 const NON_FONT_KEYWORDS: ReadonlySet<string> = new Set([
   'inherit',
@@ -157,7 +145,6 @@ const NON_FONT_KEYWORDS: ReadonlySet<string> = new Set([
   'grey',
   'brown',
 ]);
-const FONT_FAMILY_ITEMS_MAX = 32;
 const QUOTED_FAMILY = /^(?:"(?:[^"\\]|\\.)+"|'(?:[^'\\]|\\.)+')$/;
 const IDENTIFIER = /^-?[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF-]*$/;
 
@@ -165,11 +152,11 @@ const IDENTIFIER = /^-?[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF-]*$/;
  * Is `computed` a `font-family` value: a comma-separated list whose items are
  * each a quoted name, a generic family, or unquoted identifiers (`Helvetica
  * Neue`). A lone keyword of another property (`none`, `balance`, `uppercase`),
- * a CSS-wide keyword, a number, length, function, colour or leftover `var()` is not.
+ * a CSS-wide keyword, a number, length, function, color or leftover `var()` is not.
  */
 export function isValidFontFamily(computed: string): boolean {
   const items = splitTopLevel(computed.trim());
-  if (items === undefined || items.length === 0 || items.length > FONT_FAMILY_ITEMS_MAX) {
+  if (items === undefined || items.length === 0) {
     return false;
   }
   return items.every(isFamilyItem);
@@ -309,15 +296,6 @@ export function resolveVariableValue(value: string, lookup: VariableLookup): str
   return substitute(value, lookup, []);
 }
 
-/** Does the variable declared as `declaredValue` compute to a value `predicate` accepts? */
-export function variableAccepted(declaredValue: string, lookup: VariableLookup, predicate: ValuePredicate): boolean {
-  const computed = resolveVariableValue(declaredValue, lookup);
-  if (computed === undefined) {
-    return false;
-  }
-  return predicate(computed);
-}
-
 function substitute(value: string, lookup: VariableLookup, chain: readonly string[]): string | undefined {
   assert(chain.length <= VALUE_ACCEPTS_LIMITS.depthMax + 1, 'substitute: the chain stays within the depth bound');
   if (chain.length > VALUE_ACCEPTS_LIMITS.depthMax) {
@@ -327,7 +305,8 @@ function substitute(value: string, lookup: VariableLookup, chain: readonly strin
     return undefined;
   }
   let result = value;
-  for (let count = 0; count <= VALUE_ACCEPTS_LIMITS.substitutionsMax; count += 1) {
+  // Each pass replaces one `var(` of the value, and a replacement holds none, so the text's length bounds the passes.
+  for (let count = 0; count <= value.length; count += 1) {
     const reference = findReference(result);
     if (reference === undefined) {
       return result;
@@ -340,6 +319,9 @@ function substitute(value: string, lookup: VariableLookup, chain: readonly strin
       return undefined;
     }
     result = result.slice(0, reference.start) + resolved + result.slice(reference.end);
+    if (result.length > VALUE_ACCEPTS_LIMITS.valueCharsMax) {
+      return undefined;
+    }
   }
   return undefined;
 }

@@ -10,7 +10,7 @@
 // The default is edited with the setting's own editor, passed in as `editor`,
 // so it reads and writes exactly as the unlinked setting does.
 
-import PropTip from './PropTip';
+import PropTip from '../../ui/PropTip';
 import { ErrorToast } from '../../ui/ErrorToast';
 import { useCallback, useState } from 'react';
 import type { ReactNode, RefCallback } from 'react';
@@ -57,7 +57,7 @@ export function LinkedSetting(props: {
         className="loop-linked-bar"
         aria-haspopup="menu"
         aria-expanded={panel !== undefined}
-        title={translate('props.loop.binding.comesFrom', { title, name: home.key })}
+        data-tooltip={translate('props.loop.binding.comesFrom', { title, name: home.key })}
         onClick={() => setPanel(panel === undefined ? 'menu' : undefined)}
       >
         <span className="loop-linked-icon">{settingIcon(setting)}</span>
@@ -155,7 +155,7 @@ function PropertySettings(props: {
           type="button"
           className="loop-settings-remove"
           aria-label={translate('props.loop.binding.closeSettings')}
-          title={translate('ui.close')}
+          data-tooltip={translate('ui.close')}
           onClick={props.onClose}
         >
           <CloseIcon size={12} />

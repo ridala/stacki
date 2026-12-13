@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { assert } from '../../../shared/core/assert';
 import type { AuditFinding } from '../../../shared/page/auditFindings';
 import { EMPTY_AUDIT_IGNORES } from '../../../shared/properties/auditIgnores';
+import { configuredFindings } from './configuredFindings';
 import type { Described } from '../../../shared/properties/i18n/messageRef';
 import type { AuditProgress, AuditReport } from './auditRunner';
 import { parseAuditScope, type AuditScope } from './auditScope';
@@ -136,19 +137,14 @@ export function openFindings(
   return open;
 }
 
-/** The ignored findings the report still holds, each with its reason. */
-export function ignoredFindings(
+/**
+ * The audit's findings and the measured performance findings, as one list. A measurement is kept across runs, so its findings go
+ * through the project's settings here, when they are read: a speed check turned off in Settings after the page was measured is
+ * gone at once, and a new priority shows at once, as the run's own findings do.
+ */
+export function allFindings(
   current: Pick<AuditState, 'report' | 'ignores'> & { readonly performance?: Pick<PerformanceState, 'findings'> },
-): readonly { readonly finding: AuditFinding; readonly reason: string | undefined }[] {
-  const findings = allFindings(current);
-  const reasons = ignoreReasons(findings, current.ignores.value);
-  return findings.flatMap((finding) => {
-    const ignored = reasons.get(finding.id);
-    return ignored === undefined ? [] : [{ finding, reason: ignored.reason }];
-  });
-}
-
-/** The audit's findings and the measured performance findings, as one list. */
-export function allFindings(current: Pick<AuditState, 'report'> & { readonly performance?: Pick<PerformanceState, 'findings'> }): readonly AuditFinding[] {
-  return [...(current.report?.findings ?? []), ...(current.performance?.findings ?? [])];
+): readonly AuditFinding[] {
+  const measured = configuredFindings(current.performance?.findings ?? [], current.ignores.value);
+  return [...(current.report?.findings ?? []), ...measured];
 }

@@ -4,7 +4,7 @@
 // them and an icon from anywhere else is not allowed. Studio and the demo reuse these Desktop components.
 import type { ReactNode } from 'react';
 import { assert } from '../../../shared/core/assert';
-import { STUDIO_AUTH_KINDS, type StudioAuthKind } from '../../../shared/ipc/studioAuth';
+import { type StudioAuthKind } from '../../../shared/ipc/studioAuth';
 import { centralIcon } from '../../ui/central/CentralIcon';
 import { person } from '../../ui/central/centralGeometry';
 import { CloudflareIcon, GitHubIcon, GoogleIcon, UsersIcon } from '../../ui/Icons';
@@ -24,8 +24,6 @@ const SIGN_IN_PROVIDER_ICONS: Readonly<Record<SignInProvider, ProviderIcon>> = {
   passkey: PasskeyIcon,
   custom: UsersIcon,
 };
-
-export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = [...STUDIO_AUTH_KINDS, 'custom'];
 
 /** The icon for a provider. An id outside the table is a programmer error and crashes rather than drawing nothing. */
 export function signInProviderIcon(provider: string): ProviderIcon {

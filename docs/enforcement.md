@@ -11,9 +11,12 @@ same repository rules for people and coding agents.
 | Agent pre-tool | Before an agent runs a command or edits a file | `scripts/agent/core.mts` verdicts | No: refusals come from the harness |
 | Commit messages | Every pull request | Typed subject ≤ 72 characters, blank line, body | GitHub Actions reports failures in the policy job |
 | Local development checks | On request with `npm run check:local` | Desktop compiler targets, lint, formatting, policy, test source paths, Studio static checks | Optional |
+| CI release gate (`check.yml`) | Every pull request and push to `main` | Format, policy scan, Windows risk scan (`scripts/release/windowsRiskScan.mts`), both type-check programs, the desktop static checks with builds (`npm test -- --checks=desktop`), and the Windows risk set (`scripts/release/windowsRiskSuites.mts`) | **No**, once `main` requires the `Check` workflow |
+| Candidate (`candidate.yml`) | Every push to `main` while its version is unreleased | Build, sign, notarize; start the packaged app on macOS and Windows (`scripts/release/packagedSmoke.ts`) and the installed Linux packages (`linuxSmoke.ts`); check the update feeds | No: the tag needs it green on the exact SHA |
+| Full suite (`suite.yml`, `npm test -- --shard=k/4`) | Every night and on demand | Exactly `npm test` on all three platforms (`scripts/gate/testShard.ts`); a red night opens or comments on one issue. Does not block a release | Not a gate |
+| Nightly tier (`npm test -- --tier=nightly`) | Every night (`nightly.yml`, all three platforms; a red night opens or comments on one issue) | The endurance suites marked `tier: 'nightly'` in `scripts/gate/testSuites.ts`, which `npm test` and the shards leave out; `test/scripts/gate/testTiers.test.ts` proves every suite is in exactly one tier | Not a gate since 1.4.25 |
 | Release (`npm run release:ship`) | Every release | GitHub creates the version bump. The release tag requires green `Check` and `Candidate` runs on the exact commit | None: `release.yml` refuses to publish without both proofs |
 | Quarantine (`scripts/gate/quarantine.json`) | Every gate run | A listed suite's failure is reported and tolerated only with an owner, a reason, two red run URLs and an expiry at most 7 days after it was added; an expired, invalid or protected (correctness, safety, data-write) entry fails the gate (`scripts/gate/quarantine.ts`) | Renewing an entry needs a new commit with a new reason |
-| CI (`npm test -- --shard=k/4`) | Every pull request and push to `main` | Builds, `tsc` (app and scripts), ESLint, Prettier, scan, every test: a desktop static-checks job (`npm test -- --checks=desktop`), a Studio verify job (`--checks=studio`, 25-minute limit) and four test shards per platform, together exactly `npm test` (`scripts/gate/testShard.ts`); `test (<os>)` passes only when all six did | **No**, once `main` requires the `Check` workflow |
 
 Claude Code, Codex, and Pi use a pre-tool guard for changes to protected files.
 Commits, pushes, and development launches proceed without running repository checks.
@@ -77,7 +80,8 @@ an allow (`withRootAsDot` in `scripts/agent/core.mts`; issue #78).
 | 7 | Total functions | tsc: `strict`, `noImplicitReturns`, `noUncheckedIndexedAccess`; review |
 | 8 | Two error channels | lint: `only-throw-error`, `no-floating-promises`, `no-misused-promises`; review for channel choice |
 | 9 | A limit on everything | lint: `stacki/no-unbounded-loop`, `stacki/bounded-recursion`; review for queues and caches |
-| 10 | Assert invariants | scan: assertion density in `shared/` (floor in `scripts/policy/limits.mts`); lint: `stacki/no-compound-assert` |
+| 10 | Assert invariants | lint: `stacki/no-compound-assert`; review for whether an assertion can fail (no check counts assertions: the `shared/` average floor was removed on 2026-12-01, decision D1 in `docs/engineering-plan.md`) |
+| 11 | No limit on user content | lint: `stacki/no-fixed-user-content-cap` (an `assert` or an `if` that returns, throws or breaks, comparing an index, count or `.length` against a literal of 16 or more, a `*_MAX` constant or a `*Max` member of a limits object) in `shared/page/`, `shared/properties/`, `electron/parse/`, `electron/properties/`, `electron/previewServer/` and `src/` via `eslint.config.mjs`, and in `studio/src/` via `studio/eslint.config.ts`; a bound at a platform ceiling (`PLATFORM_LIMITS`, or a constant the type checker reads as one) passes; each outside-world limit that stays is listed with its reason in `test/helpers/userContentCapAllowlist.json`; review for caps of other shapes (a `slice`, a loop condition) |
 
 ### Configuration
 
@@ -118,6 +122,8 @@ an allow (`withRootAsDot` in `scripts/agent/core.mts`; issue #78).
 | 15 | Performance | review |
 | 16 | File order | review |
 | 16 | Renderer layers and feature edges; main-process and contract areas | lint: `stacki/source-layers` (`SOURCE_LAYERS`, `ELECTRON_AREAS`, `SHARED_AREAS` in `eslint.config.mjs`) |
+| 16 | Small, compartmentalized features: `src/app` reaching into a feature's internals, Studio's features, import cycles | review only: no check yet (`src/app` imports 395 feature-internal files, and Studio has no layer rule); `docs/engineering-plan.md` stages the checks |
+| 10, 16 | Sizes: no quota on lines per file or function, files per folder, or modules in a graph | none, on purpose (AGENTS.md §10, §16). Scanners in tools and tests carry runaway guards far above the tree. Real limits stay checked: the Studio release's files and bytes (`studio/test/releaseSize.test.ts`, what installed clients accept), each Studio asset (`studio/scripts/assetSizes.ts`, Cloudflare's per-file limit), and the app UI kit script (`scripts/build/appUiKitSource.mts`, `test/renderer/apps/appUiKitGraph.test.js`) |
 | 12, 16 | Layout names: camelCase folders and modules, PascalCase components, unique per root | scan: `layout-name`, `layout-unique` |
 | 13, 16 | Tests mirror the source: suites in `test/<root>/<area>/`, helpers in `test/helpers/` | scan: `test-layout`, `test-mirror` |
 | 17 | Dependencies justified | scan: `dependency-record` (`docs/dependencies.md` ↔ `package.json`) |
@@ -127,8 +133,9 @@ an allow (`withRootAsDot` in `scripts/agent/core.mts`; issue #78).
 | — | No `@ts-nocheck`; `@ts-expect-error` says why | scan: `no-ts-nocheck`; lint: `ban-ts-comment` |
 | — | Code display: code in the UI is syntax highlighted | test: `test/renderer/ui/codeDisplayRule.test.js` (source scan with named allowlists); `test/renderer/ui/codeBlock.test.js` for each site; review for code that looks like a label |
 | — | Dropdowns: the custom dropdown, never a native `<select>` | lint: `stacki/no-native-select` (JSX `<select>` and `createElement('select')`) in `src/` via `eslint.config.mjs`, and in `studio/src/` and `studio/demo/` via `studio/eslint.config.ts`, which loads the vendored rule file |
+| — | Tooltips: hover text is `data-tooltip` (GlobalTooltip), never a native `title` | lint: `stacki/no-native-title` in `src/` via `eslint.config.mjs`, and in `studio/src/` and `studio/demo/` via `studio/eslint.config.ts`; test: `test/renderer/ui/nativeTitleCollision.test.ts` (scanner `test/helpers/nativeTitleScan.ts`), `test/renderer/ui/globalTooltip.test.js` for the tip's behaviour |
 | — | Scroll containers keep a stable scrollbar gutter | test: `test/renderer/ui/scrollGutter.test.ts` (scanner `test/helpers/scrollGutter.ts`, exceptions in `test/helpers/scrollGutterAllowlist.json`) |
-| — | Studio's AI chat shows Desktop's components, not copies: the shared menu, diff view, chip editor, sessions list classes and styles reach Studio only through `studio/scripts/shared-source.json`, assembled into `studio/vendor/stacki` | `npm --prefix studio run assemble` fails on a listed file that no longer exists, and `check` and `lint` fail on an adapter that imports one that moved or lost an export; test: `studio/test/chatState.test.ts` (stored history, pin and reorder, mentions), `studio/test/ai.browser.ts` (the panel in a real browser); review for look, since no check compares pixels |
+| — | Studio's AI chat shows Desktop's components, not copies: the shared menu, diff view, chip editor, sessions list classes and styles reach Studio only through `studio/scripts/shared-source.json`, assembled into `studio/vendor/stacki` | `npm --prefix studio run assemble` fails on a listed file that no longer exists, and `check` and `lint` fail on an adapter that imports one that moved or lost an export; test: `studio/test/chatState.test.ts` (stored history, pin and reorder, mentions), `studio/test/ai.browser.ts` (the panel in a real browser, run by hand: no gate or workflow runs it); review for look, since no check compares pixels |
 
 ## Changing a rule
 

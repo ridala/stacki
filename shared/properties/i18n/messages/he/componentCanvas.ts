@@ -21,11 +21,6 @@ export const messages = {
     other: '{count} מסגרות כאן מציגות ערכים שונים. ערך שיוגדר כאן לא ישנה את הערך העצמי של אף מסגרת.',
   },
   'componentCanvas.level.mixedLayout': 'הקבוצות האלה מסודרות באופן שונה. בחרו סידור כדי לסדר את כולן באותה דרך.',
-  'componentCanvas.level.mixedShared': {
-    one: 'המסגרת כאן ({count}) מציגה ערך שונה. ערך שמוגדר כאן יחול עליה.',
-    two: '{count} המסגרות כאן מציגות ערכים שונים. ערך שמוגדר כאן יחול על כולן.',
-    other: '{count} המסגרות כאן מציגות ערכים שונים. ערך שמוגדר כאן יחול על כולן.',
-  },
   'componentCanvas.level.overrides': {
     one: 'מסגרת {count} כאן שומרת על ערך משלה. איפוס ייתן לה את הערך הזה.',
     two: '{count} מסגרות כאן שומרות על ערך משלהן. איפוס ייתן להן את הערך הזה.',
@@ -39,6 +34,7 @@ export const messages = {
   'componentCanvas.panel.background': 'רקע',
   'componentCanvas.panel.backgroundVariable': 'חיבור למשתנה',
   'componentCanvas.panel.fixed': 'קבוע',
+  'componentCanvas.panel.frame': 'מסגרת',
   'componentCanvas.panel.frames': {
     one: 'מסגרת {count}',
     two: '{count} מסגרות',
@@ -47,8 +43,8 @@ export const messages = {
   'componentCanvas.panel.height': 'גובה',
   'componentCanvas.panel.hug': 'התאמה לתוכן',
   'componentCanvas.panel.layout': 'פריסה',
-  'componentCanvas.panel.layout.column': 'זו מתחת לזו',
-  'componentCanvas.panel.layout.row': 'זו לצד זו',
+  'componentCanvas.panel.layout.column': 'עמודה',
+  'componentCanvas.panel.layout.row': 'שורה',
   'componentCanvas.panel.layout.wrap': 'גלישה',
   'componentCanvas.panel.mixed': 'מעורב',
   'componentCanvas.panel.overriddenHere': 'לרכיב הזה יש ערך משלו, ולכן השינוי לא מוצג כאן.',
@@ -58,12 +54,8 @@ export const messages = {
   'componentCanvas.panel.scope.all': 'כל המסגרות',
   'componentCanvas.panel.scope.component': 'הרכיב הזה',
   'componentCanvas.panel.scope.frame': 'המסגרת הזו',
-  'componentCanvas.panel.scope.hint':
-    'היכן חלים הגודל, הרקע וערכי ה־props שמגדירים: במסגרת הזו, בכל המסגרות של ערך אחד, או בכל המסגרות. הגדרה של מסגרת עצמה גוברת על הגדרה רחבה יותר.',
   'componentCanvas.panel.scope.label': 'החלה על',
-  'componentCanvas.panel.scope.part': 'כל מסגרות {part}',
   'componentCanvas.panel.scope.project': 'כל הרכיבים',
-  'componentCanvas.panel.size': 'גודל',
   'componentCanvas.panel.transparent': 'שקוף',
   'componentCanvas.panel.width': 'רוחב',
   'componentCanvas.popup.expand': 'הרחבת הגדרות המסגרת',

@@ -15,7 +15,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ADMIN_ROLE_ID,
   DEFAULT_PROJECT_ROLES,
-  ROLE_LIMITS,
   roleViewOf,
   serializeProjectRoles,
   type ProjectRole,
@@ -52,6 +51,8 @@ import {
   orderPinnedApps,
   setPinnedApp,
   setComponentVisibility,
+  setEditorParts,
+  setRightPanel,
   setAllComponentVisibility,
   copyComponentRules,
   removeComponentRule,
@@ -444,7 +445,6 @@ export function deleteRoleSummary(
   translate: Translator = ENGLISH_TRANSLATE,
 ): string {
   assert(role.id !== ADMIN_ROLE_ID, 'Admin is never deleted');
-  assert(role.members.length <= ROLE_LIMITS.membersMax, 'Members are bounded');
   const count = role.members.length;
   const members = count === 0 ? translate('roles.delete.noMembers') : translate('roles.delete.members', { count, members: role.members.join(', ') });
   const parts = [members];
@@ -472,6 +472,8 @@ function cardActions(
     removeMember: (login) => void apply((roles) => removeMember(roles, id, login)),
     toggle: (feature, change) => void apply((roles) => setAccess(roles, id, feature, change)),
     toggleGroup: (features, change) => void apply((roles) => setGroupAccess(roles, id, features, change)),
+    setEditing: (parts, change) => void apply((roles) => setEditorParts(roles, id, parts, change)),
+    setRightPanel: (change) => void apply((roles) => setRightPanel(roles, id, change)),
     setAppAccess: (appId, change) => void apply((roles) => setAppAccess(roles, id, appId, change)),
     setAppPermissions: (appId, permissionIds, change) => void apply((roles) => setAppPermissions(roles, id, appId, permissionIds, change)),
     setComponentVisibility: (target, state) => void apply((roles) => setComponentVisibility(roles, id, target, state)),

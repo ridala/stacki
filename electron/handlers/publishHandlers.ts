@@ -12,10 +12,23 @@ import { publishedProjectSiteURL } from '../project/publishSite';
 import { translateMain } from '../lib/mainLocale';
 import { setUpWorkerHosting } from '../project/publishWorkerSetup';
 import { createNetlifySite } from '../project/publishNetlify';
-import { described } from '../../shared/properties/i18n/messageRef';
+import { described, type Described } from '../../shared/properties/i18n/messageRef';
+import {
+  PRODUCTION_LINK,
+  type CustomPublishRequest,
+  type CustomPublishResult,
+  type DeployLinkState,
+  type DeployLinkStates,
+} from '../../shared/properties/publishDeployLink';
+import type { DestinationId } from '../../shared/properties/publishDestinations';
+import { err, type Result } from '../../shared/core/result';
+import type { DeployLinkStore } from '../project/deployLinkStore';
+import { readPackageScripts } from '../project/publishCustom';
+import { readWorkerEnvironments } from '../project/publishDestinationWorker';
+import { readPublishDestinations } from '../project/publishDestination';
 
-export function registerPublishHandlers(host: Pick<MainHost, 'ipcMain' | 'assertInProject'>): void {
-  const publisher = new DesktopPublisher();
+export function registerPublishHandlers(host: Pick<MainHost, 'ipcMain' | 'assertInProject'>, deployLinks: DeployLinkStore): void {
+  const publisher = new DesktopPublisher(undefined, { deployLinks });
   const account = new PublishingAccount();
   host.ipcMain.handle('publish:discover', async (_event, input) => {
     const project = root(input.projectPath);
@@ -50,6 +63,7 @@ export function registerPublishHandlers(host: Pick<MainHost, 'ipcMain' | 'assert
     await ensureToolPath();
     return createNetlifySite(project, input.site);
   });
+  host.ipcMain.handle('publish:custom', (_event, input) => customPublishRequest(root(input.projectPath), input.request, deployLinks));
   host.ipcMain.handle('publish:start', (_event, input) => publisher.start(root(input.projectPath), input.target, input.commitMessage));
   host.ipcMain.handle('publish:state', (_event, projectPath) => publisher.state(root(projectPath)));
   host.ipcMain.handle('publish:availability', (_event, projectPath) => readPublishAvailability(root(projectPath)));
@@ -64,4 +78,57 @@ export function registerPublishHandlers(host: Pick<MainHost, 'ipcMain' | 'assert
       return undefined;
     }
   });
+}
+
+// Nothing here sends or runs anything: it lists the site's script and environment names and keeps deploy links. Only a publish uses either.
+async function customPublishRequest(project: string, request: CustomPublishRequest, deployLinks: DeployLinkStore): Promise<CustomPublishResult> {
+  await ensureToolPath();
+  const changed = request.action === 'read' ? undefined : await changeDeployLink(project, request, deployLinks);
+  if (changed !== undefined && !changed.ok) {
+    return { kind: 'failed', ...changed.error };
+  }
+  return {
+    kind: 'ready',
+    scripts: await readPackageScripts(project),
+    environments: await readWorkerEnvironments(project),
+    links: await deployLinkStates(project, deployLinks),
+  };
+}
+
+/** The saved destinations' ids. An unreadable file names none: its destinations cannot be edited or published. */
+function destinationIds(project: string): readonly DestinationId[] {
+  try {
+    return readPublishDestinations(project).destinations.map((destination) => destination.id);
+  } catch {
+    return [];
+  }
+}
+
+async function changeDeployLink(
+  project: string,
+  request: Exclude<CustomPublishRequest, { readonly action: 'read' }>,
+  deployLinks: DeployLinkStore,
+): Promise<Result<undefined, Described>> {
+  if (request.action === 'removeLink') {
+    // A removed destination is no longer in the file, and its link must still be removable.
+    return deployLinks.remove(project, request.destination);
+  }
+  const ids = destinationIds(project);
+  // Only production and saved destinations keep links, so a project's links stay bounded.
+  if (request.destination !== PRODUCTION_LINK && !ids.includes(request.destination)) {
+    return err(described('publish.destination.error.notSetUp'));
+  }
+  return deployLinks.save(project, request.link, request.destination, ids);
+}
+
+async function deployLinkStates(project: string, deployLinks: DeployLinkStore): Promise<DeployLinkStates> {
+  const destinations: [DestinationId, DeployLinkState][] = [];
+  for (const id of destinationIds(project)) {
+    destinations.push([id, await deployLinks.state(project, id)]);
+  }
+  return {
+    production: await deployLinks.state(project, PRODUCTION_LINK),
+    destinations: Object.fromEntries(destinations),
+    unsaved: deployLinks.unsavedState(),
+  };
 }

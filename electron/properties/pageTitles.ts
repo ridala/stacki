@@ -4,21 +4,13 @@ import { layoutPageTitle } from '../../shared/page/pageTitle';
 import type { ScanPage } from '../../shared/properties/projectScan';
 import { assert } from '../../shared/core/assert';
 import { PLATFORM_LIMITS } from '../../shared/core/limits';
-import { runSync, type SlicedWork } from '../lib/slicedWork';
+import { type SlicedWork } from '../lib/slicedWork';
 import { resolveSpec, type Alias } from '../content/cmsRefs';
 import path from 'node:path';
 
 export type PageTitleSource = { readonly specifier: string | undefined } & (
   { readonly kind: 'inherit' } | { readonly kind: 'override'; readonly title: string | undefined }
 );
-
-export function scanPageTitles(
-  pages: readonly ScanPage[],
-  sources: readonly { readonly file: string; readonly text: string }[],
-  aliases: readonly Alias[] = [],
-): readonly ScanPage[] {
-  return runSync(pageTitlesSliced(pages, sources, aliases));
-}
 
 /**
  * The same scan, written once for both drivers (lib/slicedWork.ts). Parsing a

@@ -5,17 +5,10 @@
 // these checks still cannot reach disk.
 import { assert } from '../../../shared/core/assert';
 import { addInvitedMember } from '../../features/roles/memberInvite';
-import { LIMITS } from '../../../shared/core/limits';
 import { APP_PERMISSION_LIMITS } from '../../../shared/properties/appPermissions';
-import {
-  COMPONENT_ACCESS_LIMITS,
-  ComponentRulesBoundError,
-  setComponentState,
-  type ComponentRule,
-  type ComponentState,
-  type ComponentTarget,
-} from '../../../shared/properties/componentAccess';
+import { setComponentState, type ComponentRule, type ComponentState, type ComponentTarget } from '../../../shared/properties/componentAccess';
 import { DescribedError } from '../../../shared/properties/describedError';
+import { EDITOR_PARTS, RIGHT_PANEL_FEATURES, type EditorPart, type RightPanelFeature } from '../../../shared/properties/projectRoles';
 import { ENGLISH_TRANSLATE } from '../../../shared/properties/i18n/englishTranslator';
 import { described, type Translator } from '../../../shared/properties/i18n/messageRef';
 import {
@@ -43,16 +36,13 @@ const NEW_ROLE_ACCESS: readonly AccessFeature[] = ['cli:read'];
 /** Adds a custom role named `name` with no members and only the access every role starts with: reading through the command line. */
 export function addRole(roles: ProjectRoles, name: string): ProjectRoles {
   const trimmed = roleNameFor(roles, undefined, name);
-  if (roles.roles.length >= ROLE_LIMITS.rolesMax) {
-    throw new DescribedError(described('roles.error.rolesMax', { count: ROLE_LIMITS.rolesMax }));
-  }
   const id = roleIdFor(
     trimmed,
     roles.roles.map((role) => role.id),
   );
   const next = {
     ...roles,
-    roles: [...roles.roles, { id, name: trimmed, members: [], access: NEW_ROLE_ACCESS, appPermissions: {}, pinnedApps: [], componentRules: [] }],
+    roles: [...roles.roles, { id, name: trimmed, members: [], access: NEW_ROLE_ACCESS, appPermissions: {}, pinnedApps: [], componentRules: [], editorOff: [] }],
   };
   assert(next.roles.length === roles.roles.length + 1, 'Adding a role adds one');
   return next;
@@ -74,9 +64,6 @@ export function duplicateRole(
   const sourceIndex = roles.roles.findIndex((role) => role.id === id);
   const source = roles.roles[sourceIndex];
   assert(source !== undefined, 'A duplicated role exists');
-  if (roles.roles.length >= ROLE_LIMITS.rolesMax) {
-    throw new DescribedError(described('roles.error.rolesMax', { count: ROLE_LIMITS.rolesMax }));
-  }
   const name = copyName(roles, source.name, translate);
   const copyId = roleIdFor(
     name,
@@ -94,6 +81,7 @@ export function duplicateRole(
     appPermissions: source.appPermissions,
     pinnedApps: [...source.pinnedApps],
     componentRules: source.componentRules,
+    editorOff: source.editorOff,
   };
   const at = Math.max(sourceIndex + 1, BUILT_IN_ROLE_COUNT);
   const next = { ...roles, roles: [...roles.roles.slice(0, at), copy, ...roles.roles.slice(at)] };
@@ -110,7 +98,8 @@ function copyName(roles: ProjectRoles, name: string, translate: Translator): str
   const taken = new Set(roles.roles.map((role) => role.name.toLowerCase()));
   const named = (base: string, attempt: number): string =>
     attempt === 1 ? translate('roles.copy.name', { name: base }) : translate('roles.copy.numbered', { name: base, number: attempt });
-  for (let attempt = 1; attempt <= ROLE_LIMITS.rolesMax + 1; attempt += 1) {
+  // Each taken name costs at most one attempt, so one more than the roles always finds a free one.
+  for (let attempt = 1; attempt <= roles.roles.length + 1; attempt += 1) {
     // The copy's wording differs by language, so the base is cut by how far the whole name overshoots the bound.
     const whole = named(name, attempt);
     const overshoot = Math.max(0, whole.length - ROLE_LIMITS.roleNameCharsMax);
@@ -120,8 +109,8 @@ function copyName(roles: ProjectRoles, name: string, translate: Translator): str
       return candidate;
     }
   }
-  // More names than roles can be taken only if roles exceed their bound, which the parser refuses.
-  throw new Error('Assertion failed: a free copy name exists among a bounded number of roles');
+  // More names than there are roles cannot be taken.
+  throw new Error('Assertion failed: a free copy name exists among one more candidate than there are roles');
 }
 
 /** Renames a role, Client included; its id, and so its grants, stay. Admin is always "Admin". */
@@ -177,9 +166,6 @@ export function addMember(roles: ProjectRoles, id: string, input: string): Proje
   if (target.members.some((member) => sameLogin(member, login))) {
     throw new DescribedError(described('roles.error.memberListed', { login, role: target.name }));
   }
-  if (target.members.length >= ROLE_LIMITS.membersMax) {
-    throw new DescribedError(described('roles.error.membersMax', { count: ROLE_LIMITS.membersMax }));
-  }
   const previous = memberRole(roles, login);
   const without = previous === undefined ? roles : removeMember(roles, previous.id, login);
   const next = updateRole(without, id, (role) => ({ ...role, members: [...role.members, login] }));
@@ -227,10 +213,72 @@ export function setAccess(roles: ProjectRoles, id: string, feature: AccessFeatur
   });
 }
 
+/**
+ * Switches editing options on (`grant`) or off (`withdraw`) for a role. They only
+ * ever take away: switching one on gives back what the role's permissions allow.
+ */
+export function setEditorParts(roles: ProjectRoles, id: string, parts: readonly EditorPart[], change: 'grant' | 'withdraw'): ProjectRoles {
+  assert(id !== ADMIN_ROLE_ID, 'Admin has every editing option and is never edited');
+  assert(parts.length > 0, 'An editing change names an option');
+  assert(parts.length <= EDITOR_PARTS.length, 'Editing options are bounded');
+  const next = updateRole(roles, id, (role) => {
+    const off = EDITOR_PARTS.filter((part) => (parts.includes(part) ? change === 'withdraw' : role.editorOff.includes(part)));
+    return { ...role, editorOff: off };
+  });
+  assert(
+    parts.every((part) => roleOf(next, id).editorOff.includes(part) === (change === 'withdraw')),
+    'Every named option is set',
+  );
+  return next;
+}
+
+/** A change in the Permissions view's Right panel section: its group switch, or one tab's row. */
+export type RightPanelChange =
+  | { readonly kind: 'panel'; readonly change: 'grant' | 'withdraw' }
+  | { readonly kind: 'tab'; readonly feature: RightPanelFeature; readonly change: 'grant' | 'withdraw' };
+
+/**
+ * Applies a Right panel change. Turning the whole panel off, by the group switch or by switching off its
+ * last tab, stores the `sidePanel` option, so the role cannot reach styles another way either; the tab
+ * grants stay, so turning the panel back on returns what it showed, and canvas pictures stay changeable.
+ */
+export function setRightPanel(roles: ProjectRoles, id: string, change: RightPanelChange): ProjectRoles {
+  assert(id !== ADMIN_ROLE_ID, 'Admin access is not editable');
+  const role = roleOf(roles, id);
+  const hidden = role.editorOff.includes('sidePanel');
+  const granted = RIGHT_PANEL_FEATURES.filter((feature) => role.access.includes(feature));
+  switch (change.kind) {
+    case 'panel': {
+      if (change.change === 'withdraw') {
+        return setEditorParts(roles, id, ['sidePanel'], 'withdraw');
+      }
+      const shown = setEditorParts(roles, id, ['sidePanel'], 'grant');
+      // A role that never had either tab gets both: a panel switched on has to show something.
+      return granted.length > 0 ? shown : setGroupAccess(shown, id, RIGHT_PANEL_FEATURES, 'grant');
+    }
+    case 'tab': {
+      if (change.change === 'grant') {
+        if (!hidden) {
+          return setAccess(roles, id, change.feature, 'grant');
+        }
+        // The panel was off: it comes back with the tab asked for, and only that one.
+        const cleared = setGroupAccess(roles, id, RIGHT_PANEL_FEATURES, 'withdraw');
+        return setEditorParts(setAccess(cleared, id, change.feature, 'grant'), id, ['sidePanel'], 'grant');
+      }
+      assert(!hidden, 'A tab of a panel that is off already reads off');
+      const others = granted.filter((feature) => feature !== change.feature);
+      return others.length > 0 ? setAccess(roles, id, change.feature, 'withdraw') : setEditorParts(roles, id, ['sidePanel'], 'withdraw');
+    }
+    default: {
+      const exhaustive: never = change;
+      return exhaustive;
+    }
+  }
+}
+
 /** Grants or withdraws a whole group of features at once: the group's "All" switch. */
 export function setGroupAccess(roles: ProjectRoles, id: string, features: readonly AccessFeature[], change: 'grant' | 'withdraw'): ProjectRoles {
   assert(features.length > 0, 'A group has features');
-  assert(features.length <= ROLE_LIMITS.accessMax, 'A group is within the grant bound');
   let next = roles;
   for (const feature of features) {
     next = setAccess(next, id, feature, change);
@@ -290,9 +338,6 @@ export function setAppPermissions(
   const target = roles.roles.find((role) => role.id === id);
   assert(target !== undefined, 'App permissions change on a role that exists');
   const known = Object.hasOwn(target.appPermissions, appId);
-  if (!known && Object.keys(target.appPermissions).length >= ROLE_LIMITS.appPermissionAppsMax) {
-    throw new DescribedError(described('roles.error.appsMax', { count: ROLE_LIMITS.appPermissionAppsMax }));
-  }
   const values = { ...(known ? target.appPermissions[appId] : {}) };
   for (const permissionId of permissionIds) {
     values[permissionId] = change === 'grant';
@@ -327,9 +372,6 @@ export function setPinnedApp(roles: ProjectRoles, id: string, appId: string, cha
   }
   if (target.pinnedApps.includes(app)) {
     return roles;
-  }
-  if (target.pinnedApps.length >= ROLE_LIMITS.pinnedAppsMax) {
-    throw new DescribedError(described('roles.error.pinsMax', { count: ROLE_LIMITS.pinnedAppsMax }));
   }
   const usable = can(roleView(target), `app:${app}`) ? roles : setAppAccess(roles, id, app, 'grant');
   const next = updateRole(usable, id, (role) => ({ ...role, pinnedApps: [...without, app] }));
@@ -376,22 +418,12 @@ export function movedPin(pinned: readonly string[], source: number, gap: number)
 
 /**
  * Shows or hides one component, or a whole folder, for role `id` (admin's too: hiding never limits Settings).
- * A folder sets everything under it. Refused with the bound when the role would hold too many rules.
+ * A folder sets everything under it.
  */
 export function setComponentVisibility(roles: ProjectRoles, id: string, target: ComponentTarget, state: ComponentState): ProjectRoles {
   const current = roleOf(roles, id);
-  let rules: ProjectRole['componentRules'];
-  try {
-    rules = setComponentState(current.componentRules, target, state);
-  } catch (failure: unknown) {
-    if (!(failure instanceof ComponentRulesBoundError)) {
-      throw failure;
-    }
-    throw new DescribedError(described('roles.error.componentRulesMax', { count: COMPONENT_ACCESS_LIMITS.rulesMax }));
-  }
-  const next = updateRole(roles, id, (role) => ({ ...role, componentRules: rules }));
-  assert(roleOf(next, id).componentRules.length <= COMPONENT_ACCESS_LIMITS.rulesMax, 'A role keeps its rules within the bound');
-  return next;
+  const rules = setComponentState(current.componentRules, target, state);
+  return updateRole(roles, id, (role) => ({ ...role, componentRules: rules }));
 }
 
 /**
@@ -400,7 +432,6 @@ export function setComponentVisibility(roles: ProjectRoles, id: string, target: 
  * per top folder (and one component rule per top-level file), the fewest rules that cover the project.
  */
 export function setAllComponentVisibility(roles: ProjectRoles, id: string, state: ComponentState, files: readonly string[]): ProjectRoles {
-  assert(files.length <= LIMITS.scanEntriesMax, 'The component files are bounded');
   let rules: ProjectRole['componentRules'] = [];
   if (state === 'hidden') {
     const tops = new Map<string, ComponentTarget['kind']>();
@@ -412,14 +443,9 @@ export function setAllComponentVisibility(roles: ProjectRoles, id: string, state
         tops.set(file.slice(0, slash), 'folder');
       }
     }
-    if (tops.size > COMPONENT_ACCESS_LIMITS.rulesMax) {
-      throw new DescribedError(described('roles.error.componentRulesMax', { count: COMPONENT_ACCESS_LIMITS.rulesMax }));
-    }
     rules = [...tops].map(([path, kind]) => ({ kind, path, effect: 'hide' as const }));
   }
-  const next = updateRole(roles, id, (role) => ({ ...role, componentRules: rules }));
-  assert(roleOf(next, id).componentRules.length <= COMPONENT_ACCESS_LIMITS.rulesMax, 'A role keeps its rules within the bound');
-  return next;
+  return updateRole(roles, id, (role) => ({ ...role, componentRules: rules }));
 }
 
 /** Drops one stored rule, such as one for a path that no longer exists. */

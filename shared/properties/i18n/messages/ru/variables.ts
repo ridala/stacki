@@ -59,6 +59,9 @@ export const messages = {
   'variables.panel.allFiles': 'Все файлы',
   'variables.panel.cssVariables': 'CSS-переменные',
   'variables.panel.empty': 'В таблицах стилей и тегах {tag} этого проекта не найдено пользовательских свойств CSS.',
+  'variables.panel.view': 'Вид файлов',
+  'variables.panel.viewList': 'Список',
+  'variables.panel.viewTree': 'Дерево',
   'variables.saved': 'Сохранено',
   'variables.scope.page': 'Эта страница',
   'variables.scope.pageDetail': 'Объявлена в {tag} на этой странице, поэтому действует только на ней.',
@@ -88,4 +91,10 @@ export const messages = {
   'variables.undo.variable': 'переменная',
   'variables.visibility.blocked': 'Подсказки переменных не фильтруются: {detail} Скрытие приостановлено, чтобы не перезаписать этот файл.',
   'variables.visibility.saveFailed': 'Не удалось сохранить список скрытых переменных: {detail}',
+  'variables.error.libraryReadOnly': 'Стили библиотеки по умолчанию доступны только для чтения. Измените значение, чтобы сохранить локальное переопределение.',
+  'variables.source.library': 'По умолчанию',
+  'variables.source.libraryDetail':
+    'Значения библиотеки по умолчанию. Изменение значения сохраняет локальное переопределение в таблице стилей без изменения node_modules.',
+  'variables.source.workspace': 'Общие',
+  'variables.source.workspaceDetail': 'Импортировано из общего пакета рабочего пространства.',
 } as const satisfies CatalogOf<MessageKey>;

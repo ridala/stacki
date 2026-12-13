@@ -146,24 +146,6 @@ export function templatesOf(value: MessageValue): readonly string[] {
   return forms;
 }
 
-/**
- * The placeholders a message needs, as one sorted list: the union over its forms, so the
- * English and translated versions compare equal when they ask for the same parameters.
- */
-export function placeholderSet(value: MessageValue): Result<readonly string[]> {
-  const names = new Set<string>();
-  for (const template of templatesOf(value)) {
-    const found = placeholdersOf(template);
-    if (!found.ok) {
-      return found;
-    }
-    for (const name of found.value) {
-      names.add(name);
-    }
-  }
-  return ok([...names].sort());
-}
-
 /** Checks one message the way a boundary does: bounded, well formed, and plural forms carry `{count}`. */
 export function parseMessage(input: unknown): Result<MessageValue> {
   if (typeof input === 'string') {

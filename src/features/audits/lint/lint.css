@@ -1,0 +1,828 @@
+/* The project's own lint audits: the panel's tool rows and rule rows, the plan dialog, the recommended picker, the
+   options and custom-rule dialogs, and Settings → Audits' tool tabs. Fills, never borders or dividers; every scroll
+   container keeps its scrollbar's room (scrollbar-gutter: stable). */
+
+/* ----- the panel ----- */
+
+.lint-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lint-tool-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 36px;
+  padding: 4px 6px 4px 8px;
+  border-radius: 6px;
+}
+.lint-tool-row:hover,
+.lint-tool-row:focus-within {
+  background: var(--bg-hover);
+}
+.lint-tool-row.opens {
+  cursor: pointer;
+}
+/* The name is the row's button for the keyboard: plain text to the eye, the row's fill shows hover and focus. */
+button.lint-tool-open,
+button.lint-tool-open:hover:not(:disabled) {
+  /* Room for the keyboard's focus ring, taken back so the name stays in line with the words under it. */
+  margin-inline: -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.lint-tool-icon,
+.lint-audit-icon,
+.lint-picker-icon {
+  display: flex;
+  flex: none;
+  color: var(--text-dim);
+}
+.lint-tool-text {
+  display: flex;
+  flex: 1 1 120px;
+  flex-direction: column;
+  min-width: 0;
+}
+/* A next step too wide to sit beside the words goes under them, at the row's end, rather than cutting them off. */
+.lint-tool-row > button.lint-tool-button {
+  margin-inline-start: auto;
+}
+.lint-audit-text,
+.lint-picker-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.lint-tool-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+.lint-tool-line,
+.lint-tool-detail {
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The tool's own words about its config: two lines at most, the rest in the tooltip. */
+.lint-tool-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-faint);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A secondary fill: a tool's next step is offered, never the panel's main action. */
+button.lint-tool-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+button.lint-tool-button:hover:not(:disabled) {
+  background: var(--bg-active);
+}
+.lint-tool-running {
+  display: flex;
+  flex: none;
+  padding: 0 4px;
+  color: var(--text-dim);
+}
+
+/* No tool set up: one calm invitation, not a warning. */
+.lint-empty-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  align-items: start;
+  margin: 4px 4px 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bg-input);
+}
+.lint-empty-icon {
+  display: flex;
+  grid-row: span 2;
+  padding-top: 1px;
+  color: var(--accent);
+}
+.lint-empty-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lint-empty-title {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.lint-empty-line {
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+/* The card's one main action is the blue primary; it stays blue under the pointer, pressed and focused. */
+button.primary.lint-empty-button,
+button.primary.lint-empty-button:hover:not(:disabled),
+button.primary.lint-empty-button:active,
+button.primary.lint-empty-button:focus-visible {
+  grid-column: 2;
+  justify-self: start;
+  height: 26px;
+  margin-top: 6px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+}
+button.primary.lint-empty-button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* A rule's tool, beside its title: a small fill tag, never a border. */
+.lint-source-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--text-dim);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.lint-rule-about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  /* 12px past the body's own indent: the words start at the rule title's edge. */
+  padding-block: 2px 6px;
+  padding-inline: 12px 8px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.lint-rule-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lint-rule-about .settings-info {
+  margin-inline-start: 0;
+}
+.lint-rule-id {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+button.lint-docs-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 0;
+}
+/* The dot takes the 16px column an element's icon takes, so lint and Stacki findings start their words alike. */
+.lint-severity-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-block-start: 5px;
+  margin-inline: 5px;
+  border-radius: 50%;
+  background: var(--audits-medium, #e8b45a);
+}
+/* Lint findings flow as text, so the fix tag takes room from the first line only. */
+.lint-occurrence-row .audits-occurrence-text {
+  display: block;
+}
+.lint-occurrence-row .audits-occurrence-text > .label,
+.lint-occurrence-row .audits-note-line {
+  display: block;
+}
+.lint-occurrence-row .lint-fixable {
+  float: inline-end;
+  margin-inline-start: 8px;
+  line-height: 16px;
+}
+.lint-severity-dot.error {
+  background: var(--audits-high, #ff6b6b);
+}
+button.audits-link.lint-more {
+  align-self: flex-start;
+  margin-block: 2px;
+  margin-inline: 12px 8px;
+}
+
+/* ----- dialogs ----- */
+
+.modal.lint-plan-dialog,
+.modal.lint-options-dialog,
+.modal.lint-custom-dialog {
+  width: 520px;
+}
+.modal.lint-picker-dialog {
+  width: 560px;
+}
+.modal.lint-rename-dialog {
+  width: 420px;
+}
+.lint-plan-dialog,
+.lint-picker-dialog,
+.lint-options-dialog,
+.lint-custom-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: min(720px, calc(100vh - 64px));
+}
+.lint-plan-body,
+.lint-picker-body,
+.lint-options-body {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.lint-picker-installing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 120px;
+  color: var(--text-dim);
+}
+.lint-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 4px;
+}
+.lint-picker-header h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.lint-plan-summary {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.lint-plan-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--bg-input);
+}
+.lint-plan-heading {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+.lint-plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11.5px;
+}
+.lint-plan-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.lint-plan-muted {
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.lint-plan-snippet {
+  max-height: 160px;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 11.5px;
+}
+.lint-plan-approve {
+  padding: 6px 2px 0;
+  font-size: 12px;
+}
+.modal-footer .lint-footer-start {
+  margin-inline-end: auto;
+}
+
+/* The picker: a group per tool, a row per recommended audit. */
+.lint-picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lint-picker-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+}
+.lint-picker-group-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.lint-picker-group-heading h5 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* Under a tool, its rows by category: a small muted label over each run, so a long list reads in parts. */
+.lint-picker-category + .lint-picker-category {
+  margin-top: 6px;
+}
+.lint-picker-category-heading {
+  margin: 0;
+  padding: 6px 2px 2px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+}
+/* A row is the checkbox (box, icon, title, why) and, beside it, the severity: a dropdown cannot sit inside a button. */
+.lint-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding-inline-end: 8px;
+  border-radius: 6px;
+}
+.lint-picker-row:not(.set):hover {
+  background: var(--bg-hover);
+}
+button.ui-check.lint-picker-check {
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.lint-picker-row.set .lint-severity-tag {
+  opacity: 0.6;
+}
+.lint-picker-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lint-picker-why {
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.lint-picker-row:disabled .lint-picker-title {
+  color: var(--text-dim);
+}
+/* How loud an audit is (SeverityTag.tsx): red Error, orange Warning, neutral Off, each with its icon. The tag's fill and
+   ink are set once per severity and read by the tag, the dropdown's closed trigger and its menu rows alike. Fills only.
+   The inks are light tints of the fill's hue: 7:1 or more against the fill (the plain red and orange read at about 5:1). */
+.lint-severity-tag,
+.dd-trigger.lint-severity {
+  --lint-tag-fill: var(--bg-input);
+  --lint-tag-ink: var(--text-dim);
+}
+.lint-severity-tag.error,
+.dd-trigger.lint-severity.error {
+  --lint-tag-fill: color-mix(in srgb, #ff6b6b 16%, var(--bg-input));
+  --lint-tag-ink: #ffb8b8;
+}
+.lint-severity-tag.warning,
+.dd-trigger.lint-severity.warning {
+  --lint-tag-fill: color-mix(in srgb, #e8b45a 16%, var(--bg-input));
+  --lint-tag-ink: #f5d28f;
+}
+.lint-severity-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--lint-tag-fill);
+  color: var(--lint-tag-ink);
+  font-size: 10.5px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.lint-severity-tag-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lint-severity-icon {
+  flex: none;
+}
+/* The closed switcher is the tag itself, with its chevron: the same fill and ink. */
+.dd-trigger.lint-severity {
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--lint-tag-fill);
+  color: var(--lint-tag-ink);
+  font-size: 11.5px;
+}
+.dd-trigger.lint-severity:hover {
+  background: color-mix(in srgb, var(--lint-tag-fill) 88%, #fff);
+}
+.dd-trigger.lint-severity .dd-icon,
+.dd-trigger.lint-severity .dd-chevron {
+  color: inherit;
+}
+.dd-trigger.lint-severity .dd-chevron {
+  opacity: 0.7;
+}
+/* In the menu the tag stands where the label would, and keeps its own colors on the highlighted row. */
+.lint-severity-menu .dd-row-view {
+  display: flex;
+  min-width: 0;
+}
+/* On the highlighted row's blue, a tinted tag loses its contrast: it takes a dark fill and white words instead. */
+.lint-severity-menu .dd-option.highlight .lint-severity-tag {
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+}
+.lint-picker-footer {
+  align-items: center;
+}
+.lint-picker-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-inline-end: auto;
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+/* The review's list of what is added: icon, title, and the severity each rule is written at. */
+.lint-plan-added {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lint-plan-added li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+.lint-plan-added-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lint-plan-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* A tool's review header: its mark, its name, a quiet count, and "Installs first" at the end when it installs. Wraps
+   in a narrow window rather than cutting the name off. */
+.lint-plan-tool-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 2px 2px 0;
+}
+.lint-plan-tool-heading h5 {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lint-plan-chip {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.lint-plan-status {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--text-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+/* The install: one fill holding the packages (name, then its version at the row's end) and the folded command. */
+.lint-plan-install {
+  gap: 4px;
+  padding: 10px 12px;
+}
+.lint-plan-subheading {
+  padding-bottom: 2px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.lint-plan-packages {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lint-plan-packages li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  min-height: 20px;
+}
+.lint-plan-package {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.lint-plan-version {
+  flex: none;
+  direction: ltr;
+  unicode-bidi: isolate;
+  color: var(--text-faint);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11px;
+}
+/* "Show command": a quiet row under the list; its chevron turns down when the command is open. */
+button.lint-plan-disclosure {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin: 4px 0 0 -4px;
+  padding: 0 6px 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+button.lint-plan-disclosure:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+button.lint-plan-disclosure svg {
+  flex: none;
+  transition: transform 0.12s ease;
+}
+button.lint-plan-disclosure[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+/* The command wraps at any length, so it never scrolls sideways; a command longer than the box scrolls down. */
+.lint-plan-command {
+  max-height: 160px;
+  padding: 2px 0 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Said once, under every tool: how an install is kept safe. */
+.lint-plan-safety {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0 2px;
+  color: var(--text-faint);
+}
+
+/* The tools' own marks (LintToolLogo.tsx), the one owner-approved exception to the Central icons. Each color reads at
+   3:1 or more on the dark panels and popovers (#111111 to #232323): ESLint's own lighter purple (#8080f2, from its
+   two-color logo; the main #4b32c3 is about 2:1 on #232323), Stylelint's near-black mark in the text color, and
+   Lighthouse's orange (#f44b21, about 4.4:1). */
+.lint-tool-logo {
+  display: block;
+  flex: none;
+}
+.lint-tool-logo.eslint {
+  color: #8080f2;
+}
+.lint-tool-logo.stylelint {
+  color: var(--text);
+}
+/* Oxlint: the Central braces icon in the text color, standing in until an Oxlint mark is approved. */
+.lint-tool-logo.oxlint {
+  color: var(--text);
+}
+/* Beside the name, its (i): the title keeps its own width so the hint sits next to it, not at the row's end. */
+.lint-picker-group-title h5 {
+  flex: none;
+}
+.lint-tool-logo.lighthouse {
+  color: #f44b21;
+}
+
+/* Forms: the custom rule and the options. */
+.lint-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.modal-body label.lint-form-field {
+  display: flex;
+  margin-bottom: 0;
+}
+.lint-form-label {
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+}
+.lint-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.lint-form-field input.invalid,
+.lint-options-code.invalid {
+  background: color-mix(in srgb, #ff6b6b 14%, var(--bg-input));
+}
+.lint-options-code {
+  min-height: 120px;
+  max-height: 280px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  border-radius: 6px;
+  background: var(--bg-input);
+}
+
+/* ----- Settings → Audits ----- */
+
+.audits-settings-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lint-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lint-settings-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lint-settings-toolbar .ui-search {
+  flex: 1 1 auto;
+}
+button.more-menu-button.lint-add-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+button.more-menu-button.lint-add-button.is-open {
+  background: var(--bg-active);
+}
+.lint-settings-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.lint-audit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 4px 4px 8px;
+  border-radius: 6px;
+}
+.lint-audit-row:hover,
+.lint-audit-row:focus-within {
+  background: var(--bg-hover);
+}
+.lint-audit-row.off .lint-audit-title,
+.lint-audit-row.off .lint-audit-icon {
+  color: var(--text-faint);
+}
+.lint-audit-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 12px;
+}
+.lint-audit-title > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lint-audit-id {
+  overflow: hidden;
+  direction: ltr;
+  unicode-bidi: isolate;
+  color: var(--text-faint);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lint-severity.dropdown,
+.lint-severity {
+  flex: none;
+  width: 104px;
+}
+/* A rule Stacki may not change: its tag, read-only, drawn the size of the switcher so the column lines up, with a
+   lock where the chevron would be when the rule is set in code. */
+.lint-readonly {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 104px;
+  height: 24px;
+}
+.lint-readonly .lint-severity-tag {
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  /* The switcher's 8px padding inside its 1px clear border. */
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+/* The switcher centers its 12px icon in a 16px slot (dropdown.css, .dd-icon). */
+.lint-readonly .lint-severity-icon {
+  margin-inline: 2px;
+}
+.lint-readonly > svg {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 9px;
+  color: var(--text-faint);
+}
+.lint-audit-menu-space {
+  flex: none;
+  width: 21px;
+}

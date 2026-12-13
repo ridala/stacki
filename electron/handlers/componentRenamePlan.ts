@@ -24,6 +24,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { applyEdits } from './componentRemovalPlan';
+export { applyEdits };
+
 import { assert } from '../../shared/core/assert';
 import { err, ok, type Result } from '../../shared/core/result';
 import { detectNamingStyle, identifierOfFileName, isComponentFileName, type NamingStyle } from '../../shared/properties/componentNaming';
@@ -651,20 +654,6 @@ function skipString(text: string, start: number): number {
 }
 
 // ----- helpers -----
-
-/** The edits applied from the end, so earlier offsets stay true. Overlapping edits would corrupt the file, so they assert. */
-export function applyEdits(source: string, edits: readonly Edit[]): string {
-  const ordered = [...edits].sort((left, right) => right.start - left.start);
-  let result = source;
-  let limit = source.length;
-  for (const edit of ordered) {
-    assert(edit.start <= edit.end, 'An edit starts before it ends');
-    assert(edit.end <= limit, 'Edits do not overlap and stay inside the text');
-    result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
-    limit = edit.start;
-  }
-  return result;
-}
 
 function kindOf(file: string, change: ComponentRenameRequest): RenameFileKind {
   if (file === change.from) {

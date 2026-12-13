@@ -11,14 +11,25 @@ import { createPortal } from 'react-dom';
 import { assert } from '../../shared/core/assert';
 import { useTranslate } from '../lib/i18n/useTranslate';
 import { centralIcon } from './central/CentralIcon';
-import { info as centralInfo } from './central/centralGeometry';
+import { help as centralHelp, info as centralInfo } from './central/centralGeometry';
 import { tooltipAnchor, tooltipHost, useDelayedPlacement, type TooltipAnchor } from './delayedTooltip';
 import FittedTooltip from './FittedTooltip';
 import './infoHint.css';
 
 const InfoIcon = centralIcon(centralInfo, 12);
+// The '?' mark: for a setting whose effect needs explaining ("what does this do?"), where the (i) adds detail.
+const HelpIcon = centralIcon(centralHelp, 12);
 
-export default function InfoHint({ text }: { readonly text: string }) {
+export default function InfoHint({
+  text,
+  label,
+  mark = 'info',
+}: {
+  readonly text: string;
+  /** Which mark: (i) for more detail, '?' for a setting whose effect is not obvious from its label. */
+  readonly mark?: 'info' | 'help';
+  /** The button's own name, when it says what it explains ("More about Tools"); "More information" by default. */ readonly label?: string | undefined;
+}) {
   assert(text.length > 0, 'InfoHint: the explanation is not empty');
   const translate = useTranslate();
   const descriptionId = useId();
@@ -30,11 +41,11 @@ export default function InfoHint({ text }: { readonly text: string }) {
         ref={button}
         type="button"
         className="settings-info"
-        aria-label={translate('settings.info.label')}
+        aria-label={label ?? translate('settings.info.label')}
         aria-describedby={descriptionId}
-        // An empty title blanks any `title` an ancestor carries: the browser titles every descendant of a titled element, and its
-        // native box would draw over this tip at the same moment. The name and description stay on the aria attributes.
-        title=""
+        // An empty tip blanks any `data-tooltip` an ancestor carries: GlobalTooltip reads the nearest one, and would draw a second
+        // tip over this one at the same moment. The name and description stay on the aria attributes.
+        data-tooltip=""
         onMouseEnter={(event) => tip.show(event.currentTarget)}
         onMouseLeave={tip.hide}
         onFocus={(event) => tip.showNow(event.currentTarget)}
@@ -48,7 +59,7 @@ export default function InfoHint({ text }: { readonly text: string }) {
           }
         }}
       >
-        <InfoIcon />
+        {mark === 'help' ? <HelpIcon /> : <InfoIcon />}
       </button>
       <span id={descriptionId} className="info-hint-text">
         {text}

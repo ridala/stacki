@@ -12,10 +12,10 @@ export const messages = {
   'cmsBackend.config.notListed': '{collection} não está nas coleções da configuração de conteúdo.',
   'cmsBackend.config.tooLarge': 'A configuração de conteúdo é grande demais para editar aqui.',
   'cmsBackend.connection.cannotTest': 'Esta conexão não pode ser testada.',
+  'cmsBackend.content.installing': 'Instalando dependências… As coleções de conteúdo carregam quando terminar.',
   'cmsBackend.content.unreadable': 'Não foi possível ler a coleção de conteúdo.',
   'cmsBackend.data.parseFailed': 'Não foi possível analisar {file} — {detail}',
   'cmsBackend.data.readFailed': 'Não foi possível ler {file} — {detail}',
-  'cmsBackend.data.tooLarge': '{file} é grande demais para editar aqui.',
   'cmsBackend.data.unreadableFormat': 'O Stacki ainda não consegue ler arquivos de dados {extension}.',
   'cmsBackend.entries.customLoader':
     '{collection} é construída por um loader deste projeto, não armazenada em um arquivo. Suas entradas são refeitas do zero a cada sincronização, então tudo o que for escrito aqui seria sobrescrito.', // review
@@ -44,11 +44,14 @@ export const messages = {
   'cmsBackend.media.missingInFolder': '{name} não está mais nesta pasta. Atualize e tente de novo.',
   'cmsBackend.media.nameExists': 'Já existe algo com esse nome.',
   'cmsBackend.media.nestedTooDeep': 'Esta pasta está aninhada demais para alterar aqui.',
+  'cmsBackend.media.notVideoLibrary': '{label} não é uma biblioteca do Bunny Stream, então não aceita envio de vídeo.',
   'cmsBackend.media.status.limited': 'O host está limitando as solicitações. Tente de novo em instantes.{detail}',
   'cmsBackend.media.status.notFound': 'O host não tem esse bucket, zona ou arquivo.{detail}',
   'cmsBackend.media.status.refused': 'O host recusou a solicitação ({status}).{detail}',
   'cmsBackend.media.status.refusedKeys': 'O host recusou as chaves. Confira-as e se elas podem ler e gravar neste bucket.{detail}', // review
   'cmsBackend.media.status.server': 'O host teve um problema ({status}). Tente de novo em instantes.{detail}',
+  'cmsBackend.media.streamUnreadable': 'O Bunny Stream enviou uma resposta ilegível.',
+  'cmsBackend.media.streamUnsupported': 'Uma biblioteca do Bunny Stream guarda os vídeos por ID: pastas, renomear e ordem são gerenciados no painel do Bunny.',
   'cmsBackend.media.tooManyFiles': 'Esta pasta tem mais de {count} arquivos; altere-a no painel do próprio host.',
   'cmsBackend.media.tooManyFilesBunny': 'Esta pasta tem mais de {count} arquivos; altere-a no painel do Bunny.',
   'cmsBackend.media.unreachable': 'Não foi possível acessar {host}: {reason}',

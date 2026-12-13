@@ -13,6 +13,8 @@ import AssetField from '../../ui/AssetField';
 import AutoTextarea from '../../ui/AutoTextarea';
 import DateField from '../../ui/DateField';
 import HtmlField from '../../ui/HtmlField';
+import RawCodeView from '../../ui/RawCodeView';
+import { useCodeAccess } from '../../ui/CodeAccess';
 import { containsHTML } from '../../ui/htmlFieldModel';
 import { calendarValue } from '../../ui/dateFieldModel';
 import ExprInput from '../../ui/ExprInput';
@@ -21,6 +23,7 @@ import { ChevronRightIcon, CloseIcon, DragIcon, PlusIcon, TrashIcon } from '../.
 import useListReorder from '../../ui/useListReorder';
 import Dropdown from '../../ui/Dropdown';
 import { NULL_DATA, isPlainObject, fieldKey, blankFor, omitField, useTargets, type Target } from './contentFieldData';
+import { CodeBraceButton } from '../../ui/CodeBraceButton';
 export { isPlainObject, blankFor, omitField } from './contentFieldData';
 
 export interface FieldContext {
@@ -80,7 +83,12 @@ function ReferenceList({ field, value, context, onChange }: FieldProps) {
         return (
           <div key={`${id}-${index}`} className="content-chip">
             <span className={target ? '' : 'missing'}>{target ? target.title : translate('contentUi.field.missing', { id })}</span>
-            <button className="ghost" title={translate('ui.remove')} onClick={() => onChange(values.filter((_, itemIndex) => itemIndex !== index))}>
+            <button
+              className="ghost"
+              data-tooltip={translate('ui.remove')}
+              aria-label={translate('ui.remove')}
+              onClick={() => onChange(values.filter((_, itemIndex) => itemIndex !== index))}
+            >
               <CloseIcon size={9} />
             </button>
           </div>
@@ -116,7 +124,12 @@ function TagsField({ value, onChange }: Pick<FieldProps, 'value' | 'onChange'>) 
       {values.map((tag, index) => (
         <span key={`${tag}-${index}`} className="content-chip">
           {tag}
-          <button className="ghost" title={translate('ui.remove')} onClick={() => onChange(values.filter((_, itemIndex) => itemIndex !== index))}>
+          <button
+            className="ghost"
+            data-tooltip={translate('ui.remove')}
+            aria-label={translate('ui.remove')}
+            onClick={() => onChange(values.filter((_, itemIndex) => itemIndex !== index))}
+          >
             <CloseIcon size={9} />
           </button>
         </span>
@@ -158,12 +171,17 @@ function RecordField(props: FieldProps) {
         <div key={key} className="content-record-row">
           <div className="content-record-head">
             <input className="content-key" value={key} onChange={(event) => props.onChange(renameRecordKey(values, key, event.target.value))} />
-            <button className="ghost danger" title={translate('ui.remove')} onClick={() => props.onChange(omitField(values, key))}>
+            <button
+              className="ghost danger"
+              data-tooltip={translate('ui.remove')}
+              aria-label={translate('ui.remove')}
+              onClick={() => props.onChange(omitField(values, key))}
+            >
               <TrashIcon size={11} />
             </button>
           </div>
           {item && (
-            <FieldControl
+            <ItemValue
               field={{ ...item, key }}
               value={value}
               context={props.context}
@@ -325,7 +343,7 @@ function SimpleList(props: ListProps) {
       {props.values.map((value, index) => (
         <div key={index} className="content-simple-row">
           {props.item && (
-            <FieldControl
+            <ItemValue
               field={props.item}
               value={value}
               context={props.context}
@@ -335,7 +353,8 @@ function SimpleList(props: ListProps) {
           )}
           <button
             className="ghost danger"
-            title={translate('ui.remove')}
+            data-tooltip={translate('ui.remove')}
+            aria-label={translate('ui.remove')}
             disabled={props.values.length <= props.minimum}
             onClick={() => props.onChange(props.values.filter((_, itemIndex) => itemIndex !== index))}
           >
@@ -372,7 +391,8 @@ function ComplexList(props: ComplexListProps) {
           <span className="cms-repeat-title">{listTitle(props.item, value, index, translate)}</span>
           <button
             className="ghost"
-            title={translate('ui.remove')}
+            data-tooltip={translate('ui.remove')}
+            aria-label={translate('ui.remove')}
             disabled={props.values.length <= props.minimum}
             onClick={(event) => {
               event.stopPropagation();
@@ -609,6 +629,7 @@ function ObjectField(props: FieldProps) {
 
 export function FieldRow(props: FieldProps) {
   const translate = useTranslate();
+  const codeToggle = useCodeToggle(props);
   const present = props.value !== undefined;
   const issue =
     props.context.issueAt(props.path) ??
@@ -621,8 +642,12 @@ export function FieldRow(props: FieldProps) {
   }
   return (
     <div className={`cms-field ${props.field.control} ${issue ? 'has-issue' : ''}`}>
-      <FieldHeader {...props} present={present} synthesized={synthesized} hint={hint} />
-      {props.value === null ? <div className="content-null">{translate('contentUi.field.none')}</div> : <FieldControl {...props} />}
+      <FieldHeader {...props} present={present} synthesized={synthesized} hint={hint} code={codeToggle} />
+      {props.value === null ? (
+        <div className="content-null">{translate('contentUi.field.none')}</div>
+      ) : (
+        <FieldBody {...props} codeOn={codeToggle?.on === true} />
+      )}
       <ErrorToast message={issue || undefined} />
     </div>
   );
@@ -642,7 +667,69 @@ function AddOptionalField(props: FieldProps & { readonly pathKey: string }) {
   );
 }
 
-function FieldHeader(props: FieldProps & { readonly present: boolean; readonly synthesized: boolean; readonly hint: string | undefined }) {
+// A field's control, or, with its `{}` on, its rich text as code.
+function FieldBody(props: FieldProps & { readonly codeOn: boolean }) {
+  if (props.codeOn) {
+    return <RawCodeView language="html" value={typeof props.value === 'string' ? props.value : ''} onChange={props.onChange} />;
+  }
+  return <FieldControl {...props} />;
+}
+
+interface CodeToggle {
+  readonly on: boolean;
+  readonly onToggle: () => void;
+}
+
+// A rich text value's `{}`; undefined for any other value, and for a role without code access.
+// While its code is open a value keeps the toggle, even once the code holds no tag.
+function useCodeToggle(props: Pick<FieldProps, 'field' | 'value'>): CodeToggle | undefined {
+  const [code, setCode] = useState(false);
+  const codeAccess = useCodeAccess();
+  const offered = codeAccess && props.value !== null && (code || isRichTextField(props.field, props.value));
+  return offered ? { on: code, onToggle: () => setCode(!code) } : undefined;
+}
+
+function CodeButton({ code }: { readonly code: CodeToggle }) {
+  const translate = useTranslate();
+  return (
+    <CodeBraceButton
+      label={translate('props.richText.asCode')}
+      tip={code.on ? translate('props.richText.useEditor') : translate('props.richText.viewCode')}
+      pressed={code.on}
+      onClick={code.onToggle}
+    />
+  );
+}
+
+// A list item or a record's value has no label row of its own, so rich text there gets one holding its `{}`.
+function ItemValue(props: FieldProps) {
+  const codeToggle = useCodeToggle(props);
+  if (codeToggle === undefined) {
+    return <FieldControl {...props} />;
+  }
+  return (
+    <div className="content-rich-item">
+      <div className="cms-field-head">
+        <CodeButton code={codeToggle} />
+      </div>
+      <FieldBody {...props} codeOn={codeToggle.on} />
+    </div>
+  );
+}
+
+function isRichTextField(field: FieldDescriptor, value: Data): boolean {
+  return ['text', 'longtext', 'unknown'].includes(field.control) && typeof value === 'string' && containsHTML(value);
+}
+
+function FieldHeader(
+  props: FieldProps & {
+    readonly present: boolean;
+    readonly synthesized: boolean;
+    readonly hint: string | undefined;
+    /** The `{}` of a rich text field; absent for any other. */
+    readonly code: CodeToggle | undefined;
+  },
+) {
   const translate = useTranslate();
   return (
     <div className="cms-field-head">
@@ -654,24 +741,25 @@ function FieldHeader(props: FieldProps & { readonly present: boolean; readonly s
           onReset={() => props.onChange(undefined)}
         />
         {props.field.required && (
-          <span className="content-required" title={translate('contentUi.field.required')}>
+          <span className="content-required" data-tooltip={translate('contentUi.field.required')}>
             {' '}
             *
           </span>
         )}
       </label>
       {props.hint !== undefined && props.hint.length > 0 && <InfoHint text={props.hint} />}
+      {props.code !== undefined && <CodeButton code={props.code} />}
       {props.field.nullable && (
         <button
           className={`content-none ${props.value === null ? 'on' : ''}`}
-          title={translate('contentUi.field.noneTitle')}
+          data-tooltip={translate('contentUi.field.noneTitle')}
           onClick={() => props.onChange(props.value === null ? blankFor(props.field) : NULL_DATA)}
         >
           {translate('contentUi.field.none')}
         </button>
       )}
       {props.synthesized && (
-        <span className="content-note" title={props.context.parserNote}>
+        <span className="content-note" data-tooltip={props.context.parserNote}>
           {translate('contentUi.field.fromParser')}
         </span>
       )}

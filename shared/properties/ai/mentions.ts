@@ -32,7 +32,6 @@ export type MentionKind = (typeof MENTION_KINDS)[number];
  * an element's short text.
  */
 export const COMPONENT_MEMBER_ROLES = ['prop', 'slot', 'attr', 'text'] as const;
-export type ComponentMemberRole = (typeof COMPONENT_MEMBER_ROLES)[number];
 
 /**
  * A chip in a message. `path` is project-relative; a user skill's is `~/`-relative, for display only.
@@ -868,7 +867,7 @@ function displayPath(input: unknown, name: string): string {
   return value;
 }
 
-function object(input: unknown, name: string): Record<string, unknown> {
+export function object(input: unknown, name: string): Record<string, unknown> {
   const value = toRecord(input);
   if (value === undefined) {
     throw new Error(`${name}: expected object`);
@@ -876,7 +875,7 @@ function object(input: unknown, name: string): Record<string, unknown> {
   return value;
 }
 
-function list(input: unknown, max: number, name: string): readonly unknown[] {
+export function list(input: unknown, max: number, name: string): readonly unknown[] {
   const values = toArray(input);
   if (values === undefined) {
     throw new Error(`${name}: expected array`);
@@ -887,7 +886,7 @@ function list(input: unknown, max: number, name: string): readonly unknown[] {
   return values;
 }
 
-function text(input: unknown, max: number, name: string): string {
+export function text(input: unknown, max: number, name: string): string {
   if (typeof input !== 'string') {
     throw new Error(`${name}: expected string`);
   }
@@ -905,7 +904,7 @@ function nonEmpty(input: unknown, max: number, name: string): string {
   return value;
 }
 
-function oneOf<T extends string>(input: unknown, allowed: readonly T[], name: string): T {
+export function oneOf<T extends string>(input: unknown, allowed: readonly T[], name: string): T {
   const found = allowed.find((candidate) => candidate === input);
   if (found === undefined) {
     throw new Error(`${name}: unknown value`);

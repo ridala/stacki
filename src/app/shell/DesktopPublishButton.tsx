@@ -4,7 +4,8 @@ import { readMetadata } from '../../ipc/projectMetadataBridge';
 import { parsePublishSource } from '../../../shared/properties/publishConfig';
 import { PublishStatus } from '../../features/publishing/PublishStatus';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { parsePublishCommitMessage, type PublishTarget } from '../../../shared/properties/publishConfig';
+import { parsePublishCommitMessage } from '../../../shared/properties/publishConfig';
+import { requestedDestination, type PublishRequestTarget } from '../../../shared/properties/publishDestinations';
 import type { DesktopPublishState } from '../../../shared/properties/publishState';
 import { described, type Described } from '../../../shared/properties/i18n/messageRef';
 import { PublishControl } from '../../features/publishing/PublishControl';
@@ -23,6 +24,7 @@ import { setUpWorker } from '../../features/publishing/setUpWorker';
 import { reportActionToast, reportErrorToast } from '../../ui/errorNotices';
 import { useTranslateDescribed } from '../../lib/i18n/useTranslate';
 import type { Translator } from '../../../shared/properties/i18n/messageRef';
+import { useBuildStopToast } from '../../features/audits/lint/buildStopToast';
 
 // The step shown before the main process reports one: its reference lets the status panel word it in the language on screen.
 const PREPARING = described('publish.status.preparing');
@@ -41,6 +43,10 @@ interface Props {
   readonly onBranchSwitched?: (() => Promise<unknown>) | undefined;
   /** Drawn just before the branch chip (the pull button), so Publish and the chip hold still as it comes and goes. */
   readonly beforeBranch?: ReactNode;
+  /** The reminder to commit, once due: the branch chip carries a dot and says it (features/git/useGitSession.ts). */
+  readonly commitReminder?: string | undefined;
+  /** Opens the Audits panel: the toast for a build an audit set to Error stopped offers it. */
+  readonly onOpenAudits?: (() => void) | undefined;
 }
 
 export function DesktopPublishButton(props: Props) {
@@ -54,6 +60,7 @@ function DesktopPublishSession(props: Props) {
   const action = useDesktopPublishAction({ projectPath, flushSave, refresh }, state, setState);
   const availability = usePublishAvailability(projectPath, state.kind, saveState, repository, settingsRevision);
   usePublishPolling(projectPath, state, setState, refresh);
+  useBuildStopToast(projectPath, state, props.onOpenAudits);
   // Every way of starting a publish passes through the gate, so a branch nobody chose is asked about before anything is sent.
   const gate = usePublishBranchGate({ projectPath, repository, flushSave, refresh, withBranchChange, onBranchSwitched });
   const translate = useTranslate();
@@ -81,7 +88,7 @@ function DesktopPublishSession(props: Props) {
   return (
     <div className="stacki-publish-control stacki-publish-cluster">
       {props.beforeBranch}
-      <BranchIndicator projectPath={projectPath} info={repository} onOpen={onOpenBranches} />
+      <BranchIndicator projectPath={projectPath} info={repository} onOpen={onOpenBranches} reminder={props.commitReminder} />
       <RefreshGitWhenAiTurnEnds refresh={refresh} />
       <PublishControl
         projectPath={projectPath}
@@ -110,7 +117,7 @@ function DesktopPublishSession(props: Props) {
   );
 }
 
-type PublishSetup = { readonly kind: 'repository' } | { readonly kind: 'commit'; readonly target: PublishTarget };
+type PublishSetup = { readonly kind: 'repository' } | { readonly kind: 'commit'; readonly target: PublishRequestTarget };
 
 function useDesktopPublishAction(
   { projectPath, flushSave, refresh }: Pick<Props, 'projectPath' | 'flushSave' | 'refresh'>,
@@ -121,9 +128,9 @@ function useDesktopPublishAction(
   const [visible, setVisible] = useState(false);
   const [setup, setSetup] = useState<PublishSetup>();
   const running = useRef(false);
-  const lastTarget = useRef<PublishTarget>('all');
+  const lastTarget = useRef<PublishRequestTarget>('all');
   const active = usePublishLifetime();
-  async function publish(target: PublishTarget, message?: string) {
+  async function publish(target: PublishRequestTarget, message?: string) {
     if (running.current || state.kind === 'running') {
       return;
     }
@@ -174,8 +181,9 @@ async function setUpSavedPublishWorker(projectPath: string, translate: Translato
   return result.ok ? undefined : result.error;
 }
 
-async function publishSetup(projectPath: string, target: PublishTarget, message: string | undefined): Promise<PublishSetup | undefined> {
-  if (target === 'hosting') {
+async function publishSetup(projectPath: string, target: PublishRequestTarget, message: string | undefined): Promise<PublishSetup | undefined> {
+  // Neither commits to the person's branch, so neither asks for a commit message.
+  if (target === 'hosting' || requestedDestination(target) !== undefined) {
     return undefined;
   }
   const repository = await readGitInfo(projectPath);

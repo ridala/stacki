@@ -42,10 +42,6 @@ export function registerEffectKind(kind: string, implementation: EffectKind): vo
   kinds.set(kind, implementation);
 }
 
-export function effectKind(kind: string): EffectKind | undefined {
-  return kinds.get(kind);
-}
-
 /** The applier a run uses; tests replace it to inject a failure or a failing writer. */
 export interface EffectApplier {
   readonly apply: (root: string, record: EffectRecord) => Result<void, CliError>;

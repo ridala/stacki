@@ -24,8 +24,6 @@ export interface AssetIndex {
 
 export { foldSearchText, isSearching, queryWords } from '../../lib/searchText';
 
-export const EMPTY_ASSET_INDEX: AssetIndex = { files: [], haystacks: [] };
-
 /** The index of the files in a listing, built once per listing: one pass, folding each path once. */
 export function buildAssetIndex(entries: readonly AssetPanelEntry[], accepts: (file: AssetFile) => boolean): AssetIndex {
   const files: AssetFile[] = [];

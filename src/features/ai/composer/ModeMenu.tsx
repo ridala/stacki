@@ -18,11 +18,6 @@ import { StatusChip } from './StatusChip';
 /** Chats where the person already agreed to unrestricted access; this window's memory, like the chat's open state. */
 const confirmedChats = new Set<ChatId>();
 
-/** Forgets the agreements (tests, and a project switch). */
-export function forgetDangerousModeConfirmations(): void {
-  confirmedChats.clear();
-}
-
 /** The plan row Codex adds, standing for its separate `collaboration_mode` option. */
 const PLAN_ROW_ID = 'plan';
 

@@ -8,6 +8,8 @@
 import { assert } from '../../shared/core/assert';
 import { agentTask, type AgentTask } from '../../shared/properties/agentTask';
 import type { Translator } from '../../shared/properties/i18n/messageRef';
+import type { ShadcnLintStatus } from '../../shared/properties/mcp';
+import type { ScanFrameworkComponent } from '../../shared/properties/projectScan';
 
 /** How a hand-off ended, for the caller's toast. */
 export type AgentTaskOutcome =
@@ -132,5 +134,95 @@ export async function requestBuildComponent(translate: Translator, notify: Build
 export async function copyBuildComponent(translate: Translator, notify: BuildNotify): Promise<void> {
   // Studio's own handler writes to chat. Copy directly to keep that state untouched.
   const { message, kind } = agentTaskMessage(await copyAgentPrompt(componentBuildPrompt()), translate);
+  notify(message, kind === 'error' ? 'error' : 'success');
+}
+
+export function wrapFrameworkComponentPrompt(component: ScanFrameworkComponent): string {
+  const importStatement =
+    component.exportKind === 'named'
+      ? `import { ${component.name} } from '${component.importPath}';`
+      : `import ${component.name} from '${component.importPath}';`;
+  return [
+    `Wrap the existing ${component.framework} component "${component.name}" (${component.file}) as an Astro component so it can be inserted and edited visually in Stacki.`,
+    '',
+    `1. Inspect ${component.file} to see its props, defaults, and children/slots.`,
+    `2. Create a clean wrapper at src/components/${component.name}.astro using \`${importStatement}\` and an appropriate Astro hydration directive (such as \`client:load\` or \`client:visible\`) only if it needs client interactivity.`,
+    `3. Expose the useful visual props on \`export interface Props\` with sensible defaults so the component renders meaningfully when dragged onto a page in Stacki, and forward \`class?: string\` and default slot content where applicable.`,
+    `4. Do not modify or delete ${component.file}; keep existing project styling and dependencies intact.`,
+  ].join('\n');
+}
+
+export async function requestWrapFrameworkComponent(component: ScanFrameworkComponent, translate: Translator, notify: BuildNotify): Promise<void> {
+  const outcome = await requestAgentTask(
+    agentTask({
+      title: translate('palette.framework.wrapWithAI'),
+      prompt: wrapFrameworkComponentPrompt(component),
+      delivery: 'draft',
+      context: { files: [component.file], nodeRefs: [], findingIds: [] },
+    }),
+  );
+  if (outcome.tag === 'sent') {
+    notify(translate('palette.components.buildWithAI.draftReady'), 'success');
+    return;
+  }
+  const { message, kind } = agentTaskMessage(outcome, translate);
+  notify(message, kind === 'error' ? 'error' : 'success');
+}
+
+function devInstallCommand(packageManager: ShadcnLintStatus['packageManager'], packages: readonly string[]): string {
+  const joined = packages.join(' ');
+  switch (packageManager) {
+    case 'pnpm':
+      return `pnpm add -D ${joined}`;
+    case 'yarn':
+      return `yarn add -D ${joined}`;
+    case 'bun':
+      return `bun add -d ${joined}`;
+    case 'npm':
+      return `npm install -D ${joined}`;
+    default: {
+      const exhaustive: never = packageManager;
+      return exhaustive;
+    }
+  }
+}
+
+export function shadcnLintSetupPrompt(status: ShadcnLintStatus): string {
+  const installPackages = status.linter === 'eslint' ? ['@shadcn/lint'] : status.linter === 'oxlint' ? ['@shadcn/lint'] : ['oxlint', '@shadcn/lint'];
+  const installCommand = devInstallCommand(status.packageManager, installPackages);
+  const linterGuidance =
+    status.linter === 'eslint'
+      ? 'This project already uses ESLint. Wire `@shadcn/lint` into the existing ESLint flat config rather than adding a second linter.'
+      : status.linter === 'oxlint'
+        ? 'This project already uses Oxlint. Add `@shadcn/lint` to `.oxlintrc.json` as a `jsPlugins` entry (`@shadcn/lint`) and enable the recommended shadcn design-system rules.'
+        : 'No Oxlint or ESLint config was detected. Recommend setting up Oxlint (`.oxlintrc.json`) with `@shadcn/lint` as a `jsPlugins` entry and adding a `"lint:design"` script in `package.json`.';
+  const monorepoNote =
+    status.workspaceAppPath === undefined
+      ? ''
+      : ` This project lives in a monorepo app at \`${status.workspaceAppPath}\`; confirm whether the devDependency and lint config should live in the app package or the workspace root.`;
+  return [
+    'Set up `@shadcn/lint` (https://github.com/shadcn-ui/lint) to catch Tailwind v4 and shadcn/ui design-system issues (hardcoded colors, deprecated utility classes, invalid tokens, and component conventions) in this project.',
+    '',
+    `1. Inspect \`package.json\`, lockfiles, and existing linter configs first.${monorepoNote}`,
+    `2. ${linterGuidance}`,
+    `3. Before running \`${installCommand}\` or editing any config files, show the exact command, package changes, and config diff, and ask for explicit approval.`,
+    '4. Do not install anything globally, do not weaken existing lint rules, and run the linter once after approval to verify it passes or report existing warnings clearly.',
+  ].join('\n');
+}
+
+export async function requestShadcnLintSetup(status: ShadcnLintStatus, translate: Translator, notify: BuildNotify): Promise<void> {
+  const outcome = await requestAgentTask(
+    agentTask({
+      title: translate('settings.shadcn.lint.title'),
+      prompt: shadcnLintSetupPrompt(status),
+      delivery: 'draft',
+      context: { files: [], nodeRefs: [], findingIds: [] },
+    }),
+  );
+  if (outcome.tag === 'sent') {
+    notify(translate('settings.shadcn.lint.draftReady'), 'success');
+    return;
+  }
+  const { message, kind } = agentTaskMessage(outcome, translate);
   notify(message, kind === 'error' ? 'error' : 'success');
 }

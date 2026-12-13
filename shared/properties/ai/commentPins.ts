@@ -16,6 +16,7 @@ import { AI_LIMITS } from './aiLimits';
 import { PIN_LIMITS, PIN_SEND_MODES, pinSegmentsField, type PinSendMode, type PinWords } from './commentPinBrief';
 import { toChatId, toTurnId, type ChatId, type TurnId } from './chatModel';
 import { isProjectRelativePath } from './mentions';
+import { object, list, text, oneOf } from './mentions';
 
 export type PinId = Brand<string, 'PinId'>;
 export type PinImageId = Brand<string, 'PinImageId'>;
@@ -372,35 +373,6 @@ function pinNumber(input: unknown): number {
   return value;
 }
 
-function object(input: unknown, name: string): Record<string, unknown> {
-  const value = toRecord(input);
-  if (value === undefined) {
-    throw new Error(`${name}: expected object`);
-  }
-  return value;
-}
-
-function list(input: unknown, max: number, name: string): readonly unknown[] {
-  const values = toArray(input);
-  if (values === undefined) {
-    throw new Error(`${name}: expected array`);
-  }
-  if (values.length > max) {
-    throw new Error(`${name}: exceeds limit`);
-  }
-  return values;
-}
-
-function text(input: unknown, max: number, name: string): string {
-  if (typeof input !== 'string') {
-    throw new Error(`${name}: expected string`);
-  }
-  if (input.length > max) {
-    throw new Error(`${name}: exceeds limit`);
-  }
-  return input;
-}
-
 function nonEmpty(input: unknown, max: number, name: string): string {
   const value = text(input, max, name);
   if (value.trim().length === 0) {
@@ -459,12 +431,4 @@ function flag(input: unknown, name: string): boolean {
     throw new Error(`${name}: expected boolean`);
   }
   return input;
-}
-
-function oneOf<T extends string>(input: unknown, allowed: readonly T[], name: string): T {
-  const found = allowed.find((candidate) => candidate === input);
-  if (found === undefined) {
-    throw new Error(`${name}: unknown value`);
-  }
-  return found;
 }

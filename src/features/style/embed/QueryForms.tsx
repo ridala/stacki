@@ -3,6 +3,7 @@ import { useTranslate } from '../../../lib/i18n/useTranslate';
 import { check as centralCheck, chevronDown as centralChevronDown } from '../../../ui/central/centralGeometry';
 import type { InlineChip, InlineCodeView } from './useInlineTarget';
 import { InlineBranchEditor, InlineBranchPicker } from './InlineBranchEditor';
+import { useDraftOverSource } from './useDraftOverSource';
 import { CodeBlock } from '../../../ui/CodeBlock';
 import Popup from '../../../ui/Popup';
 import TipAnchor from '../../../ui/TipAnchor';
@@ -44,6 +45,7 @@ import type { PreviewProp } from '../connectFieldHelpers';
 import { usePanelLayer } from './editorModel';
 import { type SourceOption, type SelectorSuggestion } from './LayoutRows';
 import { useHighlightInView, queryModes, type QuerySuggestion, type QueryComboProps } from './SelectorPicker';
+import type { SourcePinView } from './usePinnedSource';
 
 export function QueryCombo(props: QueryComboProps) {
   const { draft, setDraft, onSubmit, onCancel, suggestions, ariaLabel } = props;
@@ -458,7 +460,7 @@ export function EditQueryForm({
   return (
     <div className="embed-editor_add-query is-rename">
       <div className="embed-editor_add-query-controls">
-        <span className="embed-editor_add-query-count" title={translate('styleModel.embed.query.blocksIn', { count: uses, source: sourceLabel })}>
+        <span className="embed-editor_add-query-count" data-tooltip={translate('styleModel.embed.query.blocksIn', { count: uses, source: sourceLabel })}>
           {translate('styleModel.embed.query.blocksIn', { count: uses, source: sourceLabel })}
         </span>
         <div className="embed-editor_add-query-actions">
@@ -606,16 +608,10 @@ export function EditableCssRule({
   // so a change to one is not an edit of this rule. A save writes the rule alone.
   const chain = ruleChainText(rule.node);
   const sourceCss = chain.text;
-  const [draft, setDraft] = useState(sourceCss);
-  const attemptedDraftRef = useRef<string | undefined>(undefined);
-  const previousSourceRef = useRef(sourceCss);
-
   // External style-panel edits replace a clean draft, while text currently being
   // authored stays untouched. After our own autosave, draft already equals sourceCss.
-  useEffect(() => {
-    setDraft((current) => (current === previousSourceRef.current ? sourceCss : current));
-    previousSourceRef.current = sourceCss;
-  }, [sourceCss]);
+  const [draft, setDraft] = useDraftOverSource(sourceCss);
+  const attemptedDraftRef = useRef<string | undefined>(undefined);
 
   // A short pause is the commit boundary. Busy saves serialize naturally: if a
   // newer draft arrives during one write, busy clearing schedules that latest text.
@@ -682,7 +678,7 @@ export function CssCodeHeader({ open, sourceLabel, onToggle }: { readonly open: 
     >
       <span className="embed-editor_css-code-title">{translate('styleModel.embed.query.codeTitle')}</span>
       {sourceLabel ? (
-        <span className="embed-editor_css-code-source" title={sourceLabel}>
+        <span className="embed-editor_css-code-source" data-tooltip={sourceLabel}>
           {sourceLabel}
         </span>
       ) : undefined}
@@ -780,6 +776,8 @@ export type StyleCardProps = {
   sourceValue: string;
   sourceOptions: SourceOption[];
   onSourceChange: (value: string) => void;
+  /** The pinned style location, where the host has one (usePinnedSource.ts); absent draws no pins. */
+  sourcePin?: SourcePinView | undefined;
   sourceNote: string | undefined;
   nativeStyleName: string | undefined;
   /** Still fetching embeds — show a spinner in place of the source picker. */

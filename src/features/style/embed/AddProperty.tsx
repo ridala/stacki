@@ -15,7 +15,7 @@ import { parseImportant, withImportant } from '../model/styleDisplay';
 
 // ─────────────────────────── Declaration row ───────────────────────────
 
-// A raw declaration's value, in the code field every other CSS value uses: colouring,
+// A raw declaration's value, in the code field every other CSS value uses: coloring,
 // arrow-key stepping, variable chips and the big editor for a long value. The
 // textarea is the field the rich editor stands in for; it must be VariableConnect's
 // direct child, because that is whose change and blur handlers the editor calls.
@@ -464,7 +464,7 @@ export function CancelAddButton({ onCancel }: { onCancel: () => void }) {
       className="embed-editor_icon-btn"
       type="button"
       onClick={onCancel}
-      title={translate('ui.cancel')}
+      data-tooltip={translate('ui.cancel')}
       aria-label={translate('styleModel.embed.add.cancel')}
     >
       ✕

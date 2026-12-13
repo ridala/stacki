@@ -8,7 +8,11 @@
 // `loadShell()`.
 import { routeToPath } from '../model/nodeFactory';
 import { schemaFor } from '../model/pageGestures';
-import { type DynamicEntry, type ProjectIdentity } from '../appTypes';
+import { type ProjectIdentity } from '../appTypes';
+import { templateEntryName } from '../../features/props/linkEntries';
+import { useTranslate } from '../../lib/i18n/useTranslate';
+import { ENGLISH_TRANSLATE } from '../../../shared/properties/i18n/englishTranslator';
+import type { Translator } from '../../../shared/properties/i18n/messageRef';
 import { collectionReader } from '../../editor/collectionReader';
 import { canvasPageOf } from '../../editor/pageState';
 import { readPropsDestructure } from '../../editor/loopProps';
@@ -19,6 +23,8 @@ import PropertySettingsDialog from '../../features/componentProperties/PropertyS
 import { shownPickerCollections } from '../state/projectSources';
 import type { AppView, ShellView } from '../App';
 import { AppShell } from './AppShell';
+import { RenderProbe } from '../../lib/renderTrace';
+import { useDesktopDataHomes } from '../state/desktopDataHomes';
 
 export type CanvasRoute = ReturnType<typeof canvasRouteOf>;
 export type BindContext = ReturnType<typeof bindContextOf>;
@@ -29,8 +35,14 @@ export default function ProjectWindow({ app, project }: { readonly app: AppView;
   // The preview's callbacks read the canvas path when they run.
   const { livePathRef } = app;
   livePathRef.current = route.pageUrlPath;
-  const shell: ShellView = { ...app, ...route, bindContext: bindContextOf(app, route), project };
-  return <AppShell app={shell} />;
+  const dataHomes = useDesktopDataHomes(app);
+  const translate = useTranslate();
+  const shell: ShellView = { ...app, ...route, bindContext: bindContextOf(app, route, translate), project, dataHomes };
+  return (
+    <RenderProbe name="Editor">
+      <AppShell app={shell} />
+    </RenderProbe>
+  );
 }
 
 // Where the canvas is pointed, and what the titlebar says about it.
@@ -88,8 +100,8 @@ function canvasRouteOf(app: AppView) {
 //     dynamic route, so `post.data.title` shows this post's actual title
 //   this file's own `interface Props` — no values, but every prop still says
 //     what it is, which is all a component outside a page can offer.
-export function bindContextOf(app: AppView, route: CanvasRoute) {
-  const { dynamicEntry } = route;
+export function bindContextOf(app: AppView, route: CanvasRoute, translate: Translator = ENGLISH_TRANSLATE) {
+  const { dynamicEntry, patternRoute } = route;
   const selection = loopSelectionOf({
     selectedId: app.selectedId,
     clicked: app.canvasCopy,
@@ -152,7 +164,8 @@ export function bindContextOf(app: AppView, route: CanvasRoute) {
       // that fetches it, and answers with the name it ended up under.
       ensureQuery: app.ensureCollectionQuery,
       ensureImport: app.ensureDataImport,
-      entryNav: entryNavOf(app, dynamicEntry),
+      ensureEntry: app.ensureEntryQuery,
+      entryNav: entryNavOf(app, dynamicEntry && templateEntryName(patternRoute ?? '', dynamicEntry, translate)),
       // Which file a binding is written into, and the page a component is shown
       // on: the picker heads each group of rows by where its data lives, so a
       // component's own props never read as the page's.
@@ -230,7 +243,7 @@ function projectDirectoryOf(projectPath: string | undefined, filePath: string): 
 // index the canvas renders against, so moving it previews the page against other
 // content and re-reads the sample values at once — which is the point: you are
 // checking a layout against real data, not one post.
-function entryNavOf(app: AppView, dynamicEntry: DynamicEntry | undefined) {
+function entryNavOf(app: AppView, name: string | undefined) {
   const count = app.dynamicPaths.length;
   if (count <= 1) {
     return undefined;
@@ -238,7 +251,7 @@ function entryNavOf(app: AppView, dynamicEntry: DynamicEntry | undefined) {
   return {
     index: app.dynamicIndex,
     count,
-    label: dynamicEntry?.label || '',
+    label: name || '',
     onStep: (step: number) => {
       // A step is the person's: the entry a canvas link landed on stops standing in.
       app.setLinkedEntry(undefined);

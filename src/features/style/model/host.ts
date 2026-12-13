@@ -6,6 +6,7 @@
 // answers the panel's questions from it. One panel, one selection, so a
 // module-level record is enough.
 
+import { forgetOwed, whileAwake } from './panelActivity';
 import { assert } from '../../../../shared/core/assert';
 import { LIMITS } from '../../../../shared/core/limits';
 import { PX_LENGTHS, type LengthUnit } from '../../../../shared/properties/lengthUnit';
@@ -160,7 +161,7 @@ export type HostState = {
    *  cannot edit attributes; the panel then offers no "Inline styles" chip. */
   setInlineStyle: ((nodeId: string, style: InlineStyleAttr | undefined) => void) | undefined;
   /** The files of the components the open page uses (componentReference.ts), read
-   *  as the page loads so an instance's chips are first drawn in their settled colours. */
+   *  as the page loads so an instance's chips are first drawn in their settled colors. */
   pageComponentPaths: readonly string[];
   /** Whether renderedClasses is the canvas's answer for the selected node, rather
    *  than not yet reported. An instance's green waits on it (selectedInstanceMarkupPending). */
@@ -288,10 +289,13 @@ export function getHost(): HostState {
   return state;
 }
 
+// Delivered only while the panel is shown; a hidden panel catches up when it is shown (panelActivity.ts).
 export function onHostChange(listener: () => void): () => void {
-  listeners.add(listener);
+  const delivered = whileAwake(listener);
+  listeners.add(delivered);
   return () => {
-    listeners.delete(listener);
+    listeners.delete(delivered);
+    forgetOwed(listener);
   };
 }
 

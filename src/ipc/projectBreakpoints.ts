@@ -247,8 +247,3 @@ export function breakpointsStore(projectPath: string, storage?: BreakpointsStora
   }
   return made;
 }
-
-/** Forgets every kept store. Tests only: the app keeps them for the session. */
-export function forgetBreakpointStores(): void {
-  stores.clear();
-}

@@ -20,10 +20,6 @@ export const messages = {
     other: 'The {count} frames here show different values. A value set here leaves each frame’s own value as it is.',
   },
   'componentCanvas.level.mixedLayout': 'These groups are laid out differently. Choose one to lay them all out the same way.',
-  'componentCanvas.level.mixedShared': {
-    one: 'The {count} frame here shows a different value. A value set here gives it that value.',
-    other: 'The {count} frames here show different values. A value set here gives them all that value.',
-  },
   'componentCanvas.level.overrides': {
     one: '{count} frame here keeps its own value. Reset to give it this one.',
     other: '{count} frames here keep their own value. Reset to give them this one.',
@@ -36,6 +32,7 @@ export const messages = {
   'componentCanvas.panel.background': 'Background',
   'componentCanvas.panel.backgroundVariable': 'Connect a variable',
   'componentCanvas.panel.fixed': 'Fixed',
+  'componentCanvas.panel.frame': 'Frame',
   'componentCanvas.panel.frames': {
     one: '{count} frame',
     other: '{count} frames',
@@ -43,8 +40,8 @@ export const messages = {
   'componentCanvas.panel.height': 'Height',
   'componentCanvas.panel.hug': 'Hug',
   'componentCanvas.panel.layout': 'Layout',
-  'componentCanvas.panel.layout.column': 'Stacked',
-  'componentCanvas.panel.layout.row': 'Side by side',
+  'componentCanvas.panel.layout.column': 'Column',
+  'componentCanvas.panel.layout.row': 'Row',
   'componentCanvas.panel.layout.wrap': 'Wrap',
   'componentCanvas.panel.mixed': 'Mixed',
   'componentCanvas.panel.overriddenHere': 'This component has its own value, so this change doesn’t show here.',
@@ -54,12 +51,8 @@ export const messages = {
   'componentCanvas.panel.scope.all': 'All frames',
   'componentCanvas.panel.scope.component': 'This component',
   'componentCanvas.panel.scope.frame': 'This frame',
-  'componentCanvas.panel.scope.hint':
-    'Where the size, background and prop values you set apply: this frame, every frame of one value, or every frame. A frame’s own setting wins over a wider one.',
   'componentCanvas.panel.scope.label': 'Apply to',
-  'componentCanvas.panel.scope.part': 'Every {part} frame',
   'componentCanvas.panel.scope.project': 'All components',
-  'componentCanvas.panel.size': 'Size',
   'componentCanvas.panel.transparent': 'Transparent',
   'componentCanvas.panel.width': 'Width',
   'componentCanvas.popup.expand': 'Expand frame settings',

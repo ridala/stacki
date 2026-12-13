@@ -15,6 +15,7 @@
 // Pure: it builds new nodes and never touches the old ones.
 
 import { assert } from '../../shared/core/assert';
+import { escapeRegExp } from '../../shared/core/regExpText';
 import { LIMITS } from '../../shared/core/limits';
 import { encodeText } from '../../shared/page/htmlText';
 import type { Attr } from '../../shared/page/pageNode';
@@ -35,15 +36,12 @@ export interface RemovedLoopBody {
 
 export type LoopRemoval = ({ readonly ok: true } & RemovedLoopBody) | { readonly ok: false; readonly reason: 'unreadableCode' | 'unreadableHead' };
 
-const SAMPLES_MAX = 4_000;
-
 /**
  * The loop body without the loop: `item` and `index` are the names its head
  * gives the item and its position, and `samples` what the first item shows.
  */
 export function removedLoopBody(children: readonly EditorNode[], names: { readonly item: string; readonly index: string }, samples: ItemSamples): LoopRemoval {
   assert(/^[A-Za-z_$][\w$]*$/.test(names.item), 'A loop item is named by an identifier');
-  assert(Object.keys(samples).length <= SAMPLES_MAX, 'The samples of one item are bounded');
   const tally = new Tally();
   const nodes = children.map((child) => flattened(child, { ...names, depth: 0 }, samples, tally));
   if (tally.refusedCode) {
@@ -81,8 +79,8 @@ interface Scope {
 
 // `item`, `item.data.x`, `item?.data`, and the position name when there is one.
 function referencePattern(names: { readonly item: string; readonly index: string }): RegExp {
-  const item = names.item.replace(/\$/g, '\\$');
-  const index = names.index === '' ? undefined : names.index.replace(/\$/g, '\\$');
+  const item = escapeRegExp(names.item);
+  const index = names.index === '' ? undefined : escapeRegExp(names.index);
   const alternatives = [`${item}((?:\\??\\.[A-Za-z_$][\\w$]*)*)`, ...(index === undefined ? [] : [`(${index})(?![\\w$])`])];
   return new RegExp(`(?<![.\\w$])(?:${alternatives.join('|')})`, 'g');
 }
@@ -226,6 +224,12 @@ function ownFlattened(node: EditorNode, scope: Scope, samples: ItemSamples, tall
         tally.refuse();
       }
       return { node, shadowed: false };
+    case 'function':
+      // Code reading the item is not rewritten into values: the loop stays, nothing guessed.
+      if (node.parts.some((part) => referencePattern(scope).test(part))) {
+        tally.refuse();
+      }
+      return { node, shadowed: false };
     case 'element':
     case 'component':
     case 'comment':
@@ -281,8 +285,8 @@ export function itemSamples(tree: readonly TreeNode[] | undefined, lists: readon
 // The node at a path, looking only down branches the path continues.
 function treeNodeAt(tree: readonly TreeNode[] | undefined, path: string): TreeNode | undefined {
   const pending: TreeNode[] = [...(tree ?? [])];
-  for (let visited = 0; pending.length > 0 && visited < LIMITS.treeNodesMax; visited++) {
-    const node = pending.shift();
+  for (let visited = 0; visited < pending.length; visited++) {
+    const node = pending[visited];
     if (node?.path === path) {
       return node;
     }
@@ -297,8 +301,8 @@ function treeNodeAt(tree: readonly TreeNode[] | undefined, path: string): TreeNo
 function leavesOf(entry: TreeNode, item: string): ItemSamples {
   const samples: Record<string, string> = {};
   const pending: TreeNode[] = [entry];
-  for (let visited = 0; pending.length > 0 && visited < LIMITS.treeNodesMax && Object.keys(samples).length < SAMPLES_MAX; visited++) {
-    const node = pending.shift();
+  for (let visited = 0; visited < pending.length; visited++) {
+    const node = pending[visited];
     if (node === undefined) {
       break;
     }

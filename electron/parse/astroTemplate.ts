@@ -5,14 +5,14 @@
 import { textValue } from '../../shared/page/htmlText';
 import { assert } from '../../shared/core/assert';
 import { LIMITS } from '../../shared/core/limits';
-import type { ParserNode, MapNode, CondNode, ParsedTemplate } from './astroParserTypes';
+import type { ParserNode, MapNode, CondNode, FunctionNode, ParsedTemplate } from './astroParserTypes';
 import { VOID_ELEMENTS, RAW_ELEMENTS, makeId, assignPathIds, tagFields, required } from './astroAttrs';
 import {
   findMatchingBrace,
   findMatchingParen,
   normalizeHead,
   dedentHead,
-  splitBlockLoopBody,
+  readBlockLoop,
   topLevelOps,
   NOT_YET_FOUND,
   nextDelimiters,
@@ -28,13 +28,43 @@ import {
   type TemplateTagResult,
   parseTemplateAt,
   type TemplateTagOpen,
+  type PairedTagOpen,
   parseTemplateWithinBounds,
 } from './astroParseState';
 import { isInlineRun } from './astroSerialize';
 import { scanTag } from './astroTag';
-import { readMapSyntax, type MapSyntax } from './astroMapSyntax';
+import { callbackParts, readMapSyntax, type CallbackCondition, type MapSyntax } from './astroMapSyntax';
+import { splitMapTail } from './astroMapTail';
+import { splitBranchComments, hasTrailingComment } from './astroBranchComments';
+import { readFunctionSyntax, type FunctionHoleKind } from './astroFunctionSyntax';
 
 function tryParseMap(exprText: string, base: number | undefined = undefined): MapNode | undefined {
+  return tryParseMapWithTail(exprText, base) ?? tryParseMapCall(exprText, base);
+}
+
+// A loop followed by steps that leave each item as it renders (`.flatMap((n) => [n, " "])`, `.filter(Boolean)`):
+// the call is read as any loop is, and the steps are kept on it as written. The loop must hold markup; a loop the
+// call alone would not make visual leaves the whole expression to the readers below, exactly as before.
+function tryParseMapWithTail(exprText: string, base: number | undefined): MapNode | undefined {
+  const split = splitMapTail(exprText.slice(1, -1));
+  if (split === undefined) {
+    return undefined;
+  }
+  assert('{' + split.core + split.tail + '}' === exprText, 'A loop and its tail are the whole expression');
+  const count = parseState.nodes;
+  const previousBail = parseState.lastBail;
+  // The call starts where the expression does, so the offsets of everything inside it are unchanged.
+  const node = tryParseMapCall('{' + split.core + '}', base);
+  if (node === undefined || node.children.length === 0) {
+    parseState.nodes = count;
+    parseState.lastBail = previousBail;
+    return undefined;
+  }
+  node.tail = split.tail;
+  return node;
+}
+
+function tryParseMapCall(exprText: string, base: number | undefined = undefined): MapNode | undefined {
   const inner = exprText.slice(1, -1); // strip the outer { }
   const syntax = readMapSyntax(inner);
   if (!syntax) {
@@ -78,28 +108,132 @@ function parseMapSimple(inner: string, syntax: MapSyntax, base: number | undefin
   }
 }
 
+// A callback whose body is code: the person's statements kept as parts, each piece of markup it returns a child. A
+// condition it returns its markup through (`return Block ? <Block /> : null;`, `if (!Block) return null; return
+// <Block />;`) is one child, the condition, with the markup in its branches, as a condition written in the template
+// is: the Navigator shows the test and both sides, an empty one included, instead of a tag with its test hidden in
+// the code around it. A condition that does not read as one (a branch that is neither markup nor a value) leaves the
+// callback read as before, root by root.
 function parseMapCallback(inner: string, syntax: MapSyntax, base: number | undefined): MapNode | undefined {
+  const conditional = syntax.conditions.length === 0 ? undefined : parseMapCallbackHoles(inner, syntax, base, syntax.conditions);
+  return conditional ?? parseMapCallbackHoles(inner, syntax, base, []);
+}
+
+function parseMapCallbackHoles(inner: string, syntax: MapSyntax, base: number | undefined, conditions: readonly CallbackCondition[]): MapNode | undefined {
+  // The roots inside a condition are its branches' business; the condition stands in their place.
+  const roots = syntax.markup.filter((root) => !conditions.some((condition) => condition.span.start <= root.start && root.end <= condition.span.end));
+  const holes = [...roots.map((span) => ({ span, condition: undefined })), ...conditions.map((condition) => ({ span: condition.span, condition }))].sort(
+    (left, right) => left.span.start - right.span.start,
+  );
   const children: ParserNode[] = [];
   const count = parseState.nodes;
   const previousBail = parseState.lastBail;
-  for (const span of syntax.markup) {
-    const parsed = parseTemplate(inner.slice(span.start, span.end), base === undefined ? undefined : base + span.start);
-    if (!parsed.clean || parsed.nodes.length !== 1) {
+  for (const hole of holes) {
+    const at = base === undefined ? undefined : base + hole.span.start;
+    const child = hole.condition === undefined ? callbackRoot(inner.slice(hole.span.start, hole.span.end), at) : callbackCondition(inner, hole.condition, base);
+    if (child === undefined) {
       parseState.nodes = count;
       parseState.lastBail = previousBail;
       return undefined;
     }
-    children.push(required(parsed.nodes[0], 'A callback markup root parsed as one node'));
+    children.push(child);
   }
-  assert(syntax.parts.length === children.length + 1, 'Callback code surrounds each markup root');
+  const parts =
+    conditions.length === 0
+      ? syntax.parts
+      : callbackParts(
+          inner,
+          syntax.bodyStart,
+          holes.map((hole) => hole.span),
+        );
+  assert(parts.length === children.length + 1, 'Callback code surrounds each markup root');
   return {
     id: makeId(),
     kind: 'map',
     head: normalizeHead(syntax.head),
     headSource: syntax.head,
-    bodyParts: syntax.parts,
+    bodyParts: parts,
     children,
   };
+}
+
+function callbackRoot(text: string, at: number | undefined): ParserNode | undefined {
+  const parsed = parseTemplate(text, at);
+  return parsed.clean && parsed.nodes.length === 1 ? parsed.nodes[0] : undefined;
+}
+
+// One condition a callback returns its markup through, as a condition node. `inner` is the loop's source the
+// condition's offsets are in, and `base` where that source starts in the file.
+function callbackCondition(inner: string, condition: CallbackCondition, base: number | undefined): CondNode | undefined {
+  const at = (offset: number): number | undefined => (base === undefined ? undefined : base + offset);
+  const text = inner.slice(condition.span.start, condition.span.end);
+  switch (condition.kind) {
+    case 'expression': {
+      // Read as the template expression it would be in braces, one character before the text, as a function's is.
+      const start = at(condition.span.start);
+      const node = tryParseCond(`{${text}}`, start === undefined ? undefined : start - 1);
+      if (node !== undefined && start !== undefined) {
+        node.start = start;
+        node.end = start + text.length;
+      }
+      if (node !== undefined) {
+        // Its source is the text its span covers, without the braces it was read in: the callback writes no braces
+        // around it (astroSerialize.ts serializeNodeCallback puts them back to print it as a template condition).
+        node.source = text;
+      }
+      return node;
+    }
+    case 'guard':
+      return guardNode(inner, condition, at);
+    default: {
+      const exhaustive: never = condition;
+      return exhaustive;
+    }
+  }
+}
+
+// `if (test) return early;` then `return final;` as a condition: `then` is the early value, `else` the final one,
+// each read as a ternary's side is (branchNodes), a value beside markup included. Its code between the pieces is
+// kept as written (CondNode.guard) so the statements print back as they were.
+function guardNode(inner: string, guard: Extract<CallbackCondition, { kind: 'guard' }>, at: (offset: number) => number | undefined): CondNode | undefined {
+  const earlyRaw = inner.slice(guard.early.start, guard.early.end);
+  const finalRaw = inner.slice(guard.final.start, guard.final.end);
+  let thenKids = branchNodes(earlyRaw, at(guard.early.start));
+  let elseKids = branchNodes(finalRaw, at(guard.final.start));
+  if (thenKids && !elseKids && branchIsMarkup(thenKids)) {
+    elseKids = exprBranch(finalRaw, at(guard.final.start));
+  } else if (elseKids && !thenKids && branchIsMarkup(elseKids)) {
+    thenKids = exprBranch(earlyRaw, at(guard.early.start));
+  }
+  if (!thenKids || !elseKids) {
+    return undefined;
+  }
+  if (!branchIsMarkup(thenKids) && !branchIsMarkup(elseKids)) {
+    return undefined; // Two values are code, not markup.
+  }
+  // The gap's later lines are written relative to the line the `if` stands on, as every node's continuation lines are.
+  const lineStart = inner.lastIndexOf('\n', guard.span.start - 1) + 1;
+  const ifIndent = (inner.slice(lineStart, guard.span.start).match(/^[ \t]*/) ?? [''])[0];
+  const gap = inner
+    .slice(guard.early.end, guard.final.start)
+    .split('\n')
+    .map((line, index) => (index > 0 && line.startsWith(ifIndent) ? line.slice(ifIndent.length) : line))
+    .join('\n');
+  const node: CondNode = {
+    id: makeId(),
+    kind: 'cond',
+    op: '?',
+    test: inner.slice(guard.test.start, guard.test.end),
+    guard: { open: inner.slice(guard.span.start, guard.test.start), middle: inner.slice(guard.test.end, guard.early.start), gap },
+    children: [makeBranch('then', thenKids, earlyRaw, at(guard.early.start)), makeBranch('else', elseKids, finalRaw, at(guard.final.start))],
+    source: inner.slice(guard.span.start, guard.span.end),
+  };
+  const start = at(guard.span.start);
+  if (start !== undefined) {
+    node.start = start;
+    node.end = start + (guard.span.end - guard.span.start);
+  }
+  return node;
 }
 
 // A map callback can return a conditional directly, with or without parens
@@ -181,7 +315,8 @@ function tryParseConciseMap(inner: string, base: number | undefined = undefined)
     return undefined;
   }
   const body = inner.slice(openIndex + 1, closeIndex);
-  if (!body.trimStart().startsWith('<')) {
+  // A comment around the markup is JavaScript: the callback reader keeps it as code.
+  if (!body.trimStart().startsWith('<') || hasTrailingComment(body)) {
     return undefined;
   }
   // `inner` starts one char into exprText, and body one char past the arrow '('.
@@ -246,6 +381,9 @@ function tryParseBareMap(inner: string, base: number | undefined = undefined): M
     return undefined;
   }
   const bareBody = inner.slice(headRaw.length, mapClose);
+  if (hasTrailingComment(bareBody)) {
+    return undefined;
+  }
   const parsed = parseTemplate(bareBody, base === undefined ? undefined : base + headRaw.length);
   if (!parsed.clean) {
     return undefined;
@@ -263,34 +401,20 @@ function tryParseBareMap(inner: string, base: number | undefined = undefined): M
 // the concise form produces — head ending in `=> (` so the Loop editor reads
 // it unchanged — with the declarations parked in `body` for serializing back.
 function tryParseBlockMap(inner: string, base: number | undefined = undefined): MapNode | undefined {
-  const arrow = inner.match(/^([\s\S]*?\.map\(\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*)\{/);
-  if (!arrow) {
+  const loop = readBlockLoop(inner);
+  if (!loop || hasTrailingComment(loop.markup)) {
     return undefined;
   }
-  const headRaw = required(arrow[1], 'Loop header capture');
-  const openIndex = arrow[0].length - 1; // the arrow-body '{'
-  const closeIndex = findMatchingBrace(inner, openIndex);
-  if (closeIndex === -1) {
-    return undefined;
-  }
-  // After the block must come only the .map() close paren.
-  if (!/^\s*\)\s*$/.test(inner.slice(closeIndex + 1))) {
-    return undefined;
-  }
-  const split = splitBlockLoopBody(inner.slice(openIndex + 1, closeIndex));
-  if (!split) {
-    return undefined;
-  }
-  const parsed = parseTemplate(split.markup, base === undefined ? undefined : base + openIndex + 1 + split.at);
+  const parsed = parseTemplate(loop.markup, base === undefined ? undefined : base + loop.markupAt);
   if (!parsed.clean) {
     return undefined;
   }
   return {
     id: makeId(),
     kind: 'map',
-    head: normalizeHead(headRaw + '('),
-    body: split.body,
-    ...unwrappedLoopBody(split.markup, parsed.nodes),
+    head: normalizeHead(loop.headRaw + '('),
+    body: [...loop.body],
+    ...unwrappedLoopBody(loop.markup, parsed.nodes),
   };
 }
 
@@ -301,20 +425,23 @@ function tryParseBlockMap(inner: string, base: number | undefined = undefined): 
 // without it every node inside a conditional came back unplaced, and a
 // component written as `{render && ( … )}` (which is most of them) could not
 // turn a selection into a line range at all.
+// Comments around the markup become comment nodes beside it (astroBranchComments.ts).
+// A comment beside anything else leaves the side a value, kept whole as code.
 function branchNodes(raw: string, base: number | undefined = undefined): ParserNode[] | undefined {
-  const text = String(raw);
-  let expression = text.trimStart();
-  let at = base === undefined ? undefined : base + (text.length - expression.length);
-  expression = expression.trimEnd();
-  // Peel the wrapping parens the JSX convention adds: `? ( <img/> ) :`.
-  while (expression.startsWith('(') && findMatchingParen(expression, 0) === expression.length - 1) {
-    const inner = expression.slice(1, -1);
-    const trimmed = inner.trimStart();
-    if (at !== undefined) {
-      at += 1 + (inner.length - trimmed.length);
-    }
-    expression = trimmed.trimEnd();
+  // The wrapping parens the JSX convention adds, `? ( <img/> ) :`, come off with the comments.
+  const { lead, core, coreAt, trail } = splitBranchComments(String(raw), base);
+  const nodes = branchMarkup(core, base === undefined ? undefined : base + coreAt);
+  if (lead.length + trail.length === 0) {
+    return nodes;
   }
+  if (nodes === undefined || !branchIsMarkup(nodes)) {
+    return undefined;
+  }
+  parseState.nodes += lead.length + trail.length;
+  return [...lead, ...nodes, ...trail];
+}
+
+function branchMarkup(expression: string, at: number | undefined): ParserNode[] | undefined {
   // The ways of writing "render nothing here".
   if (expression === '' || /^(null|undefined|false|''|"")$/.test(expression)) {
     return [];
@@ -331,8 +458,9 @@ function branchNodes(raw: string, base: number | undefined = undefined): ParserN
     return undefined;
   }
   // `a ? (…) : b ? (…) : (…)` — an else-if chain, which reads as a condition
-  // nested in the else branch.
-  const nested = parseCondSource(expression, at);
+  // nested in the else branch. Or a function that draws the branch's markup,
+  // `cond && (() => { … })()`, which is a node of its own (tryParseFunction).
+  const nested = parseCondSource(expression, at) ?? tryParseFunction(`{${expression}}`, at === undefined ? undefined : at - 1);
   if (nested && at !== undefined) {
     nested.start = at;
     nested.end = at + expression.length;
@@ -486,113 +614,216 @@ export function parseTemplate(template: string, base: number | undefined = undef
   }
 }
 
+// Element nesting is read with a stack of frames, not by recursion: a page as
+// deep as a browser renders (LIMITS.treeDepthMax, 512) took about 650 KB of call
+// stack when each paired tag recursed, too close to the 1 MB a thread has. A
+// frame reads one template (the page's, or a paired tag's inner text); a paired
+// tag pauses its parent and opens a frame for its inner text, and the finished
+// frame becomes the tag's children. Expressions (loops, conditions, functions)
+// still recurse through parseTemplate, as each adds its own layer of syntax.
 function parseTemplateBody(template: string, base: number | undefined): ParsedTemplate {
-  const nodes: ParserNode[] = [];
-  let position = 0;
-  // Blank lines between nodes are the author's paragraphing. They are not
-  // nodes themselves — the whitespace they live in is dropped — so they are
-  // counted here and carried on whatever comes next, to be written back out
-  // in front of it. Without this a save closed up every gap in the file.
-  let pendingBlank = 0;
+  const root = new TemplateFrame(template, base, undefined);
+  const stack: TemplateFrame[] = [root];
+  let opened = 0;
+  try {
+    // Every turn opens a frame past a `<` its parent consumed, closes a frame,
+    // or ends the parse, so the template's length bounds the turns.
+    const turnsMax = template.length * 2 + 2;
+    for (let turn = 0; turn < turnsMax; turn++) {
+      const frame = required(stack[stack.length - 1], 'A template frame is open while the parse runs');
+      const stop = frame.advance();
+      switch (stop.kind) {
+        case 'bail': {
+          // The innermost frame names the problem; the page keeps what its own frame read.
+          bail([], frame.template, stop.at, stop.what);
+          return { nodes: root.partial(), clean: false };
+        }
+        case 'open': {
+          // The depth a recursive parseTemplate call for the inner text checked.
+          if (parseState.depth > LIMITS.treeDepthMax) {
+            bail([], stop.inner, 0, 'markup exceeding the nesting limit');
+            return { nodes: root.partial(), clean: false };
+          }
+          parseState.depth++;
+          opened++;
+          stack.push(new TemplateFrame(stop.inner, stop.open.base === undefined ? undefined : stop.open.base + stop.open.afterOpen, stop));
+          break;
+        }
+        case 'done': {
+          const finished = frame.finish();
+          if (frame.paired === undefined) {
+            assert(stack.length === 1, 'Only the template itself has no paired tag');
+            return { nodes: finished.nodes, clean: true, trailingBlank: finished.trailingBlank };
+          }
+          stack.pop();
+          parseState.depth--;
+          opened--;
+          const parent = required(stack[stack.length - 1], 'A paired tag has the frame it was read in');
+          const closed = parseTemplateTagClose(frame.paired, finished.nodes, finished.trailingBlank);
+          parent.placeClosed(closed.node, closed.end);
+          break;
+        }
+        default: {
+          const exhaustive: never = stop;
+          return exhaustive;
+        }
+      }
+    }
+    throw new Error(`Assertion failed: the template parse ended within ${turnsMax} turns`);
+  } finally {
+    parseState.depth -= opened;
+    assert(parseState.depth >= 0, 'Template frames unwind to their caller');
+  }
+}
+
+type TemplateFrameStop = { readonly kind: 'done' } | { readonly kind: 'bail'; readonly at: number; readonly what: string } | PairedTagOpen;
+
+// One template being read: its text, where it sits in the file, and what has
+// been read of it so far. `paired` is the tag whose inner text it is.
+class TemplateFrame {
+  private readonly nodes: ParserNode[] = [];
   // Where whitespace-only text sat between two nodes. It carries no words, so
   // it is no node — except in an inline run, where the newline and indent
   // between `</a>` and `<span>` is the space the page shows between them. The
   // run's shape isn't known until every sibling is in, so the positions are
   // noted here and the spaces put back at the end.
-  const gaps: { readonly index: number; readonly from: number; readonly to: number }[] = [];
-  const emit = (node: ParserNode): void => {
-    const placed = pendingBlank ? { ...node, blankBefore: pendingBlank } : node;
-    pendingBlank = 0;
-    nodes.push(placed);
-    parseState.nodes++;
-  };
-
-  // Tags a node with its source range and returns it — a no-op when offsets
-  // weren't asked for.
-  const at = (node: ParserNode, from: number, to: number): ParserNode => parseTemplateAt(node, base, from, to);
-
+  private readonly gaps: { readonly index: number; readonly from: number; readonly to: number }[] = [];
+  // Blank lines between nodes are the author's paragraphing. They are not
+  // nodes themselves — the whitespace they live in is dropped — so they are
+  // counted here and carried on whatever comes next, to be written back out
+  // in front of it. Without this a save closed up every gap in the file.
+  private pendingBlank = 0;
+  private position = 0;
   // Searching afresh every iteration rescanned the same text once per tag
   // whenever the next brace was far away — quadratic in a brace-free region.
-  let found = NOT_YET_FOUND;
-  while (position < template.length) {
-    if (parseState.nodes >= LIMITS.treeNodesMax) {
-      return bail(nodes, template, position, 'markup exceeding the node limit');
-    }
-    found = nextDelimiters(template, position, found);
-    const { lt, br, next } = found;
+  private found = NOT_YET_FOUND;
+  private finished = false;
 
-    // Trailing / inter-tag text. Boundary whitespace collapses to a single
-    // space rather than vanishing — "people <strong>" must keep its space
-    // (HTML renders a newline+indent boundary as one space too).
-    const textEnd = next === -1 ? template.length : next;
-    const text = template.slice(position, textEnd);
-    if (!text.trim() && text) {
-      // Whitespace only: no node, but remember any blank line inside it.
-      const breaks = (text.match(/\n/g) || []).length;
-      if (breaks > 1) {
-        pendingBlank = Math.max(pendingBlank, breaks - 1);
-      }
-      if (nodes.length) {
-        gaps.push({ index: nodes.length, from: position, to: textEnd });
-      }
-    }
-    if (text.trim()) {
-      // `source` when the collapsed value isn't the whole truth: a slice that
-      // spans lines (the serializer hands those lines back if nothing has
-      // edited the node since), and one written with entities in it — `&copy;`
-      // and `©` are the same character to a reader and not to a diff, and the
-      // file's own spelling is the file's to keep.
-      const node: ParserNode = { id: makeId(), kind: 'text', value: textValue(text) };
-      if (text.includes('\n') || /&[#a-zA-Z]/.test(text)) {
-        node.source = text;
-      }
-      emit(at(node, position, textEnd));
-    }
-    if (next === -1) {
-      break;
-    }
+  constructor(
+    readonly template: string,
+    readonly base: number | undefined,
+    readonly paired: PairedTagOpen | undefined,
+  ) {}
 
-    // {expression} — a recognized .map() becomes a structural loop node and a
-    // recognized ternary/&& becomes a condition; anything else is kept
-    // verbatim as an opaque node (may contain JSX).
-    if (next === br && (lt === -1 || br < lt)) {
-      const close = findMatchingBrace(template, br);
-      if (close === -1) {
-        return bail(nodes, template, br, 'an unclosed { … } expression');
+  // Reads the template from where it stopped until it ends, fails, or meets a
+  // paired tag whose inner text needs a frame of its own.
+  advance(): TemplateFrameStop {
+    assert(!this.finished, 'A finished frame reads no further');
+    const { template, base } = this;
+    // Tags a node with its source range and returns it — a no-op when offsets
+    // weren't asked for.
+    const at = (node: ParserNode, from: number, to: number): ParserNode => parseTemplateAt(node, base, from, to);
+    // Each pass of the loop moves the position forward past text, an expression or a tag.
+    while (this.position < template.length) {
+      if (parseState.nodes >= LIMITS.treeNodesMax) {
+        return { kind: 'bail', at: this.position, what: 'markup exceeding the node limit' };
       }
-      const exprText = template.slice(br, close + 1);
-      // `{/* … */}` is a comment that happens to be written the way markup
-      // requires inside JSX. It is the same thing as `<!-- … -->` to everyone
-      // reading the file — and to this app, where a comment above a node is
-      // that node's note — so it is one here too, remembering which of the two
-      // forms it was written in so it goes back the same way.
-      const node = parseTemplateExpression(exprText, base === undefined ? undefined : base + br);
-      emit(at(node, br, close + 1));
-      position = close + 1;
-      continue;
-    }
+      const position = this.position;
+      this.found = nextDelimiters(template, position, this.found);
+      const { lt, br, next } = this.found;
 
-    const tag = parseTemplateMarkup(template, lt, base);
-    switch (tag.kind) {
-      case 'bail':
-        return bail(nodes, template, lt, tag.what);
-      case 'child-bail':
-        return { nodes, clean: false };
-      case 'tag':
-        emit(tag.node);
-        position = tag.end;
+      // Trailing / inter-tag text. Boundary whitespace collapses to a single
+      // space rather than vanishing — "people <strong>" must keep its space
+      // (HTML renders a newline+indent boundary as one space too).
+      const textEnd = next === -1 ? template.length : next;
+      const text = template.slice(position, textEnd);
+      if (!text.trim() && text) {
+        // Whitespace only: no node, but remember any blank line inside it.
+        const breaks = (text.match(/\n/g) || []).length;
+        if (breaks > 1) {
+          this.pendingBlank = Math.max(this.pendingBlank, breaks - 1);
+        }
+        if (this.nodes.length) {
+          this.gaps.push({ index: this.nodes.length, from: position, to: textEnd });
+        }
+      }
+      if (text.trim()) {
+        // `source` when the collapsed value isn't the whole truth: a slice that
+        // spans lines (the serializer hands those lines back if nothing has
+        // edited the node since), and one written with entities in it — `&copy;`
+        // and `©` are the same character to a reader and not to a diff, and the
+        // file's own spelling is the file's to keep.
+        const node: ParserNode = { id: makeId(), kind: 'text', value: textValue(text) };
+        if (text.includes('\n') || /&[#a-zA-Z]/.test(text)) {
+          node.source = text;
+        }
+        this.emit(at(node, position, textEnd));
+      }
+      if (next === -1) {
+        this.position = template.length;
         break;
+      }
+
+      // {expression} — a recognized .map() becomes a structural loop node and a
+      // recognized ternary/&& becomes a condition; anything else is kept
+      // verbatim as an opaque node (may contain JSX).
+      if (next === br && (lt === -1 || br < lt)) {
+        const close = findMatchingBrace(template, br);
+        if (close === -1) {
+          return { kind: 'bail', at: br, what: 'an unclosed { … } expression' };
+        }
+        const exprText = template.slice(br, close + 1);
+        // `{/* … */}` is a comment that happens to be written the way markup
+        // requires inside JSX. It is the same thing as `<!-- … -->` to everyone
+        // reading the file — and to this app, where a comment above a node is
+        // that node's note — so it is one here too, remembering which of the two
+        // forms it was written in so it goes back the same way.
+        const node = parseTemplateExpression(exprText, base === undefined ? undefined : base + br);
+        this.emit(at(node, br, close + 1));
+        this.position = close + 1;
+        continue;
+      }
+
+      const tag = parseTemplateMarkup(template, lt, base);
+      switch (tag.kind) {
+        case 'bail':
+          return { kind: 'bail', at: lt, what: tag.what };
+        case 'open':
+          return tag;
+        case 'tag':
+          this.emit(tag.node);
+          assert(tag.end > position, 'A tag moves the parse forward');
+          this.position = tag.end;
+          break;
+        default: {
+          const exhaustive: never = tag;
+          return exhaustive;
+        }
+      }
     }
+    return { kind: 'done' };
   }
 
-  // The gaps that turned out to be inside an inline run become the single
-  // space a browser renders them as. Without this, editing anything in
-  // `<a>Docs</a> <span>/</span>` — which the serializer writes back as one
-  // line — closed the words up into `Docs/`, on the page as well as in the
-  // panel. A gap after the last node is the indent before the closing tag and
-  // renders as nothing, so it is left out.
-  parseTemplateGaps(nodes, gaps, base);
-  return { nodes, clean: true, trailingBlank: pendingBlank };
+  // A paired tag this frame paused for, now read whole: the parse goes on after its closing tag.
+  placeClosed(node: ParserNode, end: number): void {
+    assert(!this.finished, 'A finished frame takes no more nodes');
+    assert(end > this.position, 'A closed tag moves its frame forward');
+    this.emit(node);
+    this.position = end;
+  }
+
+  // What the frame read, once it has read everything: its nodes, with the
+  // spaces of an inline run put back, and the blank lines it ended with. The
+  // frame hands its list over and reads no further.
+  finish(): { readonly nodes: ParserNode[]; readonly trailingBlank: number } {
+    assert(!this.finished, 'A frame finishes once');
+    assert(this.position >= this.template.length, 'A frame finishes at the end of its template');
+    this.finished = true;
+    parseTemplateGaps(this.nodes, this.gaps, this.base);
+    return { nodes: this.nodes, trailingBlank: this.pendingBlank };
+  }
+
+  // What the frame read before the parse gave up.
+  partial(): ParserNode[] {
+    return [...this.nodes];
+  }
+
+  private emit(node: ParserNode): void {
+    const placed = this.pendingBlank ? { ...node, blankBefore: this.pendingBlank } : node;
+    this.pendingBlank = 0;
+    this.nodes.push(placed);
+    parseState.nodes++;
+  }
 }
 
 function parseTemplateTag(template: string, lt: number, base: number | undefined): TemplateTagResult {
@@ -668,7 +899,8 @@ function parseTemplateTag(template: string, lt: number, base: number | undefined
 
 function parseTemplateExpression(exprText: string, base: number | undefined): ParserNode {
   const jsxComment = exprText.match(/^\{\s*\/\*([\s\S]*?)\*\/\s*\}$/);
-  if (jsxComment) {
+  // `{/* a */ show && <p /> /* b */}` opens and closes with a comment and is not one.
+  if (jsxComment && !/\*\/\s*(?!\/\*)\S/.test(required(jsxComment[1], 'JSX comment capture'))) {
     return {
       id: makeId(),
       kind: 'comment',
@@ -676,8 +908,67 @@ function parseTemplateExpression(exprText: string, base: number | undefined): Pa
       jsx: true,
     };
   }
-  const structural = tryParseMapWithSource(exprText, base) || tryParseCond(exprText, base);
+  const structural = tryParseMapWithSource(exprText, base) || tryParseCond(exprText, base) || tryParseFunction(exprText, base);
   return structural || { id: makeId(), kind: 'expr', value: exprText };
+}
+
+// A function the template calls where it stands, `{(() => { const x = …; return <p>{x}</p>; })()}`, as a node whose
+// children are the markup it returns and whose `parts` are the person's code around each, braces included
+// (astroFunctionSyntax.ts finds the holes). Undefined, with the node count and bail as they were, when any piece of
+// markup does not parse as one node: the expression then stays code, as it always was.
+// `exprText` is written with its braces; `base` is where its `{` is, or would be, in the file.
+function tryParseFunction(exprText: string, base: number | undefined): FunctionNode | undefined {
+  assert(exprText.startsWith('{'), 'tryParseFunction: an expression is read with its braces');
+  assert(exprText.endsWith('}'), 'tryParseFunction: an expression is read with its braces');
+  const inner = exprText.slice(1, -1);
+  const syntax = readFunctionSyntax(inner);
+  if (syntax === undefined) {
+    return undefined;
+  }
+  const count = parseState.nodes;
+  const previousBail = parseState.lastBail;
+  const children: ParserNode[] = [];
+  const parts: string[] = [];
+  let position = 0;
+  for (const hole of syntax.holes) {
+    const child = functionHoleNode(inner.slice(hole.start, hole.end), hole.kind, base === undefined ? undefined : base + 1 + hole.start);
+    if (child === undefined) {
+      parseState.nodes = count;
+      parseState.lastBail = previousBail;
+      return undefined;
+    }
+    children.push(child);
+    parts.push(inner.slice(position, hole.start));
+    position = hole.end;
+  }
+  parts.push(inner.slice(position));
+  parts[0] = '{' + required(parts[0], 'A function has code before its first piece of markup');
+  parts[parts.length - 1] = required(parts[parts.length - 1], 'A function has code after its last piece of markup') + '}';
+  assert(parts.length === children.length + 1, 'tryParseFunction: code surrounds each piece of markup');
+  return { id: makeId(), kind: 'function', parts, children, source: exprText };
+}
+
+// One piece of markup a function returns: a root, parsed as markup, or a returned expression, which must read as a
+// loop, a condition or another such function. `at` is where the piece starts in the file.
+function functionHoleNode(text: string, kind: FunctionHoleKind, at: number | undefined): ParserNode | undefined {
+  switch (kind) {
+    case 'markup': {
+      const parsed = parseTemplate(text, at);
+      return parsed.clean && parsed.nodes.length === 1 ? parsed.nodes[0] : undefined;
+    }
+    case 'expression': {
+      // Read as the template expression it would be in braces, one character before the text.
+      const node = parseTemplateExpression(`{${text}}`, at === undefined ? undefined : at - 1);
+      if (node.kind !== 'map' && node.kind !== 'cond' && node.kind !== 'function') {
+        return undefined;
+      }
+      return at === undefined ? node : { ...node, start: at, end: at + text.length };
+    }
+    default: {
+      const exhaustive: never = kind;
+      return exhaustive;
+    }
+  }
 }
 
 function parseTemplateMarkup(template: string, lt: number, base: number | undefined): TemplateTagResult {
@@ -742,23 +1033,29 @@ function parseTemplateGaps(
     }
   }
 }
+// A paired tag's open half: where it closes and the inner text a frame of its
+// own reads (parseTemplateBody). parseTemplateTagClose builds the node.
 function parseTemplateTagPaired(open: TemplateTagOpen): TemplateTagResult {
-  const { template, lt, base, name, fields, afterOpen, shorthand, kind } = open;
+  const { template, name, afterOpen, shorthand } = open;
   const closeIndex = shorthand ? findMatchingFragmentClose(template, afterOpen) : findMatchingClose(template, afterOpen, name);
   if (closeIndex === -1) {
     return { kind: 'bail', what: `an unclosed <${shorthand ? '' : name}> tag` };
   }
-  const inner = template.slice(afterOpen, closeIndex);
-  const innerResult = parseTemplate(inner, base === undefined ? undefined : base + afterOpen);
-  if (!innerResult.clean) {
-    return { kind: 'child-bail' };
-  } // the inner frame recorded the cause
+  assert(closeIndex >= afterOpen, 'A closing tag follows its opening tag');
+  return { kind: 'open', open, closeIndex, inner: template.slice(afterOpen, closeIndex) };
+}
+
+// A paired tag's node, from the children its frame read and the blank lines
+// that ended its inner text.
+function parseTemplateTagClose(paired: PairedTagOpen, children: ParserNode[], trailingBlank: number): { readonly node: ParserNode; readonly end: number } {
+  const { open, closeIndex, inner } = paired;
+  const { template, lt, base, name, fields, shorthand, kind } = open;
   // A run written across several lines keeps its raw inner. The tree can't
   // hold it: whitespace-only text between the tags is dropped, so the break
   // before a closing tag exists nowhere else, and the serializer needs it to
   // put a hand-wrapped paragraph back the way it found it.
-  const source = inner.includes('\n') && (isInlineRun(innerResult.nodes, 0) || innerResult.nodes.length === 0) ? inner : undefined;
-  const blankAfter = innerResult.trailingBlank || 0;
+  const source = inner.includes('\n') && (isInlineRun(children, 0) || children.length === 0) ? inner : undefined;
+  const blankAfter = trailingBlank;
   // The close tag may contain whitespace: </Name >
   const closeEnd = template.indexOf('>', closeIndex) + 1;
   // Kept when it is written across lines — the style that hangs the bracket
@@ -766,7 +1063,6 @@ function parseTemplateTagPaired(open: TemplateTagOpen): TemplateTagResult {
   // file's to undo.
   const closeText = template.slice(closeIndex, closeEnd);
   return {
-    kind: 'tag',
     node: parseTemplateAt(
       {
         id: makeId(),
@@ -777,7 +1073,7 @@ function parseTemplateTagPaired(open: TemplateTagOpen): TemplateTagResult {
         ...(blankAfter ? { blankAfter } : {}),
         ...fields,
         ...(closeText.includes('\n') ? { closeSource: closeText } : {}),
-        children: innerResult.nodes,
+        children,
       },
       base,
       lt,

@@ -20,10 +20,6 @@ export const messages = {
     other: 'De {count} frames hier tonen verschillende waarden. Een waarde die je hier instelt, laat de eigen waarde van elk frame ongewijzigd.',
   },
   'componentCanvas.level.mixedLayout': 'Deze groepen zijn verschillend ingedeeld. Kies een indeling om ze allemaal hetzelfde in te delen.',
-  'componentCanvas.level.mixedShared': {
-    one: 'Het {count} frame hier toont een andere waarde. Een waarde die je hier instelt, geldt ervoor.',
-    other: 'De {count} frames hier tonen verschillende waarden. Een waarde die je hier instelt, geldt voor allemaal.',
-  },
   'componentCanvas.level.overrides': {
     one: '{count} frame hier houdt een eigen waarde. Reset om het deze waarde te geven.',
     other: '{count} frames hier houden een eigen waarde. Reset om ze deze waarde te geven.',
@@ -36,6 +32,7 @@ export const messages = {
   'componentCanvas.panel.background': 'Achtergrond',
   'componentCanvas.panel.backgroundVariable': 'Aan variabele koppelen',
   'componentCanvas.panel.fixed': 'Vast',
+  'componentCanvas.panel.frame': 'Frame', // same
   'componentCanvas.panel.frames': {
     one: '{count} frame',
     other: '{count} frames',
@@ -43,8 +40,8 @@ export const messages = {
   'componentCanvas.panel.height': 'Hoogte',
   'componentCanvas.panel.hug': 'Naar inhoud',
   'componentCanvas.panel.layout': 'Layout', // same
-  'componentCanvas.panel.layout.column': 'Onder elkaar',
-  'componentCanvas.panel.layout.row': 'Naast elkaar',
+  'componentCanvas.panel.layout.column': 'Kolom',
+  'componentCanvas.panel.layout.row': 'Rij',
   'componentCanvas.panel.layout.wrap': 'Omslaan',
   'componentCanvas.panel.mixed': 'Gemengd',
   'componentCanvas.panel.overriddenHere': 'Dit component heeft een eigen waarde, dus deze wijziging is hier niet te zien.',
@@ -54,12 +51,8 @@ export const messages = {
   'componentCanvas.panel.scope.all': 'Alle frames',
   'componentCanvas.panel.scope.component': 'Dit component',
   'componentCanvas.panel.scope.frame': 'Dit frame',
-  'componentCanvas.panel.scope.hint':
-    'Waar het formaat, de achtergrond en de propwaarden die je instelt gelden: voor dit frame, voor elk frame van één waarde of voor alle frames. De eigen instelling van een frame gaat voor op een bredere.',
   'componentCanvas.panel.scope.label': 'Toepassen op',
-  'componentCanvas.panel.scope.part': 'Elk frame met {part}',
   'componentCanvas.panel.scope.project': 'Alle componenten',
-  'componentCanvas.panel.size': 'Grootte',
   'componentCanvas.panel.transparent': 'Transparant',
   'componentCanvas.panel.width': 'Breedte',
   'componentCanvas.popup.expand': 'Frame-instellingen uitvouwen',

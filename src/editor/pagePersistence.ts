@@ -40,6 +40,8 @@ export interface PageSaverDeps {
 
 export interface PageSaver {
   readonly flush: () => Promise<FlushOutcome>;
+  /** As `flush`, but an idle saver sends its first entry before this returns (coalescedRun requestNow). */
+  readonly flushNow: () => Promise<FlushOutcome>;
   /** True while an entry is on its way to disk; its outcome is authoritative. */
   readonly writing: () => boolean;
 }
@@ -98,6 +100,7 @@ export function createPageSaver(deps: PageSaverDeps): PageSaver {
   const runs = createCoalescedRun(flushOnce);
   return {
     flush: () => runs.request(),
+    flushNow: () => runs.requestNow(),
     writing: () => phase.tag === 'writing',
   };
 }
@@ -107,6 +110,22 @@ export function scanContainsFile(scan: ScanResult | undefined, path: string): bo
     return true;
   }
   return (['pages', 'components', 'layouts'] as const).some((kind) => scan?.[kind]?.some((entry) => entry.path === path));
+}
+
+/**
+ * Whether the open file is still on disk. The scan lists only the page, layout and component folders, and a component
+ * can be opened from anywhere (`src/sanity/Block.astro`), so a file it leaves out is gone only when it cannot be read.
+ */
+export async function openFileExists(scan: ScanResult | undefined, path: string, read: (path: string) => Promise<unknown>): Promise<boolean> {
+  if (scanContainsFile(scan, path)) {
+    return true;
+  }
+  try {
+    await read(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Each code window destination owns its debounce. Typing in a second file must

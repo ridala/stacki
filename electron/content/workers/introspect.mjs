@@ -11,7 +11,7 @@
 // the way in — the last one being the difference between what the file holds
 // and what an entry holds.
 import { z } from 'astro/zod';
-import { LOADER } from './stubAstroLoaders.mjs';
+import { LOADER, PARSER, plainDescriptor } from './stubAstroLoaders.mjs';
 import { withMetadata, hasCrossFieldChecks, toJsonSchema } from './schemaTools.mjs';
 
 // Only these carry a body; the same loader over .json or .yaml does not.
@@ -40,7 +40,10 @@ function describeLoader(loader) {
   }
   const tagged = loader[LOADER];
   if (tagged) {
-    return tagged;
+    // A wrapper around file() (Stacki's tableFile()) spreads file()'s tag and
+    // adds its own plain `source` descriptor beside it.
+    const source = typeof loader === 'object' ? plainDescriptor(ownValue(loader, 'source')) : undefined;
+    return source === undefined ? tagged : { ...tagged, source };
   }
   // Somebody's own loader: an object with load(), or the result of calling a
   // factory. Its entries come from wherever it says, and are rebuilt on every
@@ -48,7 +51,17 @@ function describeLoader(loader) {
   return {
     kind: 'custom',
     name: typeof loader === 'object' && typeof loader.name === 'string' ? loader.name : undefined,
+    // A loader Stacki wrote says what it fetches in a plain `source`
+    // descriptor; the app checks it against the loader's name and the marker
+    // in its file before believing it (loaderRecognition.ts).
+    source: typeof loader === 'object' ? plainDescriptor(ownValue(loader, 'source')) : undefined,
   };
+}
+
+// A property's own data value, without running a getter.
+function ownValue(object, key) {
+  const descriptor = Object.getOwnPropertyDescriptor(object, key);
+  return descriptor && 'value' in descriptor ? descriptor.value : undefined;
 }
 
 function describeCollection(name, collection) {
@@ -140,4 +153,43 @@ export function validate(mod, { collection, data }) {
       code: issue.code,
     })),
   };
+}
+
+// --- the build's rows -------------------------------------------------------
+//
+// A file() loader's parser, run once over the file's text, the way Astro runs
+// it at sync: the app learns whether it throws (the build then has no rows)
+// and which rows it makes (electron/content/sources/buildCheck.ts). The parser
+// is part of the config this process already ran; a loader's load() never is.
+
+// An answer is one line the app reads whole. A parser's rows go whole, however many; only an answer too large to be
+// one string (JSON.stringify throws) says "too large", and the app keeps its own reading of the file.
+
+export async function parseFile(mod, { collection, text }) {
+  const loader = mod?.collections?.[collection]?.loader;
+  const parser = loader && typeof loader === 'object' ? loader[PARSER] : undefined;
+  if (typeof parser !== 'function') {
+    return { error: 'no parser' };
+  }
+  let data;
+  try {
+    data = await parser(String(text));
+  } catch (error) {
+    return { threw: String(error?.message || error).slice(0, 300) };
+  }
+  if (Array.isArray(data)) {
+    return serialized({ shape: 'array', data });
+  }
+  if (data && typeof data === 'object') {
+    return serialized({ shape: 'keyed', data });
+  }
+  return { shape: 'other' };
+}
+
+function serialized(answer) {
+  try {
+    return JSON.parse(JSON.stringify(answer));
+  } catch {
+    return { tooLarge: true };
+  }
 }

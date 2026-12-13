@@ -164,8 +164,11 @@ test('only well-formed messages from this canvas are heard', () => {
   assert.equal(chrome.canvasMessage({ type, canvas: ID, event: 'sizes', frames: 'none' }, ID).sizes.size, 0);
   // A resize on the canvas: its frame, its phase, and whole bounded sizes or hug per side; anything else is not heard.
   const resize = (extra) => chrome.canvasMessage({ type, canvas: ID, event: 'resize', frame: 'variant=main', phase: 'end', ...extra }, ID)?.resize;
-  assert.deepEqual(resize({ width: 320, height: 'hug' }), { frame: 'variant=main', phase: 'end', width: 320, height: 'hug' });
-  assert.deepEqual(resize({ width: 0.5 }), { frame: 'variant=main', phase: 'end', width: undefined, height: undefined }, 'not a whole size');
+  assert.deepEqual(resize({ width: 320, height: 'hug' }), { frame: 'variant=main', kind: 'frame', phase: 'end', width: 320, height: 'hug' });
+  // A group's edge says so; any other kind is a frame's.
+  assert.equal(resize({ kind: 'group', width: 320 })?.kind, 'group');
+  assert.equal(resize({ kind: 'root', width: 320 })?.kind, 'frame');
+  assert.deepEqual(resize({ width: 0.5 }), { frame: 'variant=main', kind: 'frame', phase: 'end', width: undefined, height: undefined }, 'not a whole size');
   assert.equal(resize({ width: 99999 })?.width, undefined, 'past the bound');
   assert.equal(resize({ phase: 'drag' }), undefined, 'an unknown phase');
   assert.match(chrome.chromeScript(ID), /data\.command === 'cancelResize'/, 'the editor can cancel a resize (Escape)');
@@ -252,7 +255,7 @@ test('the surface is the canvas setting, else the site page’s own; frames are 
   const layout = model.buildCanvasLayout(button, undefined);
   assert.match(
     pageOf(layout, { surface: 'var(--background)' }),
-    /'stacki-designer'\]\.filter\(Boolean\)\.join\(' '\)\} data-stacki-surface>/,
+    /<html \{\.\.\.canvasRootHtml\} data-stacki-surface>/,
     'a canvas background setting marks the root',
   );
   assert.doesNotMatch(pageOf(layout), /\} data-stacki-surface>/);
@@ -281,7 +284,6 @@ test('the surface is the canvas setting, else the site page’s own; frames are 
   assert.doesNotMatch(plain, /content-visibility/, 'paint containment would cut off the caption above a fixed frame');
   assert.doesNotMatch(plain, /data-box-selected|:hover/, 'the editor draws hover and selection');
   assert.match(chrome.chromeScript(ID), /outline-width: ' \+ thin \+ 'px/, 'outlines keep their width on screen at any zoom');
-  assert.match(chrome.chromeScript(ID), /padding-inline: ' \+ \(32 \+ extra\)/, 'a caption wider than its component widens the frame evenly');
   const { frameGapPx, subgroupGapPx, groupGapPx, captionGapPx, headingGapPx } = chrome.CHROME_LIMITS;
   assert.ok(captionGapPx < headingGapPx && headingGapPx < frameGapPx && frameGapPx < subgroupGapPx && subgroupGapPx < groupGapPx, 'each level is spaced wider');
   assert.match(plain, /data-flow="column"\] \{ flex-direction: column !important; gap: 32px/, 'groups stack on one left edge');
@@ -297,7 +299,7 @@ test('the surface is the canvas setting, else the site page’s own; frames are 
     /img\[loading="lazy"\][^;]*;\s*for \(var i = 0; i < lazy\.length; i\+\+\) lazy\[i\]\.setAttribute\('loading', 'eager'\)/,
   );
   assert.match(chrome.chromeScript(ID), /attributeFilter: \[[^\]]*'loading'/, 'an image patched back to lazy is made eager again');
-  // A colour dragged in a picker is painted at once and taken back on a cancel; a value that could end a declaration is never painted.
+  // A color dragged in a picker is painted at once and taken back on a cancel; a value that could end a declaration is never painted.
   assert.match(chrome.chromeScript(ID), /data\.command === 'paint'/);
   assert.match(chrome.chromeScript(ID), /!\/\[;\{\}<>\]\/\.test\(data\.value\)/);
   assert.match(chrome.chromeScript(ID), /data\.restore === true/);
@@ -358,11 +360,15 @@ test('a prop value from the Settings panel is a preview value only when the canv
   assert.equal(model.previewValue({ type: 'spread', value: 'rest' }), undefined);
 });
 
-test('the canvas root is the page’s <html>: its path is found, and its classes follow the layout’s', () => {
+test('the canvas root is the page’s <html>: its path is found, and it is written with one class attribute', () => {
   const layout = model.buildCanvasLayout(button, undefined);
   const source = pageOf(layout, { rootClasses: ['theme-dark', 'u-wide'] });
-  assert.match(source, /class=\{\[htmlAttributes\.class, "theme-dark", "u-wide", 'stacki-designer'\]/, 'after the layout’s own, before the canvas’s');
-  assert.match(pageOf(layout), /class=\{\[htmlAttributes\.class, 'stacki-designer'\]/, 'none set, the layout’s alone');
+  // Each spread once wrote a class of its own and the parser kept the first: one merged object, one class (canvasRootTheme.ts).
+  assert.match(source, /<html \{\.\.\.canvasRootHtml\}>/, 'the root spreads one merged object');
+  assert.match(source, /<body \{\.\.\.canvasRootBody\} /, 'and so does its body');
+  assert.doesNotMatch(source, /<html[^>]*class=/, 'no class attribute beside the spread');
+  assert.match(source, /const canvasRootChosen = \["theme-dark","u-wide"\];/, 'the person’s classes are the frontmatter’s');
+  assert.match(pageOf(layout), /const canvasRootChosen = \[\];/, 'none set, the page’s alone');
   const parsed = parsePage(source);
   assert.equal(parsed.editable, true);
   const tree = page.canvasTreeOf(parsed.model.nodes);
@@ -405,7 +411,7 @@ test('the panel shows every value a frame is given as set, the code’s own fall
   assert.deepEqual(shown.props.label, { type: 'expr', value: 'frameAsset0.src' });
   assert.deepEqual(shown.props.variant, { type: 'string', value: 'main' }, 'a split value is the frame’s own');
   // A value the frame is given from a wider scope or the component defaults shows as real text, marked; the label's
-  // colour says where it comes from (canvasFrameSettings.tsx), and showing it writes nothing.
+  // color says where it comes from (canvasFrameSettings.tsx), and showing it writes nothing.
   assert.deepEqual(shown.props.heading, { type: 'string', value: 'Everywhere' }, 'a wider value shows as the field’s text');
   assert.deepEqual(shown.props.id, { type: 'string', value: 'from-defaults' }, 'a component default shows as the field’s text');
   assert.equal(shown.schema.find((field) => field.name === 'heading').default, undefined, 'the field keeps only the code’s own fallback');
@@ -580,9 +586,15 @@ test('a box around one frame lines up with its sibling boxes, at any level, and 
     ['group', 'frame'],
     'the group and its frame are both selectable',
   );
+  // A group's own fixed size is drawn on its element, flagged per side, still a page the editor parses; a hugging one
+  // carries neither (componentCanvasHugChromium measures how its frames fill it).
+  const sized = pageOf({ ...layout, frames: kept }, { groups: items(tree).map((item) => (item.kind === 'group' ? { ...item, width: 1600 } : item)) });
+  assert.match(sized, /data-depth="0"[^>]* data-fixed-width style="width: 1600px !important">/);
+  assert.doesNotMatch(sized, /data-fixed-height style/);
+  assert.doesNotMatch(source, /<stacki-group[^>]*data-fixed-width/);
+  assert.equal(parsePage(sized).editable, true);
   const css = chrome.chromeStyles('dark');
   assert.match(css, /stacki-frame\[data-frame\]\[data-captionless\]::before \{ visibility: hidden !important; \}/);
-  assert.match(chrome.chromeScript(ID), /hasAttribute\('data-captionless'\)\) \{ crowded\.push\(false\); continue; \}/, 'it crowds nothing');
 });
 
 test('the page draws its boxes as real elements the editor selects, names each by its caption, and finds every frame’s instance', () => {
@@ -662,10 +674,101 @@ test('each level is laid out on its own element, so none reaches another’s', (
   assert.match(css, /html\[data-stacki-ready\] > body stacki-group\[data-arrange="column"\] \{ flex-direction: column !important; \}/);
   assert.match(css, /html\[data-stacki-ready\]\[data-stacki-arrange="column"\] > body \{ flex-direction: column !important; \}/);
   assert.doesNotMatch(css, /\[data-stacki-arrange="[a-z]+"\] > body stacki-group/, 'no rule of the canvas’s reaches into a group');
-  // Captions keep their size on screen: the script writes their type for the zoom, and hides those that crowd.
+  // Captions keep their size on screen: the script writes their type and room for the zoom, and hides any too small.
   const script = chrome.chromeScript(ID);
   assert.match(script, /function crowd\(scale\)/);
   assert.match(script, /data-crowded/);
   assert.match(script, /attributeFilter: \[[^\]]*'data-arrange'/, 'a rearranged group is measured again');
   assert.match(css, /\[data-crowded\]::before/);
+});
+
+test('the page the canvas was opened from gives its <html>, <body>, styles, sheets, definitions, scripts and wrapper properties', () => {
+  const layout = model.buildCanvasLayout(button, undefined);
+  const context = {
+    html: { class: 'theme-dark', lang: 'en', 'data-theme': 'brand' },
+    body: { class: 'u-body' },
+    inlineStyles: ['@layer base, patterns, components, utilities;', '@font-face { font-family: Inter; src: url(/_astro/fonts/inter.woff2); }'],
+    sheets: [{ href: '/src/layouts/shapes.css', source: '/site/src/layouts/shapes.css' }, { href: '/link-shapes.css' }],
+    definitions: ['<filter id="wobble"><feTurbulence baseFrequency="0.02"></feTurbulence></filter>'],
+    scripts: ['/src/layouts/Layout.astro?astro&type=script&index=0&lang.ts'],
+    variables: { '--button-background': 'rgb(255, 120, 0)', 'font-size': '20px' },
+  };
+  const source = pageOf(layout, { context });
+  // Merged into one object each, the page's after the layout's so they win (canvasRootTheme.ts), then spread once.
+  assert.match(source, /const canvasRootPage = \{ \.\.\.htmlAttributes, \.\.\.pageContext\.html \};/, 'the page’s attributes after the layout’s, so they win');
+  assert.match(source, /const canvasBodyPage = \{ \.\.\.bodyAttributes, \.\.\.pageContext\.body \};/);
+  assert.match(source, /<html \{\.\.\.canvasRootHtml\}>/);
+  assert.match(source, /<body \{\.\.\.canvasRootBody\} /);
+  const declared = /const pageContext = (.*);\n/.exec(source);
+  assert.ok(declared, 'the context is written as data');
+  assert.deepEqual(JSON.parse(declared[1]), context, 'written exactly, as data, never as markup');
+  const variables = /const contextVariables = (.*);\n/.exec(source);
+  assert.ok(variables, 'the wrapper properties are written as data');
+  assert.equal(
+    JSON.parse(variables[1]),
+    'stacki-frame[data-frame] { --button-background: rgb(255, 120, 0); font-size: 20px; }',
+    'on each frame, the instance’s parent',
+  );
+  const head = source.slice(source.indexOf('<head>'), source.indexOf('</head>'));
+  assert.ok(head.indexOf('data-stacki-chrome') < head.indexOf('pageContext.inlineStyles'), 'the inline styles after the chrome, before the dev server’s');
+  assert.ok(head.indexOf('pageContext.inlineStyles') < head.indexOf('pageContext.sheets'), 'the stylesheets after them, in the page’s order');
+  assert.match(head, /<link rel="stylesheet" href=\{sheet\.href\} data-stacki-context-sheet=\{sheet\.source \?\? ''\} \/>/);
+  const body = source.slice(source.indexOf('<body'), source.indexOf('</body>'));
+  assert.ok(body.indexOf('pageContext.definitions') < body.indexOf('<stacki-frame'), 'the definitions before the frames');
+  assert.ok(body.indexOf('link.sheet.disabled = true') < body.indexOf('<stacki-frame'), 'the duplicate sheets are switched off before the frames');
+  assert.ok(body.indexOf('pageContext.scripts') > body.lastIndexOf('</stacki-frame>'), 'the page’s scripts after the frames and the chrome');
+  const parsed = parsePage(source);
+  assert.equal(parsed.editable, true, 'the editor still reads the page');
+  assert.equal(page.canvasTreeOf(parsed.model.nodes).instances.length, layout.frames.length);
+  // A context of any size is written whole: the page's inline styles are the user's own (AGENTS.md rule 11).
+  const huge = { ...context, inlineStyles: ['a{}'.padEnd(2_000_000, ' ')] };
+  const whole = pageOf(layout, { context: huge });
+  assert.ok(whole.length > 2_000_000, 'the page keeps every inline style');
+  assert.doesNotMatch(whole, /"inlineStyles":\[\]/, 'nothing is dropped');
+  assert.match(whole, /"data-theme":"brand"/);
+  // No context: an empty one, so the page reads as the layout alone.
+  assert.match(
+    pageOf(layout),
+    /const pageContext = \{"html":\{\},"body":\{\},"inlineStyles":\[\],"sheets":\[\],"definitions":\[\],"scripts":\[\],"variables":\{\}\};\nconst contextVariables = "";/,
+  );
+});
+
+test('the wrapper rule refuses a property or value the parser would have refused', () => {
+  const markup = loadRenderer('src/features/preview/componentCanvas/canvasContextMarkup.ts');
+  assert.equal(markup.contextVariablesCss({}, []), '', 'nothing to carry, no rule');
+  assert.throws(() => markup.contextVariablesCss({ display: 'none' }, []), /plain name/);
+  assert.throws(() => markup.contextVariablesCss({ '--a': 'red; } body { x' }, []), /one declaration/);
+  assert.throws(() => markup.contextVariablesCss({ display: 'none' }, ['theme-dark']), /plain name/, 'refused with root classes too');
+});
+
+// The owner's report: theme-dark on the canvas root, and the frames still drawn in the light theme of the section the
+// component sat in on its page. That section's values were written on every frame, and a value set on an element beats
+// one inherited from the root, so no class on the root could reach them. With a root class they are the root's
+// defaults, in the canvas's own (weakest) layer; without one they stay on the frames, as the page draws them.
+test('a class on the canvas root outranks what a wrapper gave the component on its page', () => {
+  const markup = loadRenderer('src/features/preview/componentCanvas/canvasContextMarkup.ts');
+  const light = { '--text': '#1f1d1e', '--background': '#d9d9d9', color: 'rgb(31, 29, 30)', 'font-size': '20px' };
+  assert.equal(
+    markup.contextVariablesCss(light, []),
+    'stacki-frame[data-frame] { --text: #1f1d1e; --background: #d9d9d9; color: rgb(31, 29, 30); font-size: 20px; }',
+    'no root class: on each frame, as the page gives them',
+  );
+  const themed = markup.contextVariablesCss(light, ['theme-dark']);
+  assert.equal(
+    themed,
+    '@layer stacki-canvas { html { --text: #1f1d1e; --background: #d9d9d9; } html > body { color: rgb(31, 29, 30); font-size: 20px; } }',
+    'a root class: the root’s defaults, custom properties on <html>, text properties on <body>',
+  );
+  assert.ok(!themed.includes('stacki-frame'), 'nothing is written on a frame, so the root’s theme reaches it');
+  assert.match(chrome.chromeStyles('dark'), /^@layer stacki-canvas \{/, 'the same layer as the chrome, declared first: the weakest');
+  assert.equal(markup.contextVariablesCss({ '--text': '#000' }, ['u-wide']), '@layer stacki-canvas { html { --text: #000; } }', 'an empty group is left out');
+  assert.equal(markup.contextVariablesCss({ color: 'red' }, ['u-wide']), '@layer stacki-canvas { html > body { color: red; } }');
+  assert.equal(markup.contextVariablesCss({}, ['theme-dark']), '', 'nothing to carry, no rule');
+  // The page writes the one that matches its root's classes.
+  const layout = model.buildCanvasLayout(button, undefined);
+  const context = { html: {}, body: {}, inlineStyles: [], sheets: [], definitions: [], scripts: [], variables: light };
+  const written = (rootClasses) => JSON.parse(/const contextVariables = (.*);\n/.exec(pageOf(layout, { context, rootClasses }))[1]);
+  assert.equal(written(['theme-dark']), themed);
+  assert.equal(written([]), markup.contextVariablesCss(light, []));
+  assert.equal(written(undefined), markup.contextVariablesCss(light, []), 'no root classes given: none');
 });

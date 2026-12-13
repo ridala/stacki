@@ -40,10 +40,6 @@ export const NEW_COLLECTION = '\u0000new';
 /** The slug dropdown's value for an entry's own id. */
 export const ENTRY_ID = '\u0000id';
 
-/** What a designer reads when something failed that no form value could cause. */
-// i18n-ignore: the English reference text; the dialog shows the `pages.template.unexpected` message, which tests hold equal to it.
-export const UNEXPECTED_FAILURE = 'Something went wrong on Stacki’s side. Restart Stacki and try again.';
-
 export interface HeaderRow {
   readonly name: string;
   readonly env: string;
@@ -220,7 +216,6 @@ export function addressOptions(fields: readonly SampleField[], route: string, tr
 /** A list's top-level fields, the ones a template can keep. */
 export function templateFields(list: SampleList): readonly TemplateField[] {
   const top = list.fields.filter((field) => !field.path.includes('.'));
-  assert(top.length <= PAGE_TEMPLATE_LIMITS.fieldsMax, 'templateFields: fields are bounded by the sample');
   return top.map((field) => ({ path: field.path, kind: field.kind }));
 }
 

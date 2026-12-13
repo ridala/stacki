@@ -21,10 +21,6 @@ export const messages = {
     other: 'Die {count} Frames hier zeigen unterschiedliche Werte. Ein hier festgelegter Wert lässt den eigenen Wert jedes Frames unverändert.',
   },
   'componentCanvas.level.mixedLayout': 'Diese Gruppen sind unterschiedlich angeordnet. Wähle eine Anordnung, um alle gleich anzuordnen.',
-  'componentCanvas.level.mixedShared': {
-    one: 'Der {count} Frame hier zeigt einen anderen Wert. Ein hier gesetzter Wert gilt dann für ihn.',
-    other: 'Die {count} Frames hier zeigen unterschiedliche Werte. Ein hier gesetzter Wert gilt dann für alle.',
-  },
   'componentCanvas.level.overrides': {
     one: '{count} Frame hier behält seinen eigenen Wert. Setze zurück, um ihm diesen zu geben.',
     other: '{count} Frames hier behalten ihren eigenen Wert. Setze zurück, um ihnen diesen zu geben.',
@@ -37,6 +33,7 @@ export const messages = {
   'componentCanvas.panel.background': 'Hintergrund',
   'componentCanvas.panel.backgroundVariable': 'Mit Variable verbinden',
   'componentCanvas.panel.fixed': 'Fest',
+  'componentCanvas.panel.frame': 'Frame', // same
   'componentCanvas.panel.frames': {
     one: '{count} Frame',
     other: '{count} Frames',
@@ -44,8 +41,8 @@ export const messages = {
   'componentCanvas.panel.height': 'Höhe',
   'componentCanvas.panel.hug': 'An Inhalt',
   'componentCanvas.panel.layout': 'Layout', // same
-  'componentCanvas.panel.layout.column': 'Untereinander',
-  'componentCanvas.panel.layout.row': 'Nebeneinander',
+  'componentCanvas.panel.layout.column': 'Spalte',
+  'componentCanvas.panel.layout.row': 'Zeile',
   'componentCanvas.panel.layout.wrap': 'Umbrechen',
   'componentCanvas.panel.mixed': 'Gemischt',
   'componentCanvas.panel.overriddenHere': 'Diese Komponente hat einen eigenen Wert, daher ist diese Änderung hier nicht zu sehen.',
@@ -55,12 +52,8 @@ export const messages = {
   'componentCanvas.panel.scope.all': 'Alle Frames',
   'componentCanvas.panel.scope.component': 'Diese Komponente',
   'componentCanvas.panel.scope.frame': 'Dieser Frame',
-  'componentCanvas.panel.scope.hint':
-    'Wo die von dir festgelegte Größe, der Hintergrund und die Prop-Werte gelten: für diesen Frame, für jeden Frame eines Werts oder für alle Frames. Die eigene Einstellung eines Frames hat Vorrang vor einer weiter gefassten.',
   'componentCanvas.panel.scope.label': 'Anwenden auf',
-  'componentCanvas.panel.scope.part': 'Jeder Frame mit {part}',
   'componentCanvas.panel.scope.project': 'Alle Komponenten',
-  'componentCanvas.panel.size': 'Größe',
   'componentCanvas.panel.transparent': 'Transparent', // same
   'componentCanvas.panel.width': 'Breite',
   'componentCanvas.popup.expand': 'Frame-Einstellungen ausklappen',

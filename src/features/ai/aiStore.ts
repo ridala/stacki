@@ -14,6 +14,8 @@ import type {
   AgentAvailability,
   AiFailure,
   DiffReply,
+  ExternalSession,
+  ExternalSessionPage,
   PromptAttachment,
   ReviewAction,
   ReviewOutcome,
@@ -24,11 +26,13 @@ import type {
 } from '../../../shared/ipc/aiChat';
 import { AGENT_IDS, type AgentId } from '../../../shared/properties/ai/agentIds';
 import { AI_LIMITS } from '../../../shared/properties/ai/aiLimits';
+import type { ElicitationAnswer, ElicitationId } from '../../../shared/properties/ai/elicitation';
 import { PIN_LIMITS, type PinBrief } from '../../../shared/properties/ai/commentPinBrief';
 import { applyRemember, NO_REMEMBERED_SETTINGS, type RememberedSettings } from '../../../shared/properties/ai/rememberedSettings';
 import type {
   ChatEvent,
   ChatId,
+  ChatImageId,
   ChatList,
   ChatOption,
   ChatSection,
@@ -55,15 +59,20 @@ import {
   acknowledgeAiEvents,
   aiAgents,
   aiCancel,
+  aiChatCatchUp,
   aiChatCreate,
   aiChatDelete,
   aiChatFork,
+  aiChatImport,
+  aiExternalSessions,
   aiChatMove,
   aiChatRead,
   aiChats,
   aiChatUpdate,
   aiCompact,
+  aiChatImage,
   aiDiff,
+  aiElicitation,
   aiInstallAgent,
   aiMentions,
   aiPermission,
@@ -221,6 +230,8 @@ export interface AiState {
   readonly agents: readonly AgentAvailability[];
   /** Each agent's settings as it last reported them (models, efforts), for a chat not started yet. */
   readonly agentOptions: ReadonlyMap<AgentId, readonly ChatOption[]>;
+  /** The agents whose own CLI is being updated now. */
+  readonly updating: ReadonlySet<AgentId>;
   /** The settings last used per agent (mode, model, effort, switches): what a new chat starts with and shows in its first frame. */
   readonly remembered: RememberedSettings;
   /** The project's chats in display order (pinned first within a section, then by rank), archived ones included. */
@@ -239,6 +250,8 @@ export interface AiState {
   readonly queue: ReadonlyMap<ChatId, readonly QueuedPrompt[]>;
   /** Chats whose queue is held because their last turn did not end normally; shown as "Paused". */
   readonly queuePaused: ReadonlySet<ChatId>;
+  /** Chats whose catch-up with their session has run past `SYNCING_SHOW_MS`; shown as a syncing line. */
+  readonly syncing: ReadonlySet<ChatId>;
   readonly error: string | undefined;
   /** The same sentence as a reference, so the panel shows it in the person's language; `error` stays for logs and old readers. */
   readonly errorRef: MessageRef | undefined;
@@ -268,6 +281,7 @@ const INITIAL: AiState = {
   trusted: false,
   agents: [],
   agentOptions: new Map(),
+  updating: new Set(),
   remembered: NO_REMEMBERED_SETTINGS,
   chats: [],
   sections: [],
@@ -280,6 +294,7 @@ const INITIAL: AiState = {
   drafts: new Map(),
   queue: new Map(),
   queuePaused: new Set(),
+  syncing: new Set(),
   error: undefined,
   errorRef: undefined,
   composerFocusRequests: 0,
@@ -343,18 +358,6 @@ export async function loadAiProject(projectPath: string): Promise<void> {
     drafts: chats.ok ? withStoredDrafts(current.drafts, chats.value.chats, readStoredDrafts(projectPath)) : current.drafts,
     ...failureFields(firstFailure(agents, chats)),
   }));
-}
-
-export function resetAiStore(): void {
-  answeringPermissions.clear();
-  unsubscribe?.();
-  unsubscribe = undefined;
-  if (persistTimer !== undefined) {
-    clearTimeout(persistTimer);
-    persistTimer = undefined;
-  }
-  projectSession = Symbol();
-  state = INITIAL;
 }
 
 /** Re-reads the chat list from the main process; for changes whose reply is one chat but which move others (pin, archive, create). */
@@ -484,7 +487,11 @@ export async function openChat(chat: ChatId | undefined): Promise<void> {
       void markRead(chat);
     }
   }
-  if (chat === undefined || state.views.has(chat)) {
+  if (chat === undefined) {
+    return;
+  }
+  if (state.views.has(chat)) {
+    catchUpChat(chat);
     return;
   }
   const projectPath = requireProject();
@@ -494,6 +501,39 @@ export async function openChat(chat: ChatId | undefined): Promise<void> {
     return;
   }
   update((current) => ({ ...current, views: withView(current.views, chat, reduceChat(EMPTY_CHAT, reply.value.events)) }));
+  // After the view exists, so the turns the catch-up adds land in it.
+  catchUpChat(chat);
+}
+
+/**
+ * How long a catch-up runs before the chat says it is syncing. A look that finds nothing new (a session listing) ends
+ * well within it, so opening a chat does not flash the line; reloading a long session takes seconds, and the line
+ * tells the person why the newest turns are not there yet.
+ */
+const SYNCING_SHOW_MS = 600;
+
+/**
+ * Asks main to bring `chat` up to date with its session as it was continued outside Stacki (the Claude app, a
+ * terminal). What it adds arrives as `ai:events`; past `SYNCING_SHOW_MS` the chat shows a syncing line until the
+ * answer. A chat that cannot catch up (no session, Design mode, an agent that cannot replay) stays as it is, without
+ * a word, since the person asked for nothing.
+ */
+export function catchUpChat(chat: ChatId): void {
+  const projectPath = state.projectPath;
+  if (projectPath === undefined) {
+    return;
+  }
+  const shown = setTimeout(() => {
+    if (state.projectPath === projectPath) {
+      update((current) => ({ ...current, syncing: new Set([...current.syncing, chat]) }));
+    }
+  }, SYNCING_SHOW_MS);
+  void aiChatCatchUp({ projectPath, chat }).finally(() => {
+    clearTimeout(shown);
+    if (state.syncing.has(chat)) {
+      update((current) => ({ ...current, syncing: withoutChat(current.syncing, chat) }));
+    }
+  });
 }
 
 /**
@@ -550,6 +590,41 @@ export async function forkChat(chat: ChatId): Promise<ChatId | undefined> {
   return reply.value.id;
 }
 
+/**
+ * One page of `agent`'s sessions in this project that no chat holds (`cursor` undefined: the first). Undefined when
+ * they could not be listed: the reason is the panel's error toast.
+ */
+export async function listExternalSessions(agent: AgentId, cursor: string | undefined): Promise<ExternalSessionPage | undefined> {
+  const reply = await aiExternalSessions({ projectPath: requireProject(), agent, ...(cursor === undefined ? {} : { cursor }) });
+  if (!reply.ok) {
+    fail(reply.error);
+    return undefined;
+  }
+  return reply.value;
+}
+
+/**
+ * Opens `session`, one the agent keeps that started outside Stacki, as a new chat, and shows it. Main answers once the
+ * session's history is the chat's transcript, so the chat opens whole. Undefined when it could not: the reason is the
+ * panel's error toast, and main left no chat behind.
+ */
+export async function importSession(agent: AgentId, session: ExternalSession): Promise<ChatId | undefined> {
+  const projectPath = requireProject();
+  const reply = await aiChatImport({
+    projectPath,
+    agent,
+    sessionId: session.sessionId,
+    ...(session.title === undefined ? {} : { title: session.title }),
+  });
+  if (!reply.ok) {
+    fail(reply.error);
+    return undefined;
+  }
+  await refreshChatList();
+  await openChat(reply.value.id);
+  return reply.value.id;
+}
+
 /** Puts a chat in `target.section` (undefined: the first, unsectioned one) before `target.before` (undefined: last). */
 export async function moveChat(chat: ChatId, target: { readonly section: SectionId | undefined; readonly before: ChatId | undefined }): Promise<void> {
   assert(target.before !== chat, 'moveChat: a chat is not placed before itself');
@@ -594,6 +669,12 @@ export async function moveSection(section: SectionId, target: { readonly before:
 /** The `@` picker's rows for `query`: project files and skills. A failure is the caller's to show or ignore. */
 export function mentionCandidates(query: string, kinds: readonly MentionKind[]): Promise<AiReply<readonly MentionCandidate[]>> {
   return aiMentions({ projectPath: requireProject(), query, kinds });
+}
+
+/** The full copy of an image `chat` was sent, as a data URL; undefined when it is no longer kept. */
+export async function readSentImage(chat: ChatId, image: ChatImageId): Promise<string | undefined> {
+  const reply = await aiChatImage({ projectPath: requireProject(), chat, image });
+  return reply.ok ? `data:${reply.value.mimeType};base64,${reply.value.data}` : undefined;
 }
 
 /** One pending file's text before and after a turn, for the changes card's inline diff. */
@@ -1015,6 +1096,13 @@ export async function stopChat(chat: ChatId): Promise<boolean> {
   return reply.ok;
 }
 
+export async function answerElicitation(chat: ChatId, request: ElicitationId, answer: ElicitationAnswer): Promise<void> {
+  const reply = await aiElicitation({ projectPath: requireProject(), chat, request, answer });
+  if (!reply.ok) {
+    fail(reply.error);
+  }
+}
+
 // Requests whose answer is on its way to the main process. The card's buttons, its number keys (a held
 // key repeats) and the pinned strip all end here, so the first answer wins and the rest are dropped:
 // one request, one answer sent. A request is only ever in here while its call is in flight.
@@ -1366,6 +1454,40 @@ async function settleSignedIn(next: SetupState): Promise<void> {
     agents: fresh ?? current.agents,
     setups: new Map([...current.setups, [next.agent, next]]),
   }));
+}
+
+/** `outdated`: the update ran, or ended, and the CLI in use is still too old to list today's models. */
+export type CliUpdateOutcome = 'updated' | 'outdated';
+
+/**
+ * Updates the agent's own CLI, then reads the agents again: the app reads the installed version to say whether it
+ * worked, and asks an updated CLI for its models. undefined: nothing to say (one is running, or the failure is shown).
+ */
+export async function updateAgentCli(agent: AgentId): Promise<CliUpdateOutcome | undefined> {
+  const projectPath = requireProject();
+  if (state.updating.has(agent)) {
+    return undefined;
+  }
+  update((current) => ({ ...current, updating: new Set([...current.updating, agent]) }));
+  const reply = await aiSetup({ projectPath, agent, action: { kind: 'update' } });
+  const agents = reply.ok ? await aiAgents(projectPath) : undefined;
+  update((current) => ({ ...current, updating: new Set([...current.updating].filter((id) => id !== agent)) }));
+  if (state.projectPath !== projectPath) {
+    return undefined; // Another project opened meanwhile.
+  }
+  if (!reply.ok) {
+    fail(reply.error);
+    return undefined;
+  }
+  setSetup(reply.value);
+  if (agents?.ok !== true) {
+    return 'outdated';
+  }
+  for (const availability of agents.value.agents) {
+    setAgent(availability);
+  }
+  const now = agents.value.agents.find((entry) => entry.agent === agent);
+  return now?.state === 'ready' && now.outdatedCli === undefined ? 'updated' : 'outdated';
 }
 
 function setSetup(next: SetupState): void {

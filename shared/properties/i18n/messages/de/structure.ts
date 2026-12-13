@@ -3,6 +3,14 @@ import type { CatalogOf } from '../../../../core/i18n/catalog';
 import type { MessageKey } from '../en/structure';
 
 export const messages = {
+  'structure.code.expressionTip': 'Code, der einen Teil dieser Seite zeichnet. Bearbeitung im Code-Bereich.',
+  'structure.code.functionTip': 'Code, der ausgeführt wird, bevor dieses Markup gezeichnet wird',
+  'structure.code.functionTipAround': 'Code, der beim Zeichnen dieses Markups ausgeführt wird und bestimmt, was es zeigt',
+  'structure.code.label': 'Code', // same
+  'structure.code.returnedFixed':
+    'Der Code liefert dieses Markup zurück, deshalb lässt es sich hier nicht entfernen, verschieben oder kopieren. Ändere es im Code-Bereich.',
+  'structure.code.tip': 'Code, der ausgeführt wird, bevor die Elemente dieser Schleife gezeichnet werden',
+  'structure.code.tipAround': 'Code, der beim Zeichnen der Elemente dieser Schleife ausgeführt wird und bestimmt, was jedes zeigt',
   'structure.collapseAll': 'Alle einklappen',
   'structure.cond.and': 'und',
   'structure.cond.if': 'wenn {condition}',
@@ -15,6 +23,8 @@ export const messages = {
   'structure.error.syntaxNear': '{message} In der Nähe von {near}',
   'structure.expandAll': 'Alle ausklappen',
   'structure.frontmatter': 'Frontmatter', // same
+  'structure.function.label': 'Code-Block',
+  'structure.function.tip': 'Markup, das Code zeichnet. Bearbeite das Markup hier und den Code im Code-Bereich.',
   'structure.imports': { one: '1 Import', other: '{count} Imports' },
   'structure.menu.convertTo': 'Umwandeln in',
   'structure.menu.copy': 'Kopieren',
@@ -64,7 +74,6 @@ export const messages = {
   'structure.placement.voidParent': 'In “{parent}” kann nichts stehen.',
   'structure.row.imported': 'Importiert aus {file}',
   'structure.binding.label': 'Datenbindung {path}',
-  'structure.search.capped': 'Die ersten {count} Treffer werden angezeigt. Tippe weiter, um sie einzugrenzen.',
   'structure.search.hint': 'Wörter, .class, #id, [attr=value], <tag>, /* Kommentar',
   'structure.search.noMatch': 'Keine Elemente passen zur Suche',
   'structure.search.placeholder': 'Ebenen suchen',

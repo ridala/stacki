@@ -30,6 +30,7 @@ import {
   type AppGitHubSource,
 } from './apps';
 import { parseGitHubLogin } from './projectRoles';
+import { boundedText } from './apps';
 
 /** The site that serves the marketplace: Stacki's own, first-party host. */
 export const MARKETPLACE_ORIGIN = 'https://stacki.build';
@@ -286,17 +287,6 @@ function versionStackiMin(value: Readonly<Record<string, unknown>>): string | un
     return parseStackiRange(range);
   }
   return parsed === undefined ? undefined : parseStackiVersionMin(parsed);
-}
-
-function boundedText(input: unknown, charsMax: number, what: string): string {
-  const value = text(input).trim();
-  if (value.length === 0) {
-    throw new Error(`${what} is empty`);
-  }
-  if (value.length > charsMax) {
-    throw new Error(`${what} exceeds ${charsMax} characters`);
-  }
-  return value;
 }
 
 // ---------------------------------------------------------------------------

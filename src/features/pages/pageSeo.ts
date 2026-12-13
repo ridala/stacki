@@ -1,7 +1,6 @@
 import { assert } from '../../../shared/core/assert';
 import { LIMITS } from '../../../shared/core/limits';
 import type { Attr, PairedNode } from '../../../shared/page/pageNode';
-import { PROP_TAG_LIMITS } from '../../../shared/properties/propTags';
 import type { PropField } from '../../../shared/properties/propSchema';
 
 // The author marks the props that the layout actually forwards into the head.
@@ -19,7 +18,6 @@ export interface SeoField {
 }
 
 export function pageSeoFields(schema: readonly PropField[], layout: PairedNode): readonly SeoField[] {
-  assert(schema.length <= LIMITS.propSchemaFieldsMax, 'SEO: the layout schema is bounded');
   const candidates = schema.map((field) => ({ field, role: seoRole(field.doc) }));
   const hasSpread = Object.values(layout.props ?? {}).some((attribute) => attribute.type === 'spread');
   const fields = SEO_ROLES.flatMap((role) => {
@@ -42,7 +40,7 @@ export function pageSeoFields(schema: readonly PropField[], layout: PairedNode):
 }
 
 function seoRole(documentation: string | undefined): SeoRole | undefined {
-  if (documentation === undefined || documentation.length > PROP_TAG_LIMITS.docCharsMax) {
+  if (documentation === undefined) {
     return undefined;
   }
   const tags = [...documentation.matchAll(/(?:^|\s)@seo\b([^@]*)/g)];

@@ -21,10 +21,6 @@ export const messages = {
     other: 'I {count} frame qui mostrano valori diversi. Un valore impostato qui lascia invariato il valore proprio di ogni frame.',
   },
   'componentCanvas.level.mixedLayout': 'Questi gruppi sono disposti in modo diverso. Scegli una disposizione per disporli tutti allo stesso modo.',
-  'componentCanvas.level.mixedShared': {
-    one: 'Il {count} riquadro qui mostra un valore diverso. Un valore impostato qui viene applicato.',
-    other: 'I {count} riquadri qui mostrano valori diversi. Un valore impostato qui viene applicato a tutti.',
-  },
   'componentCanvas.level.overrides': {
     one: '{count} frame qui mantiene un proprio valore. Reimposta per assegnargli questo.',
     other: '{count} frame qui mantengono un proprio valore. Reimposta per assegnare loro questo.',
@@ -37,6 +33,7 @@ export const messages = {
   'componentCanvas.panel.background': 'Sfondo',
   'componentCanvas.panel.backgroundVariable': 'Collega a variabile',
   'componentCanvas.panel.fixed': 'Fisso',
+  'componentCanvas.panel.frame': 'Frame', // same
   'componentCanvas.panel.frames': {
     one: '{count} frame',
     other: '{count} frame',
@@ -44,8 +41,8 @@ export const messages = {
   'componentCanvas.panel.height': 'Altezza',
   'componentCanvas.panel.hug': 'Al contenuto',
   'componentCanvas.panel.layout': 'Layout', // same
-  'componentCanvas.panel.layout.column': 'Impilati',
-  'componentCanvas.panel.layout.row': 'Affiancati',
+  'componentCanvas.panel.layout.column': 'Colonna',
+  'componentCanvas.panel.layout.row': 'Riga',
   'componentCanvas.panel.layout.wrap': 'A capo',
   'componentCanvas.panel.mixed': 'Misto',
   'componentCanvas.panel.overriddenHere': 'Questo componente ha un valore proprio, quindi questa modifica non si vede qui.',
@@ -55,12 +52,8 @@ export const messages = {
   'componentCanvas.panel.scope.all': 'Tutti i frame',
   'componentCanvas.panel.scope.component': 'Questo componente',
   'componentCanvas.panel.scope.frame': 'Questo frame',
-  'componentCanvas.panel.scope.hint':
-    'Dove si applicano la dimensione, lo sfondo e i valori delle props che imposti: a questo frame, a tutti i frame di un valore o a tutti i frame. L’impostazione propria di un frame prevale su una più ampia.',
   'componentCanvas.panel.scope.label': 'Applica a',
-  'componentCanvas.panel.scope.part': 'Tutti i frame con {part}',
   'componentCanvas.panel.scope.project': 'Tutti i componenti',
-  'componentCanvas.panel.size': 'Dimensioni',
   'componentCanvas.panel.transparent': 'Trasparente',
   'componentCanvas.panel.width': 'Larghezza',
   'componentCanvas.popup.expand': 'Espandi impostazioni del frame',

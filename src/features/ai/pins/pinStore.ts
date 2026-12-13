@@ -346,16 +346,22 @@ function pinSnapshot(pin: CommentPin): PinSnapshot {
 // A toast that puts a pin back as it was before it was moved, or before its unsaved changes were discarded.
 function offerUndo(before: CommentPin, message: string, translate: Translator): void {
   const snapshot = pinSnapshot(before);
-  reportActionToast(message, 'info', [
-    {
-      label: translate('ai.pins.undo'),
-      run: () => {
-        if (restorePin(snapshot) === 'full') {
-          reportErrorToast(translate('ai.pins.full', { count: PIN_LIMITS.pinsMax }));
-        }
+  // Keyed by the pin: a second move or discard of it replaces the first toast, whose Undo would skip a state back.
+  reportActionToast(
+    message,
+    'info',
+    [
+      {
+        label: translate('ai.pins.undo'),
+        run: () => {
+          if (restorePin(snapshot) === 'full') {
+            reportErrorToast(translate('ai.pins.full', { count: PIN_LIMITS.pinsMax }));
+          }
+        },
       },
-    },
-  ]);
+    ],
+    { key: `pin-undo:${before.id}` },
+  );
 }
 
 /** A removed pin as a step of the app's Undo and Redo, so ⌘Z takes it back in order with every other step. */
@@ -495,11 +501,6 @@ export function followPinElement(id: PinId, path: string): void {
     return;
   }
   update((current) => ({ ...current, board: changePin(current.board, id, Date.now(), (old) => ({ ...old, anchor: { ...old.anchor, path } })) }));
-}
-
-/** The box's words as plain text: unsaved until Save. */
-export function setPinComment(id: PinId, comment: string): void {
-  setPinSegments(id, comment === '' ? [] : [{ kind: 'text', text: comment }]);
 }
 
 /** The box's words and chips as typed or dictated: unsaved until Save. */
@@ -1067,19 +1068,4 @@ function nextPaint(): Promise<void> {
   return new Promise((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
   });
-}
-
-/** For tests: the store as a fresh app has it. */
-export function resetPinStore(): void {
-  clearTimeout(saveTimer);
-  saveTimer = undefined;
-  saving = Promise.resolve();
-  stored = new Set();
-  following?.();
-  following = undefined;
-  posting.clear();
-  chatsAsked = new Set();
-  navigator = undefined;
-  mover = undefined;
-  state = INITIAL;
 }

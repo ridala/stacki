@@ -6,6 +6,8 @@ import { createAstroProject, createStarterProject, subscribeCreateLog, type Proj
 import { CREATE_PACKAGE_MANAGERS, packageManagerLabel, scaffolderManager, type CreatePackageManager } from '../../../shared/properties/packageManager';
 import { parseStarterName } from '../../../shared/ipc/shadcnStarter';
 import Dropdown from '../../ui/Dropdown';
+import { FormatterLogo, PackageManagerLogo } from '../../ui/brandLogos/toolLogos';
+import { CREATE_FORMATTER_DEFAULT, CREATE_FORMATTERS, FORMATTERS, type CreateFormatter } from '../../../shared/properties/formatting/formatterRegistry';
 import type { MessageKey } from '../../lib/i18n/localeContext';
 import { useTranslate, useTranslateRich } from '../../lib/i18n/useTranslate';
 import './welcomeWizards.css';
@@ -36,6 +38,7 @@ export function StarterWizard({ parentPath, onClose, onDone }: WizardProps & { r
   const translateRich = useTranslateRich();
   const [name, setName] = useState(SITE_NAME_DEFAULT);
   const [manager, setManager] = useState<CreatePackageManager>('npm');
+  const [formatter, setFormatter] = useState<CreateFormatter>(CREATE_FORMATTER_DEFAULT);
   const [state, setState] = useState<RunState>({ kind: 'idle' });
   const log = useCreateLog();
   const cleanName = name.trim();
@@ -46,7 +49,7 @@ export function StarterWizard({ parentPath, onClose, onDone }: WizardProps & { r
       return;
     }
     setState({ kind: 'running' });
-    const result = await createStarterProject({ starter: 'lumos', parentPath, name: cleanName, packageManager: manager });
+    const result = await createStarterProject({ starter: 'lumos', parentPath, name: cleanName, packageManager: manager, formatter });
     log.end();
     if (!result.ok) {
       setState({ kind: 'error', message: result.error });
@@ -74,6 +77,7 @@ export function StarterWizard({ parentPath, onClose, onDone }: WizardProps & { r
     >
       <SiteNameField parentPath={parentPath} name={name} running={running} change={setName} submit={() => void run()} />
       <PackageManagerField value={manager} disabled={running} change={setManager} />
+      <FormatterField value={formatter} disabled={running} change={setFormatter} />
       <div className="starter-note">
         {translateRich(manager === scaffolderManager(manager) ? 'welcome.starter.note' : 'welcome.starter.noteWithManager', {
           command: <CodeInline language="shell" text={`${scaffolderManager(manager)} create lumos@latest`} />,
@@ -94,6 +98,7 @@ export function NewProjectWizard({ parentPath, onClose, onDone }: WizardProps & 
   const [git, setGit] = useState(true);
   const [ai, setAi] = useState(false);
   const [packageManager, setPackageManager] = useState<CreatePackageManager>('npm');
+  const [formatter, setFormatter] = useState<CreateFormatter>(CREATE_FORMATTER_DEFAULT);
   const [state, setState] = useState<RunState>({ kind: 'idle' });
   const log = useCreateLog();
   const running = state.kind === 'running';
@@ -103,7 +108,7 @@ export function NewProjectWizard({ parentPath, onClose, onDone }: WizardProps & 
       return;
     }
     setState({ kind: 'running' });
-    const options = { parentPath, name: name.trim(), template, install, git, ai, packageManager };
+    const options = { parentPath, name: name.trim(), template, install, git, ai, packageManager, formatter };
     const result = await createAstroProject(options);
     log.end();
     if (result.ok) {
@@ -137,6 +142,8 @@ export function NewProjectWizard({ parentPath, onClose, onDone }: WizardProps & 
           ai={ai}
           manager={packageManager}
           setManager={setPackageManager}
+          formatter={formatter}
+          setFormatter={setFormatter}
           setTemplate={setTemplate}
           setInstall={setInstall}
           setGit={setGit}
@@ -212,7 +219,7 @@ export function SiteNameField(props: {
         />
       </div>
       {props.pathLabel === undefined ? (
-        <div className="new-project-dir" title={folder}>
+        <div className="new-project-dir" data-tooltip={folder}>
           {folder}
         </div>
       ) : (
@@ -221,7 +228,7 @@ export function SiteNameField(props: {
           <span id={problemId} aria-live="polite" data-invalid={props.problem !== undefined}>
             {props.problem ?? props.pathLabel}
           </span>
-          <input className="starter-project-path" aria-label={props.pathLabel} dir="ltr" readOnly value={folder} title={folder} />
+          <input className="starter-project-path" aria-label={props.pathLabel} dir="ltr" readOnly value={folder} data-tooltip={folder} />
         </label>
       )}
     </>
@@ -253,6 +260,30 @@ export function PackageManagerField(props: {
         options={CREATE_PACKAGE_MANAGERS.map((manager) => ({
           value: manager,
           label: packageManagerLabel(manager),
+          icon: <PackageManagerLogo manager={manager} />,
+        }))}
+        onChange={props.change}
+      />
+    </div>
+  );
+}
+
+// The formatter the new site is set up with (docs/formatting.md): Prettier unless the person picks another, so a
+// designer who does not know the choices gets one. Main adds its packages and config before the install.
+function FormatterField(props: { readonly value: CreateFormatter; readonly disabled: boolean; readonly change: (formatter: CreateFormatter) => void }) {
+  const translate = useTranslate();
+  return (
+    <div className="starter-field">
+      <span>{translate('formatting.create.label')}</span>
+      <Dropdown
+        ariaLabel={translate('formatting.create.label')}
+        value={props.value}
+        disabled={props.disabled}
+        livePreview={false}
+        options={CREATE_FORMATTERS.map((formatter) => ({
+          value: formatter,
+          label: formatter === 'none' ? translate('formatting.choice.none') : FORMATTERS[formatter].label,
+          icon: <FormatterLogo formatter={formatter} />,
         }))}
         onChange={props.change}
       />
@@ -290,6 +321,10 @@ export function useCreateLog() {
       active.current = true;
       setText('');
       return true;
+    },
+    clear: () => {
+      active.current = true;
+      setText('');
     },
     end: () => {
       active.current = false;
@@ -332,6 +367,8 @@ interface ProjectChoicesProps {
   readonly ai: boolean;
   readonly manager: CreatePackageManager;
   readonly setManager: (manager: CreatePackageManager) => void;
+  readonly formatter: CreateFormatter;
+  readonly setFormatter: (formatter: CreateFormatter) => void;
   readonly setTemplate: (template: ProjectTemplate) => void;
   readonly setInstall: (value: boolean) => void;
   readonly setGit: (value: boolean) => void;
@@ -358,6 +395,7 @@ function ProjectChoices(props: ProjectChoicesProps) {
         </div>
       </div>
       <PackageManagerField value={props.manager} disabled={!props.install} change={props.setManager} />
+      <FormatterField value={props.formatter} disabled={false} change={props.setFormatter} />
       <CheckRow label={translate('welcome.project.install')} checked={props.install} change={props.setInstall} />
       <CheckRow label={translate('welcome.project.git')} checked={props.git} change={props.setGit} />
       <CheckRow label={translate('welcome.project.ai')} checked={props.ai} change={props.setAi} />

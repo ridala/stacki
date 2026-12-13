@@ -4,9 +4,8 @@ import { published } from '../publishing/publishFailure';
 import { publishGit } from '../publishing/publishGit';
 import { publishCommitMessage } from '../publishing/publishAttribution';
 import { overlayPublishSource } from '../github/nativePublish';
-import { gitWorkspaceBranch, gitRevision, gitWorkspaceLimits, type GitWorkspaceManifest } from './gitWorkspaceContract';
-import assert from 'node:assert/strict';
-import { gitWorkspaceContext, gitWorkspaceRun, gitWorkspaceCommit } from './gitWorkspaceObjects';
+import { gitWorkspaceBranch, gitRevision, type GitWorkspaceManifest } from './gitWorkspaceContract';
+import { gitWorkspaceContext, gitWorkspaceRun, gitWorkspaceCommit, GIT_REFSPECS_PER_FETCH } from './gitWorkspaceObjects';
 import { checkpointGitWorkspace } from './gitWorkspaceCheckpoint';
 import { ReferencedError } from '../../shared/referencedError';
 
@@ -25,8 +24,7 @@ export async function publishGitWorkspace(
   const run = gitWorkspaceRun(git);
   await verifyPublishHead(run, remote, manifest.branch, expected);
   const workspace = gitWorkspaceContext(root, connection);
-  await fetchPublishBases(run, workspace, manifest, remote, expected);
-  await run(['fetch', '--quiet', '--update-shallow', workspace.directory, branch.head]);
+  await importWorkspaceHead(run, workspace, manifest, remote);
   await verifyPublishAncestry(git, expected, branch.head);
   const tree = published(await overlayPublishSource(git, source, branch.head));
   const original = await run(['rev-parse', branch.head + '^{tree}']);
@@ -48,6 +46,21 @@ export async function publishGitWorkspace(
     throw Object.assign(new ReferencedError('git.studio.publishCheckpoint'), { cause: error });
   }
   return { sha: head, url: `https://github.com/${manifest.repository}/commit/${head}` };
+}
+
+/**
+ * Bring the workspace branch's head into a temporary repository that publishes or submits a review.
+ * `run` carries that repository's own GitHub credentials; `remote` is the repository on GitHub.
+ */
+export async function importWorkspaceHead(
+  run: ReturnType<typeof gitWorkspaceRun>,
+  workspace: PublishSource['git'],
+  manifest: GitWorkspaceManifest,
+  remote: string,
+) {
+  const expected = manifest.remote.find((entry) => entry.name === manifest.branch)?.head ?? '';
+  await fetchPublishBases(run, workspace, manifest, remote, expected);
+  await run(['fetch', '--quiet', '--update-shallow', workspace.directory, gitWorkspaceBranch(manifest).head]);
 }
 
 async function verifyPublishHead(run: ReturnType<typeof gitWorkspaceRun>, remote: string, branch: string, expected: string) {
@@ -83,7 +96,6 @@ async function fetchPublishBases(
   remote: string,
   expected: string,
 ) {
-  assert(manifest.remote.length <= gitWorkspaceLimits.branches, 'GitHub heads are bounded by the branch limit');
   const head = gitWorkspaceBranch(manifest).head;
   const bases = expected ? [expected] : [];
   for (const entry of manifest.remote) {
@@ -97,9 +109,11 @@ async function fetchPublishBases(
   if (bases.length === 0) {
     return;
   }
-  assert(bases.length <= gitWorkspaceLimits.branches, 'Publish bases are bounded by the branch limit');
   const references = bases.map((base, index) => `+${gitRevision(base)}:refs/stacki/publish-base/${index}`);
-  await run(['fetch', '--quiet', '--depth=301', '--filter=blob:none', '--no-tags', remote, ...references]);
+  for (let start = 0; start < references.length; start += GIT_REFSPECS_PER_FETCH) {
+    const batch = references.slice(start, start + GIT_REFSPECS_PER_FETCH);
+    await run(['fetch', '--quiet', '--depth=301', '--filter=blob:none', '--no-tags', remote, ...batch]);
+  }
 }
 
 async function verifyPublishAncestry(git: PublishSource['git'], expected: string, head: string) {

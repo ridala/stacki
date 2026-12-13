@@ -91,6 +91,8 @@ test('types resolve: lists, groups, options, images, references and named rich t
             type: { kind: 'string', options: [] },
           },
         ],
+        // A named object is a type a list row names; its schema gives it no title.
+        typeTitle: '',
       },
     ],
   });
@@ -193,8 +195,8 @@ test('field helpers expand, previews order as prepare joins them, groups keep co
     ],
   });
 export const logo = defineType({ name: "logo", fields: [
-  { ...asset("icon1", "Icon — main colour"), group: "icon" },
-  asset("logo1", "Logo — main colour"),
+  { ...asset("icon1", "Icon — main color"), group: "icon" },
+  asset("logo1", "Logo — main color"),
   defineField({ name: "times", type: "array", of: [defineArrayMember({
     type: "object", name: "time",
     fields: [
@@ -212,7 +214,7 @@ export const logo = defineType({ name: "logo", fields: [
 ] });`;
   const fields = sanityDocumentSchema(new Map(definedTypes(text)), 'logo').fields;
   const [icon, logo, times] = fields;
-  assert.deepEqual([icon.name, icon.title, logo.name, logo.title], ['icon1', 'Icon — main colour', 'logo1', 'Logo — main colour']);
+  assert.deepEqual([icon.name, icon.title, logo.name, logo.title], ['icon1', 'Icon — main color', 'logo1', 'Logo — main color']);
   assert.equal(icon.type.columns, 2);
   assert.deepEqual(
     icon.type.fields.map((field) => field.name),
@@ -296,4 +298,15 @@ test('read-only fields: true always, a value check once set, any other callback 
     ],
   );
   assert.equal(fields[6].type.of[0].fields[0].readOnly, 'when-set', 'a nested field keeps its lock');
+});
+
+test('a type with hundreds of fields, options and list members is read whole', () => {
+  const fields = Array.from({ length: 450 }, (_, index) => `defineField({ name: "field${index}", type: "string" })`);
+  const options = Array.from({ length: 700 }, (_, index) => `"choice${index}"`).join(', ');
+  fields.push(`defineField({ name: "pick", type: "string", options: { list: [${options}] } })`);
+  const text = `export const wide = defineType({ name: "wide", type: "document", fields: [${fields.join(',\n')}] });`;
+  const schema = sanityDocumentSchema(new Map(definedTypes(text)), 'wide');
+  assert.equal(schema.fields.length, 451);
+  assert.equal(schema.fields[449].name, 'field449');
+  assert.equal(schema.fields[450].type.options.length, 700);
 });

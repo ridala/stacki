@@ -12,10 +12,10 @@ export const messages = {
   'cmsBackend.config.notListed': '{collection} steht nicht in den Sammlungen der Inhaltskonfiguration.',
   'cmsBackend.config.tooLarge': 'Die Inhaltskonfiguration ist zu groß, um sie hier zu bearbeiten.',
   'cmsBackend.connection.cannotTest': 'Diese Verbindung lässt sich nicht testen.',
+  'cmsBackend.content.installing': 'Abhängigkeiten werden installiert … Inhaltssammlungen werden geladen, sobald das fertig ist.',
   'cmsBackend.content.unreadable': 'Die Inhaltssammlung konnte nicht gelesen werden.',
   'cmsBackend.data.parseFailed': '{file} konnte nicht gelesen werden — {detail}',
   'cmsBackend.data.readFailed': '{file} konnte nicht gelesen werden — {detail}',
-  'cmsBackend.data.tooLarge': '{file} ist zu groß, um hier bearbeitet zu werden.',
   'cmsBackend.data.unreadableFormat': 'Stacki kann {extension}-Datendateien noch nicht lesen.',
   'cmsBackend.entries.customLoader':
     '{collection} wird von einem Loader in diesem Projekt erzeugt und nicht in einer Datei gespeichert. Die Einträge werden bei jeder Synchronisierung neu aufgebaut, daher würde alles, was hier geschrieben wird, überschrieben.', // review
@@ -44,11 +44,15 @@ export const messages = {
   'cmsBackend.media.missingInFolder': '{name} ist nicht mehr in diesem Ordner. Aktualisiere und versuche es erneut.',
   'cmsBackend.media.nameExists': 'Etwas mit diesem Namen gibt es schon.',
   'cmsBackend.media.nestedTooDeep': 'Dieser Ordner ist zu tief verschachtelt, um ihn hier zu ändern.',
+  'cmsBackend.media.notVideoLibrary': '{label} ist keine Bunny-Stream-Bibliothek und kann daher keinen Video-Upload annehmen.',
   'cmsBackend.media.status.limited': 'Der Host begrenzt die Anfragen. Versuche es gleich noch einmal.{detail}',
   'cmsBackend.media.status.notFound': 'Der Host kennt diesen Bucket, diese Zone oder diese Datei nicht.{detail}',
   'cmsBackend.media.status.refused': 'Der Host hat die Anfrage abgelehnt ({status}).{detail}',
   'cmsBackend.media.status.refusedKeys': 'Der Host hat die Schlüssel abgelehnt. Prüfe sie und ob sie diesen Bucket lesen und beschreiben dürfen.{detail}', // review
   'cmsBackend.media.status.server': 'Beim Host ist ein Problem aufgetreten ({status}). Versuche es gleich noch einmal.{detail}',
+  'cmsBackend.media.streamUnreadable': 'Bunny Stream hat eine unlesbare Antwort gesendet.',
+  'cmsBackend.media.streamUnsupported':
+    'Eine Bunny-Stream-Bibliothek verwaltet ihre Videos per ID: Ordner, Umbenennen und Reihenfolge werden in Bunnys eigenem Dashboard verwaltet.',
   'cmsBackend.media.tooManyFiles': 'Dieser Ordner enthält mehr als {count} Dateien; ändere ihn im Dashboard des Hosts.',
   'cmsBackend.media.tooManyFilesBunny': 'Dieser Ordner enthält mehr als {count} Dateien; ändere ihn im Dashboard von Bunny.',
   'cmsBackend.media.unreachable': '{host} ist nicht erreichbar: {reason}',

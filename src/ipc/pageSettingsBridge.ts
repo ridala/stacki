@@ -48,7 +48,7 @@ export function parseSettingsError(input: unknown): AppError {
   return messageRef === undefined ? { code, message } : { code, message, messageRef };
 }
 
-function readReply<T>(input: unknown, parseValue: (value: unknown) => T): Result<T> {
+export function readReply<T>(input: unknown, parseValue: (value: unknown) => T): Result<T> {
   const reply = record(input);
   if (boolean(reply['ok'])) {
     return ok(parseValue(reply['value']));

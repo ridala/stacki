@@ -8,16 +8,17 @@ import { useStableStyleValue } from './useStableStyleValue';
 // user-agent stylesheet says for that tag. Guessing the CSS initial value gets all
 // three wrong.
 //
-// So the page is asked, the same way colours are (see computedColor.ts): the canvas
+// So the page is asked, the same way colors are (see computedColor.ts): the canvas
 // runs getComputedStyle on the selected element and hands back the values. Controls
 // use it to highlight options and show inherited source metadata. It never claims
 // that the selected selector owns the property; editing still uses the resolved model.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CASCADE_PROPERTIES_MAX, parseCascadeProperty, type CascadeProperty } from '../../../../shared/properties/cascadeOrigin';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { parseCascadeProperty, type CascadeProperty } from '../../../../shared/properties/cascadeOrigin';
 import { hasCanvas, onCanvasReady, queryCanvas } from '../../../editor/canvasQuery';
 import { assert } from '../../../../shared/core/assert';
 import { findNode, getHost, onHostChange } from './host';
+import { whileAwake } from './panelActivity';
 import { createQueryCache } from './queryCache';
 import { textStyleContext } from './styleQuery';
 
@@ -104,7 +105,6 @@ function learnKey(key: string): void {
   if (learnedKeys.size < LEARNED_KEYS_MAX) {
     learnedKeys.add(key);
   }
-  assert(learnedKeys.size <= LEARNED_KEYS_MAX, 'learnKey: the learned keys are bounded');
 }
 
 /** Whether every learned key has an answer for `nodeId` under the current scope: a prefetch
@@ -168,7 +168,6 @@ function renderedPathOf(nodeId: string): string | undefined {
     renderedPaths.clear();
   }
   renderedPaths.set(nodeId, path);
-  assert(renderedPaths.size <= RENDERED_PATHS_MAX, 'renderedPathOf: the remembered paths are bounded');
   return path;
 }
 
@@ -222,6 +221,11 @@ function answeredNow(prop: string): Answer {
   return { value: known.answer ?? '', pending: false, path };
 }
 
+// What a field shows of an answer, as one string: equal strings render the same.
+function answerSignature(answer: Answer): string {
+  return [answer.pending ? 'pending' : 'settled', answer.path ?? '', answer.value].join(ELEMENT_KEY_SEPARATOR);
+}
+
 // The last answer the page gave per element and key, kept across the cache's invalidations (an
 // edit, a re-render): the stand-in while the same question is asked again. Never sent anywhere and
 // never written; bounded, and emptied when full.
@@ -243,30 +247,35 @@ function rememberAnswer(path: string, prop: string, value: string): void {
     lastAnswers.clear();
   }
   lastAnswers.set(key, value);
-  assert(lastAnswers.size <= LAST_ANSWERS_MAX, 'rememberAnswer: the remembered answers are bounded');
 }
 
 // `pending` is the part worth having. '' means two different things — "the page
 // says nothing" and "the page has not been asked yet" — and a control that can't
 // tell them apart has to guess during the wait. See useHighlight.
+//
+// A field renders when its own answer changes, not on every change to the host or the cache: a
+// page edit changes the host twice and lands every field's answer, and each of the panel's
+// hundreds of fields used to render on each of those (docs/perf/edit-latency.md, "Panel redraws").
 function useComputedAnswer(prop: string): Answer {
-  const [, bump] = useState(0);
-
-  useEffect(() => {
-    if (!prop) {
-      return undefined;
-    }
-    const sync = () => bump((count) => count + 1);
-    const offCache = cache.subscribe(sync);
-    // The selection moves, or the page re-renders under it: ask for the element
-    // that's selected now.
-    const off = onHostChange(sync);
-    return () => {
-      offCache();
-      off();
-    };
-  }, [prop]);
-
+  const subscribe = useCallback(
+    (listener: () => void): (() => void) => {
+      if (!prop) {
+        return () => undefined;
+      }
+      const offCache = cache.subscribe(whileAwake(listener));
+      // The selection moves, or the page re-renders under it: ask for the element
+      // that's selected now.
+      const off = onHostChange(listener);
+      return () => {
+        offCache();
+        off();
+      };
+    },
+    [prop],
+  );
+  const signature = (): string => answerSignature(answeredNow(prop));
+  // The same read serves a server render (a cell drawn to a string), which otherwise throws for want of it.
+  useSyncExternalStore(subscribe, signature, signature);
   const answer = answeredNow(prop);
   // Asking is a side effect, so it waits until after the render that noticed the
   // answer was missing. `request` is idempotent — already answered, or already
@@ -336,20 +345,35 @@ function readCascadeProperty(text: string): CascadeProperty | undefined {
  * an edit or an undo drops these answers together with the values.
  */
 export function useCascadeTruth(props: readonly string[]): ReadonlyMap<string, CascadeProperty> {
-  const [, bump] = useState(0);
-  useEffect(() => {
-    const sync = () => bump((tick) => tick + 1);
-    const offCache = cache.subscribe(sync);
-    const off = onHostChange(sync);
-    return () => {
-      offCache();
-      off();
-    };
-  }, []);
+  // Renders when the answers change, not on every change to the host or the cache (useComputedAnswer).
+  const textsKey = useSyncExternalStore(subscribeAnswers, () => cascadeTexts(props).join(UNIT_SEPARATOR));
   const path = hasCanvas() ? selectionKey() : undefined;
-  const asked = props.slice(0, CASCADE_PROPERTIES_MAX);
+  useEffect(() => {
+    if (path === undefined) {
+      return;
+    }
+    for (const prop of props) {
+      void currentCache().request(path, `${CASCADE_PREFIX}${prop}`);
+    }
+  });
+  const propsKey = props.join(UNIT_SEPARATOR);
+  return useMemo(() => cascadeTruthOf(propsKey, textsKey), [propsKey, textsKey]);
+}
+
+function subscribeAnswers(listener: () => void): () => void {
+  const offCache = cache.subscribe(whileAwake(listener));
+  const off = onHostChange(listener);
+  return () => {
+    offCache();
+    off();
+  };
+}
+
+// The page's cascade answers for `props` on the selection, '' for each not yet answered.
+function cascadeTexts(props: readonly string[]): readonly string[] {
+  const path = hasCanvas() ? selectionKey() : undefined;
   const reading = path === undefined ? undefined : currentCache();
-  const texts = asked.map((prop) => {
+  return props.map((prop) => {
     if (path === undefined || reading === undefined) {
       return '';
     }
@@ -357,29 +381,18 @@ export function useCascadeTruth(props: readonly string[]): ReadonlyMap<string, C
     const known = reading.read(path, `${CASCADE_PREFIX}${prop}`);
     return known.kind === 'pending' ? '' : (known.answer ?? '');
   });
-  useEffect(() => {
-    if (path === undefined) {
-      return;
-    }
-    for (const prop of asked) {
-      void currentCache().request(path, `${CASCADE_PREFIX}${prop}`);
-    }
-  });
-  const askedKey = asked.join(UNIT_SEPARATOR);
-  const textsKey = texts.join(UNIT_SEPARATOR);
-  return useMemo(() => cascadeTruthOf(askedKey, textsKey), [askedKey, textsKey]);
 }
 
 const UNIT_SEPARATOR = '\u0001';
 
 // The answers, rebuilt from the two joined strings that stand for them, so the result is
 // the same object until an answer or the question changes.
-function cascadeTruthOf(askedKey: string, textsKey: string): ReadonlyMap<string, CascadeProperty> {
+function cascadeTruthOf(propsKey: string, textsKey: string): ReadonlyMap<string, CascadeProperty> {
   const found = new Map<string, CascadeProperty>();
-  if (askedKey.length === 0) {
+  if (propsKey.length === 0) {
     return found;
   }
-  const names = askedKey.split(UNIT_SEPARATOR);
+  const names = propsKey.split(UNIT_SEPARATOR);
   const answers = textsKey.split(UNIT_SEPARATOR);
   names.forEach((name, index) => {
     const parsed = readCascadeProperty(answers[index] ?? '');
@@ -388,17 +401,6 @@ function cascadeTruthOf(askedKey: string, textsKey: string): ReadonlyMap<string,
     }
   });
   return found;
-}
-
-/**
- * The computed value for `prop`, but only when it's one of `values` — the options
- * this control can actually highlight. Anything else ('normal' for a justify-content
- * the page never sets, a resolved `14px` for a keyword control) returns '', leaving
- * the control's own default in charge.
- */
-export function useComputedChoice(prop: string, values: readonly string[]): string {
-  const computed = useComputedValue(prop).toLowerCase();
-  return computed && values.includes(computed) ? computed : '';
 }
 
 /**

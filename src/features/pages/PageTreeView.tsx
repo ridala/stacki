@@ -1,11 +1,13 @@
 import { PageRenameButton } from './PageRenameButton';
 import { PageSettingsButton } from './PageSettingsButton';
+import { PageNameLine } from './rendering/ServerPageMark';
 import { TreeDragRow } from '../../ui/TreeDragDrop';
 import { PageOrderGap } from './PageOrderGap';
 import type { PageOrder } from '../../../shared/properties/pageOrder';
 import { orderedPageTree } from './pageTreeOrder';
 import { type PageOrderDrag } from './usePageOrderDrag';
-import React from 'react';
+import React, { useEffect } from 'react';
+import { useScrolledSlice } from '../../ui/growingSlice';
 import type { ScanPage } from '../../../shared/properties/projectScan';
 import type { PageTreeNode, PageTreePage } from './pageTree';
 import { isCollectionRoute } from './pageOrder';
@@ -54,12 +56,24 @@ interface PageTreeViewProps {
   readonly selection: PageSelectionView | undefined;
 }
 
+/** Rows of one folder drawn at a time; the rest come as the panel is scrolled. */
+export const PAGE_ROWS_BATCH = 200;
+
 export function PageTreeView(props: PageTreeViewProps) {
   const entries = orderedPageTree(props.node, props.rel, props.order);
+  // Every sibling, drawn or not: a drop reorders the whole folder.
   const siblings = entries.map((entry) => entry.key);
+  const { shown, more, sentinelRef, reveal } = useScrolledSlice(props.rel, entries.length, PAGE_ROWS_BATCH);
+  const current = props.currentPage?.path;
+  const currentIndex = entries.findIndex((entry) => entry.kind === 'page' && entry.page.path === current);
+  useEffect(() => {
+    if (currentIndex >= 0) {
+      reveal(currentIndex + 1);
+    }
+  }, [currentIndex, reveal]);
   return (
     <>
-      {entries.map((entry, index) => (
+      {entries.slice(0, shown).map((entry, index) => (
         <React.Fragment key={entry.key}>
           <PageOrderGap reorder={props.reorder} parent={props.rel} depth={props.depth} siblings={siblings} index={index} />
           {entry.kind === 'page' ? (
@@ -69,7 +83,11 @@ export function PageTreeView(props: PageTreeViewProps) {
           )}
         </React.Fragment>
       ))}
-      <PageOrderGap reorder={props.reorder} parent={props.rel} depth={props.depth} siblings={siblings} index={entries.length} />
+      {more ? (
+        <div ref={sentinelRef} aria-hidden="true" />
+      ) : (
+        <PageOrderGap reorder={props.reorder} parent={props.rel} depth={props.depth} siblings={siblings} index={entries.length} />
+      )}
     </>
   );
 }
@@ -85,7 +103,7 @@ function PageRow({ page, props }: { readonly page: PageTreePage; readonly props:
       className={`list-item ${collection ? 'collection' : ''} ${selection === undefined && props.currentPage?.path === page.path ? 'active' : ''} ${selectionClasses(selection, page.name)}`}
       style={{ paddingInlineStart: 8 + props.depth * 14 }}
       data-order-key={page.name}
-      title={refusal === undefined ? page.route : translate('pages.settings.delete.homeRefused')}
+      data-tooltip={refusal === undefined ? page.route : translate('pages.settings.delete.homeRefused')}
       draggable={!editing && props.reorder.enabled && selection === undefined}
       onDragStart={(event) => {
         startPageDrag(event, page);
@@ -116,7 +134,7 @@ function PageRow({ page, props }: { readonly page: PageTreePage; readonly props:
       )}
       <span className="icon">{pageRowIcon(page.name, { collection })}</span>
       <span className="page-list-copy">
-        <span className="label">{pageDisplayLabel(page, translate)}</span>
+        <PageNameLine page={page}>{pageDisplayLabel(page, translate)}</PageNameLine>
         <span className="sub">{page.route}</span>
       </span>
       {selection === undefined && <PageSettingsButton open={() => props.actions.setEditing({ kind: 'page', key: page.path })} />}
@@ -219,7 +237,7 @@ function FolderGlyph({ collapsed, toggle }: { readonly collapsed: boolean; reado
     <span
       className="icon page-select-folder-toggle"
       role="button"
-      title={translate('pages.select.folderToggle')}
+      data-tooltip={translate('pages.select.folderToggle')}
       aria-label={translate('pages.select.folderToggle')}
       aria-expanded={!collapsed}
       onClick={(event) => {

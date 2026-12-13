@@ -8,17 +8,15 @@
 // drawn scaled down, re-encoded as a small WebP and kept as an object URL. A tile draws that: a few kilobytes, decoded
 // in microseconds.
 //
-// Bounds: `THUMBNAIL_READS_MAX` decodes at once (each holds a full-size picture while it runs),
-// `THUMBNAIL_QUEUE_MAX` waiting, newest first (the oldest request has most likely scrolled away and
-// asks again if it comes back), and `THUMBNAIL_ENTRIES_MAX` small copies kept, the least recently used
-// released first. A picture that cannot be read this way (no `createImageBitmap`, a decode error, a
+// Bounds: `THUMBNAIL_READS_MAX` decodes at once (each holds a full-size picture while it runs), and
+// `THUMBNAIL_ENTRIES_MAX` small copies kept, the least recently used released first. Every request waits its turn,
+// newest first (an older one has most likely scrolled away); none is dropped, so no tile waits for a picture forever. A picture that cannot be read this way (no `createImageBitmap`, a decode error, a
 // refused fetch) or that is already no wider than the copy is answered "direct": the tile draws the file itself, as it did before.
 import { useEffect, useSyncExternalStore } from 'react';
 import { assert } from '../../shared/core/assert';
 
 // Each decode holds a full-size picture (a 6000 x 4000 photo is ~96 MB) until it is scaled down.
 export const THUMBNAIL_READS_MAX = 2;
-export const THUMBNAIL_QUEUE_MAX = 256;
 export const THUMBNAIL_ENTRIES_MAX = 600;
 /** The small copy's width: twice the widest grid tile is sharp on a 2x screen without costing more. */
 export const THUMBNAIL_WIDTH_PX = 256;
@@ -102,13 +100,6 @@ export function createThumbnailCache(
         return;
       }
       waiting.set(key, source);
-      if (waiting.size > THUMBNAIL_QUEUE_MAX) {
-        const oldest = waiting.keys().next().value;
-        if (oldest !== undefined) {
-          waiting.delete(oldest);
-        }
-      }
-      assert(waiting.size <= THUMBNAIL_QUEUE_MAX, 'The thumbnail queue stays within its bound');
       pump();
     },
     subscribe: (listener) => {
@@ -153,6 +144,35 @@ let sharedCache: ThumbnailCache | undefined;
 function thumbnailCache(): ThumbnailCache {
   sharedCache ??= createThumbnailCache(makeThumbnail, { create: (blob) => URL.createObjectURL(blob), revoke: (url) => URL.revokeObjectURL(url) });
   return sharedCache;
+}
+
+/**
+ * The address to draw for a picture, once it is known: its small copy when one is made, else `source` itself.
+ * For code that draws outside React (a chip's picture); a component reads `useThumbnail`. Both share one
+ * cache, so the decode, queue and entry bounds above hold for both.
+ */
+export function thumbnailAddress(key: string, source: string, options: { readonly wanted: boolean }): Promise<string> {
+  const usable = options.wanted && typeof createImageBitmap === 'function' && typeof OffscreenCanvas === 'function';
+  if (!usable) {
+    return Promise.resolve(source);
+  }
+  const cache = thumbnailCache();
+  return new Promise((resolve) => {
+    let stop: (() => void) | undefined;
+    const settle = (): void => {
+      const state = cache.get(key);
+      if (state?.kind === 'ready') {
+        stop?.();
+        resolve(state.url);
+      } else if (state?.kind === 'direct') {
+        stop?.();
+        resolve(source);
+      }
+    };
+    stop = cache.subscribe(settle);
+    cache.request(key, source);
+    settle();
+  });
 }
 
 const PENDING: ThumbnailState = { kind: 'pending' };

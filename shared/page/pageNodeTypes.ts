@@ -58,6 +58,8 @@ export interface CommentNode {
   readonly value: string;
   /** Written inside JSX braces ({/* ... *\/}) rather than as HTML. */
   readonly jsx?: boolean;
+  /** A JavaScript comment beside the markup in a condition's branch, written with no braces. */
+  readonly script?: 'block' | 'line';
 }
 
 /** A `.map(...)` loop: head is the normalized loop header, children the body. */
@@ -78,6 +80,25 @@ export interface MapNode {
    * children are what the Navigator shows, and written back on saving.
    */
   readonly fragment?: LoopFragment;
+  /**
+   * What follows the loop call, as written: array steps that leave each rendered item as it is, such as
+   * `.flatMap((node) => [node, " "])` (a space after each) or `.filter(Boolean)`. Kept byte for byte on every
+   * write and shown as a note in the loop's settings; shared/page/loopTail.ts reads it.
+   */
+  readonly tail?: string;
+}
+
+/**
+ * Markup a function draws where the template calls it: `{(() => { const x = …; return <p>{x}</p>; })()}`, a
+ * `.then` callback, the same after `cond &&`. `parts` is the person's code around each markup root, from the
+ * opening brace to the closing one, kept verbatim; `children` are the roots, one between each two parts.
+ */
+export interface FunctionNode {
+  readonly kind: 'function';
+  readonly id: NodeId;
+  readonly parts: readonly string[];
+  readonly children: readonly PageNode[];
+  readonly source?: string;
 }
 
 /** The two spellings of a loop body's wrapper (see MapNode.fragment; LOOP_FRAGMENTS in pageNode.ts). */
@@ -90,6 +111,26 @@ export interface CondNode {
   readonly op: '?' | '&&';
   readonly test: string;
   readonly children: readonly BranchNode[];
+  /**
+   * Present when the condition is written as an early return in a loop's callback, `if (!Block) return null;` then
+   * `return <Block />`: `then` is what the early return gives and `else` the return after it. Absent for an
+   * expression (`test ? … : …`, `test && …`), wherever it stands.
+   */
+  readonly guard?: CondGuard;
+}
+
+/**
+ * The person's code between the pieces of a guard (CondNode.guard), as written, so the statements are printed back
+ * as they were: `open` + test + `middle` + then + `gap` + else. Lines inside `gap` are indented relative to the line
+ * the `if` stands on.
+ */
+export interface CondGuard {
+  /** From the `if` to the test: `if (`. */
+  readonly open: string;
+  /** From the test to the early return's value: `) return `. */
+  readonly middle: string;
+  /** From the early return's value to the final one: `;\n\treturn `. */
+  readonly gap: string;
 }
 
 export interface BranchNode {
@@ -173,7 +214,7 @@ export interface SourceNodeMetadata {
   readonly attrSpans?: readonly AttrSpan[];
 }
 
-export type PageNode = (PairedNode | RawNode | ValueNode | CommentNode | MapNode | CondNode | BranchNode | ChunkGroupNode) &
+export type PageNode = (PairedNode | RawNode | ValueNode | CommentNode | MapNode | FunctionNode | CondNode | BranchNode | ChunkGroupNode) &
   MarkdownNodeMetadata &
   SourceNodeMetadata;
 

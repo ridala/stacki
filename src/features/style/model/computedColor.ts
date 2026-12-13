@@ -1,21 +1,22 @@
 import { useStableStyleValue } from './useStableStyleValue';
-// What a colour value actually looks like, on the element it applies to.
+// What a color value actually looks like, on the element it applies to.
 //
 // A swatch used to paint the value straight into the panel's own DOM, which
 // works for `#c6fb50` and fails for everything that depends on where it lives:
 // `var(--background)` is not defined in the app's document, so it painted
 // nothing (a transparent chequerboard), and `color-mix(in srgb, var(--brand)
 // 20%, transparent)` the same. Worse, those values are not even constant —
-// the same variable resolves differently under a theme class, a colour scheme
+// the same variable resolves differently under a theme class, a color scheme
 // or a container query, so there is no static answer to look up.
 //
 // So the page is asked. The canvas resolves the value against the selected
 // element (see the `compute` half of avb:query) and hands back the computed
-// colour, which is what the swatch paints.
+// color, which is what the swatch paints.
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from 'react';
 import { hasCanvas, onCanvasReady, queryCanvas } from '../../../editor/canvasQuery';
 import { getHost, onHostChange } from './host';
+import { whileAwake } from './panelActivity';
 import { createQueryCache } from './queryCache';
 import { textStyleContext } from './styleQuery';
 import { declaredValues, literalColorOf, parseComputedColor, rootColorQuery, type RootColorQuery } from './rootColors';
@@ -26,7 +27,7 @@ import type { ProjectVariable } from './webflow';
  *
  * Anything referring to something outside itself: a custom property, a
  * function whose arguments may hold one, or a keyword that means "whatever
- * this element inherits". A literal colour is painted as-is — no round trip
+ * this element inherits". A literal color is painted as-is — no round trip
  * for `#fff`.
  */
 export function needsPage(value: string): boolean {
@@ -97,8 +98,8 @@ function rootScope(): readonly unknown[] {
 }
 
 /**
- * The colour `value` computes to on the page's root element, as the cache holds it now; undefined
- * while it is being asked, with no canvas, or for a value that is no colour. A miss asks the page,
+ * The color `value` computes to on the page's root element, as the cache holds it now; undefined
+ * while it is being asked, with no canvas, or for a value that is no color. A miss asks the page,
  * batched with the other swatches of the frame, and `subscribeRootColors` hears the answer.
  */
 export function rootColorNow(value: string): string | undefined {
@@ -121,7 +122,7 @@ export function subscribeRootColors(listener: () => void): () => void {
 }
 
 /**
- * The colour to paint for `value`: the value itself when it stands alone, and
+ * The color to paint for `value`: the value itself when it stands alone, and
  * what the page computes it to when it doesn't. Returns the raw value until
  * the answer arrives, so a swatch never flashes empty on a re-render. Under a
  * root SwatchScope the value is resolved on `:root`, and until then painted from
@@ -129,28 +130,38 @@ export function subscribeRootColors(listener: () => void): () => void {
  */
 export function useResolvedColor(value: string): string {
   const raw = String(value ?? '').trim();
-  const [, bump] = useState(0);
   const host = getHost();
   const scope = useContext(SwatchScopeContext);
   const store: RootColorQuery | typeof cache = scope.on === 'root' ? rootCache : cache;
-  store.setScope(scope.on === 'root' ? rootScope() : [host.projectPath, host.openFilePath, host.nodes, host.selectedId, host.device, host.historyTick]);
-  const path = scope.on === 'root' ? ROOT_PATH : pathOfSelection();
   const pageDependent = needsPage(raw);
-  const enabled = pageDependent && hasCanvas();
-  const cached = enabled ? store.read(path, raw) : undefined;
-
-  useEffect(() => {
-    if (!pageDependent) {
-      return undefined;
-    }
-    const sync = () => bump((count) => count + 1);
-    const offCache = store.subscribe(sync);
-    const offHost = onHostChange(sync);
-    return () => {
-      offCache();
-      offHost();
-    };
-  }, [pageDependent, store]);
+  const subscribe = useCallback(
+    (listener: () => void): (() => void) => {
+      if (!pageDependent) {
+        return () => undefined;
+      }
+      const offCache = store.subscribe(whileAwake(listener));
+      const offHost = onHostChange(listener);
+      return () => {
+        offCache();
+        offHost();
+      };
+    },
+    [pageDependent, store],
+  );
+  // A swatch renders when its own answer changes, not on every change to the host or the cache: a
+  // page edit changes both several times, and every swatch in the panel drew again on each
+  // (docs/perf/edit-latency.md, "Panel redraws").
+  const read = (): { readonly path: string; readonly cached: ReturnType<typeof store.read> | undefined } => {
+    const now = getHost();
+    store.setScope(scope.on === 'root' ? rootScope() : [now.projectPath, now.openFilePath, now.nodes, now.selectedId, now.device, now.historyTick]);
+    const path = scope.on === 'root' ? ROOT_PATH : pathOfSelection();
+    return { path, cached: pageDependent && hasCanvas() ? store.read(path, raw) : undefined };
+  };
+  useSyncExternalStore(subscribe, () => {
+    const { path, cached } = read();
+    return `${path}\u0000${cached?.kind ?? 'none'}\u0000${cached?.kind === 'settled' ? (cached.answer ?? '') : ''}`;
+  });
+  const { path, cached } = read();
 
   useEffect(() => {
     if (cached?.kind === 'pending') {
@@ -160,7 +171,7 @@ export function useResolvedColor(value: string): string {
   });
 
   const settled = cached?.kind === 'settled' ? cached.answer : undefined;
-  // A root answer is a colour the page computed, validated here; anything else (a length, nothing)
+  // A root answer is a color the page computed, validated here; anything else (a length, nothing)
   // keeps the declared text's paint.
   const resolved = scope.on === 'root' ? parseComputedColor(settled) : settled;
   const fallback = scope.on === 'root' ? (scope.literal(raw) ?? raw) : raw;

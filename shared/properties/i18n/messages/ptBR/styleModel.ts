@@ -161,6 +161,15 @@ export const messages = {
   'styleModel.embed.card.followCanvasFollow': 'Seguir o tamanho da tela (0)',
   'styleModel.embed.card.followCanvasHold': 'Parar de seguir o tamanho da tela (0)',
   'styleModel.embed.card.other': 'Outras',
+  'styleModel.embed.card.pinNamed': 'Fixar {location}',
+  'styleModel.embed.card.pinRowTip': 'Fixar: continuar escrevendo os estilos aqui enquanto você seleciona outros elementos (Shift+Enter)',
+  'styleModel.embed.card.pinnedTip': 'Os estilos estão fixados em {location}. Clique para desafixar',
+  'styleModel.embed.card.pinQueryElsewhereTip':
+    'Fixado em {location}, mas esta consulta está escrita em {current}, então os estilos vão para lá. Clique para desafixar',
+  'styleModel.embed.card.pinUnreachableTip':
+    'Fixado em {location}, que não pode conter estilos para esta seleção, então os estilos vão para {current}. Clique para desafixar',
+  'styleModel.embed.card.unpinNamed': 'Desafixar {location}',
+  'styleModel.embed.card.unpinRowTip': 'Fixado: os estilos vão aqui. Clique para desafixar (Shift+Enter)',
   'styleModel.embed.card.context': 'Contexto de estilo',
   'styleModel.embed.card.editQuery': 'Editar {query}',
   'styleModel.embed.card.fetching': 'Buscando embeds…',
@@ -298,6 +307,9 @@ export const messages = {
   'styleModel.inline.branch.whenSet': 'quando {name} está definido',
   'styleModel.inline.label': 'Estilos inline',
   'styleModel.inline.reason.componentUnreadable': 'Não foi possível ler o componente que escreve este estilo.',
+  'styleModel.inline.reason.componentDrops': '{file} não repassa o estilo ao seu elemento, então um estilo inline aqui seria ignorado.',
+  'styleModel.inline.reason.componentWrites':
+    '{file} grava ele mesmo o estilo deste elemento, então um estilo só para esta instância seria perdido ou substituiria o do componente.',
   'styleModel.inline.reason.fromProp': 'Um ramo usa o valor de uma propriedade em vez de texto, então é editado em Configurações.',
   'styleModel.inline.reason.onlyChain': 'Aqui só dá para editar uma cadeia de condições, cada uma com um texto ou modelo.',
   'styleModel.inline.reason.rendersNothing': 'Este atributo de estilo não renderiza nada.',

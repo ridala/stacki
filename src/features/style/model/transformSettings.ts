@@ -121,21 +121,6 @@ export const ORIGIN_PRESETS: ReadonlyArray<{ x: string; y: string; label: string
   { x: '100%', y: '100%', label: 'Bottom right', labelKey: 'styleModel.transform.origin.bottomRight' },
 ];
 
-// `0` and `0%` are the same place, and a field showing `0` should still light up
-// the corner. Only the three pad positions need comparing, so this is enough.
-const samePosition = (left: string, right: string): boolean => {
-  const normalize = (text: string) =>
-    text
-      .trim()
-      .toLowerCase()
-      .replace(/^0(?:px|%|em|rem)$/, '0');
-  return normalize(left) === normalize(right);
-};
-
-/** Which pad dot an origin sits on, or -1 when it is somewhere in between. */
-export const originPreset = (origin: Origin): number =>
-  ORIGIN_PRESETS.findIndex((preset) => samePosition(preset.x, origin.x) && samePosition(preset.y, origin.y));
-
 /**
  * Lift a `perspective()` out of a transform value.
  *

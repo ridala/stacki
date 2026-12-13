@@ -7,14 +7,14 @@ import type React from 'react';
 import type { OverlayInfo, RectMap, SpacingMap } from './PreviewOverlays';
 import type { CanvasDragMessage } from './canvasDragMessages';
 import type { PreviewDevice } from './PreviewToolbar';
-import type { PreviewMessage, PreviewReloadReason, TextMarks } from './previewMessages';
+import type { PreviewComponentRoot, PreviewMessage, PreviewReloadReason, TextMarks } from './previewMessages';
 import { NO_TEXT_MARKS } from './previewMessages';
 import type { GuideMetrics } from './guideModel';
 import { parsePreviewMessage } from './previewMessages';
 import { loopChildPaths, outlineBoxPath, sameCopy, type Box } from './outlineBoxes';
 import { assert } from '../../../shared/core/assert';
 import { setModifiers } from '../../editor/heldModifiers';
-import { noteCanvasReady, noteCanvasRendered, receiveCanvasReply, setCanvasFrame } from '../../editor/canvasQuery';
+import { noteCanvasReady, noteCanvasRendered, openCanvasChannel, receiveCanvasReply, setCanvasFrame } from '../../editor/canvasQuery';
 import type { Digest } from '../../../shared/core/brand';
 import type { PreviewIteration } from '../../../shared/page/previewIteration';
 import { judgeEventToken, type PreviewRender, type PreviewVerdict } from '../../../shared/page/previewToken';
@@ -35,12 +35,14 @@ export type JudgeCanvasEvent = (token: Digest | undefined, render: PreviewRender
 export interface PreviewRuntimeProps {
   readonly selPath: string | undefined;
   readonly navigatorSelectionTick?: number;
+  /** The copy a Navigator row named, for a node whose rows are its copies (a loop item's dynamic tag); the first otherwise. */
+  readonly navigatorOccurrence?: number | undefined;
   /** A selection an audit went to: its scroll also asks the canvas to show whatever hides the element. */
   readonly unhidePath?: string | undefined;
   readonly navHoverPath?: string | undefined;
   readonly navHoverPseudo?: PseudoLayer | undefined;
   readonly selPseudo?: PseudoLayer | undefined;
-  readonly overlayInfo?: ((path: string) => OverlayInfo | undefined) | undefined;
+  readonly overlayInfo?: ((path: string, occurrence?: number) => OverlayInfo | undefined) | undefined;
   readonly focusPath?: string | undefined;
   readonly focusOcc?: number | undefined;
   /** The opened copy: a selection with no copy of its own outlines this one, not every copy. */
@@ -54,6 +56,13 @@ export interface PreviewRuntimeProps {
    * component canvas, the space between frames (the page's <body>, the frames' wrappers) is the page's root. Absent: as is.
    */
   readonly canvasPathOf?: ((path: string) => string) | undefined;
+  /** The open file's Fragments and loops, by path: on the canvas their own words select them (wordHolders.ts). */
+  readonly wordHolderPaths?: readonly string[] | undefined;
+  /**
+   * Nodes shown closed, by path: the frame names anything inside one as that node, its boxes included, so a hover's
+   * outline and tag describe one node (the component canvas's instances: canvasInstancePaths). Absent: none.
+   */
+  readonly closedPaths?: readonly string[] | undefined;
   readonly onContextPath?: (
     path: string | undefined,
     point: ContextPoint & {
@@ -89,6 +98,11 @@ export interface PreviewRuntimeProps {
   readonly extraTrackPaths?: readonly string[] | undefined;
   /** A drag on the canvas, or one crossing into it; `reply` posts the editor's answer back to the frame. */
   readonly onCanvasDrag?: ((drag: CanvasDragMessage, reply: (message: unknown) => void) => void) | undefined;
+  /**
+   * Words printed from a prop were picked on the canvas: the app shows that prop's field (instance `scope`, prop `prop`).
+   * Undefined when a pick of a prop's words was dropped (a click elsewhere on the canvas).
+   */
+  readonly onPickProp?: ((pick: { readonly scope: string; readonly prop: string } | undefined) => void) | undefined;
 }
 
 /** What a canvas click said besides its path: whether it landed outside the
@@ -104,13 +118,14 @@ export interface CanvasSelectInfo {
   readonly iterations: readonly PreviewIteration[] | undefined;
   /** Where and when the press was made; undefined for a selection the editor made itself. */
   readonly press?: CanvasPress | undefined;
+  /** The components drawn around the point inside the node, outermost first; absent when there are none. */
+  readonly components?: readonly PreviewComponentRoot[];
 }
 
 // Why bounded: a pending selection is a picture drawn while main judges a click, and a judgement
 // that never answers must not leave it on the canvas. Past the bound it is taken away.
 const PENDING_SELECTION_MS_MAX = 4000;
 // A node renders once per loop item, and the page is capped at 20 000 stamps (docs/canvas-click.md).
-const BOXES_PER_NODE_MAX = 20_000;
 
 /**
  * The node a canvas click named, shown as the selection from the moment the frame says so
@@ -190,11 +205,16 @@ export function usePreviewRuntime(props: PreviewRuntimeProps, url: string | unde
   const registerFrame = useCallback((): void => {
     const frame = iframeRef.current?.contentWindow;
     setCanvasFrame(frame ?? undefined);
+    // Each load is a new document, which needs a port of its own (canvasQuery.ts).
+    openCanvasChannel();
     // The frame may have announced its rendering before this listener mounted.
     // The load handler repeats this handshake after the preload is ready.
     frame?.postMessage({ type: 'avb:request-render' }, '*');
     link.notify();
   }, [link]);
+  // Joined, so a new list with the same paths (every model render makes one) sends nothing new.
+  const wordHolders = (props.wordHolderPaths ?? []).join('\n');
+  const closed = (props.closedPaths ?? []).join('\n');
   const sendTrack = useCallback((): void => {
     link.post({
       type: 'avb:track',
@@ -202,8 +222,10 @@ export function usePreviewRuntime(props: PreviewRuntimeProps, url: string | unde
       scope: props.pathScope ?? '',
       focus: props.focusPath ?? '',
       focusOcc: props.focusOcc ?? 0,
+      wordHolders: wordHolders === '' ? [] : wordHolders.split('\n'),
+      closed: closed === '' ? [] : closed.split('\n'),
     });
-  }, [link, props.focusOcc, props.focusPath, props.pathScope, trackPaths]);
+  }, [closed, link, props.focusOcc, props.focusPath, props.pathScope, trackPaths, wordHolders]);
   useFrameRegistration(props, url, registerFrame, sendTrack);
   useSelectionScroll(props, iframeRef, refs);
   useResetOnReload(props, url, refs, setters);
@@ -241,6 +263,8 @@ interface RuntimeRefs {
   readonly render: React.MutableRefObject<PreviewRender | undefined>;
   /** The click ladder: retries, heals and, last, a notice (canvasClickRetry.ts). */
   readonly clicks: React.MutableRefObject<CanvasClickRetry | undefined>;
+  /** The prop the picked words print (`scope` and name), so a pick is announced once, not on every redraw that repeats it. */
+  readonly pickedProp: React.MutableRefObject<string | undefined>;
 }
 
 function useRuntimeRefs(props: PreviewRuntimeProps, selectedOccurrence: number | undefined): RuntimeRefs {
@@ -254,6 +278,7 @@ function useRuntimeRefs(props: PreviewRuntimeProps, selectedOccurrence: number |
   const cameFrom = useRef<string | undefined>(undefined);
   const render = useRef<PreviewRender | undefined>(undefined);
   const clicks = useRef<CanvasClickRetry | undefined>(undefined);
+  const pickedProp = useRef<string | undefined>(undefined);
   useEffect(() => {
     selectedClasses.current = undefined;
   }, [props.selPath, selectedOccurrence]);
@@ -267,6 +292,7 @@ function useRuntimeRefs(props: PreviewRuntimeProps, selectedOccurrence: number |
       cameFrom,
       render,
       clicks,
+      pickedProp,
     }),
     [],
   );
@@ -287,9 +313,10 @@ function useOccurrenceSelection(
     lastClickRef.current = undefined;
     if (previousNavigatorTick.current !== props.navigatorSelectionTick) {
       previousNavigatorTick.current = props.navigatorSelectionTick;
-      selectedOccurrenceRef.current = 0;
+      const occurrence = props.navigatorOccurrence ?? 0;
+      selectedOccurrenceRef.current = occurrence;
       selectedClassesRef.current = undefined;
-      setSelectedOccurrence(0);
+      setSelectedOccurrence(occurrence);
       return;
     }
     if (clicked !== undefined) {
@@ -301,7 +328,7 @@ function useOccurrenceSelection(
       return;
     }
     setSelectedOccurrence(undefined);
-  }, [props.navigatorSelectionTick, props.selPath, refs, setSelectedOccurrence]);
+  }, [props.navigatorSelectionTick, props.navigatorOccurrence, props.selPath, refs, setSelectedOccurrence]);
 }
 
 // The hovered ::before or ::after, from the same source as the hovered path:
@@ -522,6 +549,7 @@ function applyMessage(message: PreviewMessage, refs: RuntimeRefs, setters: Runti
       break;
     case 'text-marks':
       setters.setTextMarks({ hover: message.hover, picked: message.picked });
+      announcePickedProp(refs.pickedProp, refs.props.current, message.picked);
       break;
     case 'canvas-drag':
       refs.props.current.onCanvasDrag?.(message.drag, (reply) => frame.contentWindow?.postMessage(reply, '*'));
@@ -682,7 +710,6 @@ function drawSentBoxes(path: string | undefined, boxes: readonly Box[] | undefin
   if (path === undefined || boxes === undefined) {
     return;
   }
-  assert(boxes.length <= BOXES_PER_NODE_MAX, 'drawSentBoxes: a node reports a bounded number of boxes');
   setters.setRects((previous) => ({ ...previous, [path]: boxes }));
 }
 
@@ -790,12 +817,14 @@ export function canvasSelectInfoOf(message: ClickedNodeMessage): CanvasSelectInf
     copies: message.boxes?.length,
     iterations: message.iterations,
     press: { x: message.x, y: message.y, atMs: message.pressedAtMs },
+    ...(message.components === undefined ? {} : { components: message.components }),
   };
 }
 
 type ClickedNodeMessage = Pick<Extract<PreviewMessage, { readonly kind: 'click-node' }>, 'path' | 'occurrence' | 'outside' | 'pseudo'> & {
   readonly boxes?: readonly unknown[] | undefined;
   readonly iterations?: readonly PreviewIteration[] | undefined;
+  readonly components?: readonly PreviewComponentRoot[];
   readonly x?: number | undefined;
   readonly y?: number | undefined;
   readonly pressedAtMs?: number | undefined;
@@ -858,7 +887,7 @@ function useSelectionScroll(props: PreviewRuntimeProps, iframeRef: React.RefObje
         {
           type: 'avb:scroll-to',
           path: pseudo === undefined ? props.selPath : pseudoPath(props.selPath, pseudo),
-          occ: navigatorSelected ? 0 : refs.selectedOccurrence.current,
+          occ: navigatorSelected ? (refs.props.current.navigatorOccurrence ?? 0) : refs.selectedOccurrence.current,
           ...(refs.props.current.unhidePath === props.selPath ? { unhide: true } : {}),
         },
         '*',
@@ -913,4 +942,25 @@ function useResetOnReload(props: PreviewRuntimeProps, url: string | undefined, r
 
 function trackedPaths(...paths: readonly (string | undefined)[]): readonly string[] {
   return [...new Set(paths.filter((path): path is string => Boolean(path)))];
+}
+
+// A click that picks words printed from a prop shows that prop's field: told once per pick, since every redraw repeats the
+// picked words. Dropping the pick (a click elsewhere) forgets it, so picking the same words again tells again.
+function announcePickedProp(pickedPropRef: React.MutableRefObject<string | undefined>, props: PreviewRuntimeProps, picked: TextMarks['picked']): void {
+  const scope = picked?.scope;
+  const prop = picked?.prop;
+  if (scope === undefined || prop === undefined) {
+    if (pickedPropRef.current !== undefined) {
+      pickedPropRef.current = undefined;
+      props.onPickProp?.(undefined);
+    }
+    return;
+  }
+  const identity = `${scope}\n${prop}`;
+  if (pickedPropRef.current === identity) {
+    return;
+  }
+  pickedPropRef.current = identity;
+  assert(prop.length > 0, 'announcePickedProp: a picked prop has a name');
+  props.onPickProp?.({ scope, prop });
 }

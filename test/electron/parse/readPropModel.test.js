@@ -41,8 +41,11 @@ test('declared or only read, and why the control is what it is', () => {
   const model = read('interface Props { title: string; image: ImageMetadata }\nconst { title, image = "x", extra = 3 } = Astro.props;');
   const by = Object.fromEntries(model.props.map((entry) => [entry.name, entry]));
   assert.deepEqual([by.title.declared, by.title.recognition], [true, { source: 'type' }]);
+  // Astro's ImageMetadata is a type the reader settles: the image picker, whatever the default says.
+  assert.deepEqual([by.image.control.kind, by.image.recognition.source], ['image', 'type']);
   // A name the syntax cannot settle takes its kind from its default, and says so.
-  assert.deepEqual([by.image.control.kind, by.image.recognition.source], ['text', 'usage']);
+  const unsettled = read('interface Props { image: Picture }\nconst { image = "x" } = Astro.props;').props[0];
+  assert.deepEqual([unsettled.control.kind, unsettled.recognition.source], ['text', 'usage']);
   assert.deepEqual([by.extra.declared, by.extra.control.kind, by.extra.presence], [false, 'number', 'optional']);
   assert.equal(model.declaration, 'interface');
   assert.equal(read('const { a } = Astro.props;').declaration, 'none');
@@ -89,30 +92,39 @@ test('controls the schema only hinted at: callback signature, attribute tag, gro
   );
 });
 
-test('nesting stops at the bound: deeper objects are code, not walked', () => {
-  const depth = PROP_MODEL_LIMITS.propNestingDepthMax;
+test('objects nested far deeper than anyone writes are read to the bottom', () => {
+  const depth = 40;
   // `{ a: { a: … { a: string } } }`, nested `levels` deep.
   const nested = (levels) => `${'{ a: '.repeat(levels)}string${' }'.repeat(levels)}`;
-  const within = prop(`interface Props { x: ${nested(depth)} }`, 'x');
-  let control = within.control;
+  let control = prop(`interface Props { x: ${nested(depth)} }`, 'x').control;
   for (let level = 0; level < depth; level++) {
     assert.equal(control.kind, 'group', `level ${level} is a group`);
     control = control.fields[0].control;
   }
   assert.equal(control.kind, 'text', 'the innermost member keeps its kind');
-  let beyond = prop(`interface Props { x: ${nested(depth + 1)} }`, 'x').control;
-  for (let level = 0; level < depth; level++) {
-    beyond = beyond.fields[0].control;
-  }
-  assert.deepEqual(beyond, { kind: 'code', reason: 'nestingDepth' });
 });
 
-test('a union of more shapes than the bound is not modelled as variants', () => {
-  const arms = (count) => Array.from({ length: count }, (_, index) => `{ kind: 'k${index}'; v${index}?: string }`).join(' | ');
-  assert.equal(read(`type Props = ${arms(PROP_MODEL_LIMITS.propVariantsMax)};`).unions[0].branches.length, PROP_MODEL_LIMITS.propVariantsMax);
-  const over = read(`type Props = ${arms(PROP_MODEL_LIMITS.propVariantsMax + 1)};`);
-  assert.deepEqual(over.unions, []);
-  assert.equal(over.props.find((entry) => entry.name === 'kind').control.kind, 'choice', 'the props are still read');
+test('a union of many shapes, many props and a long alias chain are all read', () => {
+  const arms = Array.from({ length: 100 }, (_, index) => `{ kind: 'k${index}'; v${index}?: string }`).join(' | ');
+  assert.equal(read(`type Props = ${arms};`).unions[0].branches.length, 100);
+  const members = Array.from({ length: 1200 }, (_, index) => `p${index}?: string;`).join(' ');
+  assert.equal(read(`interface Props { ${members} }`).props.length, 1200);
+  const words = Array.from({ length: 900 }, (_, index) => `'w${index}'`).join(' | ');
+  assert.equal(prop(`interface Props { x: ${words} }`, 'x').control.options.length, 900);
+  const chain = Array.from({ length: 60 }, (_, index) => `type A${index} = A${index + 1};`).join('\n');
+  assert.deepEqual(prop(`${chain}\ntype A60 = string;\ninterface Props { x: A0 }`, 'x').control, { kind: 'text' });
+});
+
+test('types that all name each other end within the work budget', () => {
+  const names = Array.from({ length: 14 }, (_, index) => `T${index}`);
+  const declarations = names.map(
+    (name) =>
+      `interface ${name} { ${names
+        .filter((other) => other !== name)
+        .map((other) => `${other.toLowerCase()}?: ${other};`)
+        .join(' ')} }`,
+  );
+  assert.equal(prop(`${declarations.join('\n')}\ninterface Props { x: T0 }`, 'x').control.kind, 'group');
 });
 
 test('types that name themselves end instead of looping', () => {
@@ -162,18 +174,69 @@ test('a member of an object type states what it holds with a @format tag, on the
   );
 });
 
-test('a list nested as deep as a List property’s fields go is modelled, and the level past it is code', () => {
+test('lists nested far deeper than three levels are modelled to the bottom', () => {
   const lists = (count) => `${'readonly { l: '.repeat(count)}string${' }[]'.repeat(count)}`;
-  let control = prop(`interface Props { x: ${lists(3)} }`, 'x').control;
-  for (let level = 0; level < 3; level++) {
+  let control = prop(`interface Props { x: ${lists(12)} }`, 'x').control;
+  for (let level = 0; level < 12; level++) {
     assert.equal(control.kind, 'list', `list ${level}`);
     control = control.item.fields[0].control;
   }
   assert.equal(control.kind, 'text');
-  let beyond = prop(`interface Props { x: ${lists(4)} }`, 'x').control;
-  for (let level = 0; level < 3; level++) {
-    beyond = beyond.item.fields[0].control;
+});
+
+test('typed values: a collection entry, a Date and an imported picture each get their own control', () => {
+  const frontmatter = [
+    "import type { CollectionEntry } from 'astro:content';",
+    "type Clinic = CollectionEntry<'clinics'>;",
+    'interface Props {',
+    '  clinic: CollectionEntry<"clinics">;',
+    '  backup?: Clinic;',
+    '  inline?: import("astro:content").CollectionEntry<`doctors`>;',
+    '  opens?: Date;',
+    '  photo?: ImageMetadata;',
+    '  clinics?: CollectionEntry<"clinics">[];',
+    '}',
+  ].join('\n');
+  const by = Object.fromEntries(read(frontmatter).props.map((entry) => [entry.name, entry]));
+  assert.deepEqual(by.clinic.control, { kind: 'entry', collection: 'clinics' });
+  assert.equal(by.clinic.presence, 'required');
+  // Through a local alias, and spelled as an import type.
+  assert.deepEqual(by.backup.control, { kind: 'entry', collection: 'clinics' });
+  assert.deepEqual(by.inline.control, { kind: 'entry', collection: 'doctors' });
+  assert.deepEqual(by.opens.control, { kind: 'date' });
+  assert.deepEqual(by.photo.control, { kind: 'image' });
+  assert.deepEqual(by.clinics.control, { kind: 'list', item: { kind: 'entry', collection: 'clinics' } });
+});
+
+test('typed values: what the reader cannot settle stays code, and a local type of the same name wins', () => {
+  const by = Object.fromEntries(
+    read(
+      [
+        'interface Props<C extends string = "clinics"> {',
+        '  generic: CollectionEntry<C>;',
+        '  either: CollectionEntry<"a" | "b">;',
+        '  bare: CollectionEntry;',
+        '  dated: Date<string>;',
+        '  doctor: Doctor;',
+        '}',
+      ].join('\n'),
+    ).props.map((entry) => [entry.name, entry]),
+  );
+  for (const name of ['generic', 'either', 'bare', 'dated', 'doctor']) {
+    assert.deepEqual(by[name].control, { kind: 'code', reason: 'unrecognized' }, name);
   }
-  assert.equal(beyond.kind, 'list');
-  assert.deepEqual(beyond.item, { kind: 'code', reason: 'nestingDepth' });
+  // A component's own `Date` interface is its own type, read as one.
+  const own = prop('interface Date { day: number }\ninterface Props { when: Date }', 'when');
+  assert.equal(own.control.kind, 'group');
+});
+
+test('typed values: a model with a malformed entry is refused by the parser', () => {
+  const { parsePropModel } = require('#dist/shared/properties/propModel.js');
+  const model = read('interface Props { clinic: CollectionEntry<"clinics"> }');
+  const broken = JSON.parse(JSON.stringify(model));
+  broken.props[0].control.collection = "clinics'); alert(1); ('";
+  assert.throws(() => parsePropModel(broken), /expected a collection name/);
+  broken.props[0].control.collection = '';
+  assert.throws(() => parsePropModel(broken), /expected a collection name/);
+  assert.deepEqual(parsePropModel(JSON.parse(JSON.stringify(model))).props[0].control, { kind: 'entry', collection: 'clinics' });
 });

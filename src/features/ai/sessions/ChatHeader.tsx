@@ -1,10 +1,12 @@
-// The panel's header. On the list it reads "Chats" with the filter button and "+". In an open chat it is the way
+// The panel's header. On the list it reads "Chats" with the filter button, a "⋯" menu (which can open an earlier
+// Claude Code session, drawn here as a dialog) and "+". In an open chat it is the way
 // back to the list, the chat's title (double click renames it in place), a "⋯" menu with the same actions as
 // the row's menu (letters included) and "+". Archiving or deleting the open chat returns to the list: the store
 // does that, so the header only asks.
 // The buttons sit together at the end: the filter, the "⋯" menu, then "+". The window's own controls (expand to
 // fill the editor, pop out) are rows in that menu, on the list as in an open chat. In the split layout the list is
 // always beside the chat, so there is no way back to show and the filter moves into the list's own search row.
+import { BillingChip } from '../BillingChip';
 import { useEffect, useState } from 'react';
 import type { ChatSummary } from '../../../../shared/properties/ai/chatModel';
 import type { Translator } from '../../../lib/i18n/localeContext';
@@ -14,7 +16,6 @@ import {
   ChevronLeftIcon,
   CollapseVerticalIcon,
   ExpandVerticalIcon,
-  LayoutIcon,
   MaximizeIcon,
   MinimizeIcon,
   MoreIcon,
@@ -29,6 +30,7 @@ import { collapseAllItems, expandAllItems } from '../transcript/transcriptUi';
 import { RenameField } from './RenameField';
 import { useListMenuEntries } from './listMenu';
 import { AgentChoicesDialog } from '../AgentChoices';
+import { EarlierSessionsDialog } from '../earlierSessions/EarlierSessionsDialog';
 import { SessionsFilter } from './SessionsFilter';
 import { CHAT_TITLE_CHARS_MAX } from './sessionsModel';
 import { TipButton } from './TipButton';
@@ -57,10 +59,12 @@ export interface ChatHeaderProps {
 export function ChatHeader({ chat, layout = 'stacked', expansion, windowToggle }: ChatHeaderProps) {
   const translate = useTranslate();
   const windowEntries = panelWindowEntries(expansion, windowToggle, translate);
-  const listEntries = useListMenuEntries(windowEntries);
+  const [choosingEarlier, setChoosingEarlier] = useState(false);
+  const listEntries = useListMenuEntries(windowEntries, { openEarlierSession: () => setChoosingEarlier(true) });
   // One button per registered mode (comment pins, and any other) sits before "+", on the list as in a chat.
   const trailing = (
     <>
+      <BillingChip />
       <ModeButtons />
       <TipButton label={translate('ai.sessions.newChat')} onClick={() => void newChat(preferredAgent())}>
         <PlusIcon size={14} />
@@ -74,6 +78,7 @@ export function ChatHeader({ chat, layout = 'stacked', expansion, windowToggle }
         {layout === 'stacked' && <SessionsFilter />}
         <PanelMenu entries={listEntries} />
         {trailing}
+        {choosingEarlier && <EarlierSessionsDialog onClose={() => setChoosingEarlier(false)} />}
       </div>
     );
   }
@@ -122,7 +127,7 @@ function panelWindowEntries(expansion: PanelExpansion | undefined, windowToggle:
       kind: 'item',
       id: 'expand-panel',
       label: translate(expansion.expanded ? 'ai.panel.collapse' : 'ai.panel.expand'),
-      icon: <LayoutIcon size={14} />,
+      icon: expansion.expanded ? <MinimizeIcon size={14} /> : <MaximizeIcon size={14} />,
       onSelect: expansion.onToggle,
     });
   }
@@ -169,7 +174,7 @@ function OpenChatTitle({ chat, windowEntries }: { readonly chat: ChatSummary; re
   }
   return (
     <>
-      <h2 title={translate('ai.sessions.renameHint', { title: chat.title })} onDoubleClick={() => setRenaming(true)}>
+      <h2 data-tooltip={translate('ai.sessions.renameHint', { title: chat.title })} onDoubleClick={() => setRenaming(true)}>
         {chat.title}
       </h2>
       <TipButton buttonRef={trigger.ref} label={translate('ai.sessions.chatActions')} menu={{ open: trigger.open }} onClick={trigger.toggle}>

@@ -363,22 +363,6 @@ export function finishedTasks(items: readonly TranscriptItem[], options: { reado
 export const LONG_MESSAGE_LINES = 40;
 export const LONG_MESSAGE_CHARS = 4000;
 
-export function isLongMessage(text: string): boolean {
-  if (text.length > LONG_MESSAGE_CHARS) {
-    return true;
-  }
-  let lines = 1;
-  for (let index = 0; index < text.length; index += 1) {
-    if (text.charCodeAt(index) === 10) {
-      lines += 1;
-      if (lines > LONG_MESSAGE_LINES) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 /** Tool output is drawn in full only on request: a preview of this many characters first. */
 export const OUTPUT_PREVIEW_CHARS = 6000;
 

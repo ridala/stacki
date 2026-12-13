@@ -1,12 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { MAX_SOURCE, string } from '../../shared/validation';
+import { PLATFORM_LIMITS } from '../../../vendor/stacki/shared/core/limits';
 
-// Stacki's synchronous CSS engine operates only on this request's bounded snapshot.
+// Stacki's synchronous CSS engine operates only on this request's snapshot.
 // It cannot touch disk; validated changes are committed through Studio's rooms.
 export const VARIABLE_ROOT = '/studio';
-// The whole snapshot's bound, which one file in it cannot pass.
-const SNAPSHOT_FILE_CHARS_MAX = 32_000_000;
 export const MAIN_LIMITS = { cssVariableFileBytesMax: MAX_SOURCE };
 const workspace = new AsyncLocalStorage<Map<string, string>>();
 export function withVariableWorkspace<T>(files: Map<string, string>, run: () => T): T {
@@ -36,7 +35,7 @@ export function writeProjectText(absolute: string, text: string) {
   if (!files().has(file)) {
     throw new Error('Variables can only edit existing project source');
   }
-  files().set(file, string(text, SNAPSHOT_FILE_CHARS_MAX));
+  files().set(file, string(text, PLATFORM_LIMITS.stringUnitsMax));
 }
 export interface VariableEntry {
   readonly name: string;
@@ -66,3 +65,32 @@ export const variableFiles = {
   readdirSync,
   statSync: (absolute: string) => ({ size: Buffer.byteLength(readFileSync(absolute, 'utf8')) }),
 };
+
+export interface ImportedStylesheet {
+  readonly kind: 'workspace' | 'library';
+  readonly absolutePath: string;
+  readonly rel: string;
+  readonly displayName: string;
+  readonly importerRel: string;
+}
+
+export interface LibrarySourceMatch {
+  readonly absolutePath: string;
+  readonly importerRel: string;
+}
+
+export function isLibraryVariableFile(file: string): boolean {
+  return file.startsWith('library:');
+}
+
+export function discoverImportedStylesheets(_projectPath: string, _localStylesheets: readonly string[]): readonly ImportedStylesheet[] {
+  return [];
+}
+
+export function resolveEditableVariableFile(projectPath: string, file: string): string | undefined {
+  return isLibraryVariableFile(file) ? undefined : path.resolve(projectPath, file);
+}
+
+export function resolveLibrarySourceFile(_projectPath: string, _localStylesheets: readonly string[], _file: string): LibrarySourceMatch | undefined {
+  return undefined;
+}

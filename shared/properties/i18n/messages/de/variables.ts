@@ -59,6 +59,9 @@ export const messages = {
   'variables.panel.allFiles': 'Alle Dateien',
   'variables.panel.cssVariables': 'CSS-Variablen',
   'variables.panel.empty': 'Keine benutzerdefinierten CSS-Eigenschaften in den Stylesheets oder {tag}-Tags dieses Projekts gefunden.',
+  'variables.panel.view': 'Dateiansicht',
+  'variables.panel.viewList': 'Liste',
+  'variables.panel.viewTree': 'Baum',
   'variables.saved': 'Gespeichert',
   'variables.scope.page': 'Diese Seite',
   'variables.scope.pageDetail': 'In einem {tag} dieser Seite deklariert, gilt also nur auf dieser Seite.',
@@ -89,4 +92,10 @@ export const messages = {
   'variables.undo.variable': 'die Variable', // review
   'variables.visibility.blocked': 'Variablenvorschläge werden nicht gefiltert: {detail} Ausblenden ist pausiert, damit diese Datei nicht überschrieben wird.',
   'variables.visibility.saveFailed': 'Ausgeblendete Variablen konnten nicht gespeichert werden: {detail}',
+  'variables.error.libraryReadOnly': 'Standardstile der Bibliothek sind schreibgeschützt. Bearbeite einen Wert, um eine lokale Überschreibung zu speichern.',
+  'variables.source.library': 'Standards',
+  'variables.source.libraryDetail':
+    'Standardwerte dieser Bibliothek. Durch Bearbeiten wird eine lokale Überschreibung im Stylesheet gespeichert, ohne node_modules zu ändern.',
+  'variables.source.workspace': 'Geteilt',
+  'variables.source.workspaceDetail': 'Aus einem gemeinsamen Workspace-Paket importiert.',
 } as const satisfies CatalogOf<MessageKey>;

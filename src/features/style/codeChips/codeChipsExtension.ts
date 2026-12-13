@@ -11,7 +11,8 @@ import { ClockIcon } from '../TransitionsRow';
 import { FilterGlyph } from '../TransformsRow';
 import { transformTypeIcon } from '../transformIcons';
 import { centralIcon } from '../../../ui/central/CentralIcon';
-import { add as centralAdd, layers as centralLayers, listMenu as centralListMenu } from '../../../ui/central/centralGeometry';
+import { add as centralAdd, layers as centralLayers, more as centralMore } from '../../../ui/central/centralGeometry';
+import { keywordValueName } from '../keywordIcons';
 import { keywordOption, type KeywordPropertyName } from './keywordOptions';
 import { referenceChip } from '../VariableConnect';
 import { BOX_SHADOW_PREVIEW_CHECKERBOARD } from '../BoxShadowsRow';
@@ -32,7 +33,7 @@ import './codeChips.css';
 //   variable the project has and the caret is not inside it (chipTyping.ts). The range is atomic,
 //   so the caret steps over it and a delete takes it whole, and it is only drawn: the document, a copy
 //   (CodeMirror copies the document's text, never the drawing) and every save are the text as written;
-// - an easing, a clip-path, a shadow layer, a gradient, a colour and a layered property's whole list
+// - an easing, a clip-path, a shadow layer, a gradient, a color and a layered property's whole list
 //   get a small preview in front of the value, and the value itself stays plain, editable text;
 // - a value still to be written gets a create chip (a plus) where it goes, so a designer can make one
 //   without knowing how to write it. A write to it inserts the value, with a space after the colon
@@ -339,7 +340,9 @@ function glyphMarkup(key: string, render: () => string): string {
 // The Central icons a chip draws, as static markup (see glyphMarkup).
 const AddGlyph = centralIcon(centralAdd);
 const LayersGlyph = centralIcon(centralLayers);
-const KeywordGlyph = centralIcon(centralListMenu);
+// A keyword the panel names only in words (white-space: nowrap) draws the neutral "more" dots: no
+// keyword's own icon, so it never reads as a value it is not (the list glyph was cursor: context-menu's).
+const KeywordGlyph = centralIcon(centralMore);
 function iconMarkup(key: string, icon: ComponentType): string {
   return glyphMarkup(key, () => renderToStaticMarkup(createElement(icon)));
 }
@@ -381,7 +384,7 @@ function chipFace(chip: CssValueChip, context: DrawContext): ChipFace {
     case 'gradient':
       return { key: `gradient|${chip.value}`, label: translate('style.backgroundLayerEditor.gradient'), build: () => swatchChip(chip.value) };
     case 'color': {
-      // A custom property's colour is painted as the page computes that variable on `:root`
+      // A custom property's color is painted as the page computes that variable on `:root`
       // (rootColors.ts), once it has answered; until then, and without a canvas, as written.
       const paint = chip.variable === undefined ? chip.value : (rootColorNow(`var(${chip.variable})`) ?? chip.value);
       return { key: `color|${paint}`, label: chipLabel(chip, translate), build: () => swatchChip(`linear-gradient(${paint}, ${paint})`) };
@@ -403,8 +406,9 @@ function chipFace(chip: CssValueChip, context: DrawContext): ChipFace {
   }
 }
 
-// A keyword chip's glyph: the panel's icon for the current value (text-align: center's centred lines),
-// or a generic list glyph for a value the panel names only in words (display: flex).
+// A keyword chip's glyph: the panel's icon for the current value (text-align: center's centred lines,
+// display: none's crossed-out eye, keywordIcons.tsx), or the neutral glyph for a value the panel names
+// only in words (white-space: nowrap).
 function keywordMarkup(property: KeywordPropertyName, value: string, translate: Translator): string {
   const icon = keywordOption(property, value, translate)?.icon;
   if (icon === undefined || icon === null) {
@@ -453,14 +457,26 @@ export function chipLabel(chip: Exclude<CssValueChip, { kind: 'variable' }>, tra
     case 'layers':
       return layersLabel(chip.property, translate);
     case 'keyword':
-      // The CSS property itself, as the panel's control is captioned by the property it sets.
-      return chip.property;
+      return keywordChipLabel(chip.property, chip.value, translate);
     default: {
       const exhaustive: never = chip;
       // Never hand an unknown value on as if it were a face, a glyph or a name: fail loudly.
       throw new Error(`Assertion failed: code chips: unknown chip ${JSON.stringify(exhaustive)}`);
     }
   }
+}
+
+// A keyword chip names its value in plain words, then the declaration as written: "Hidden (display:
+// none)". A value with no plain name of its own is named as the panel's option names it. A create chip
+// (no value yet) is captioned by the property it sets, as the panel's control is.
+function keywordChipLabel(property: KeywordPropertyName, value: string, translate: Translator): string {
+  const written = value.trim();
+  if (written.length === 0) {
+    return property;
+  }
+  assert(!written.includes(';'), 'keywordChipLabel: a keyword is one value, never a declaration');
+  const name = keywordValueName(property, written, translate) ?? keywordOption(property, written, translate)?.text ?? written;
+  return translate('style.keywordIcons.chipLabel', { name, property, value: written });
 }
 
 function layersLabel(property: LayeredProperty, translate: Translator): string {
@@ -503,7 +519,7 @@ function iconChip(modifier: string, glyph: string): HTMLElement {
   return element;
 }
 
-// A swatch painted with the value itself, over the checkerboard a translucent colour needs, as the
+// A swatch painted with the value itself, over the checkerboard a translucent color needs, as the
 // panel's layer rows draw it. Set through the style object, so a value is never parsed as markup.
 function swatchChip(paint: string): HTMLElement {
   const element = document.createElement('span');
@@ -531,8 +547,17 @@ class ChipWidget extends WidgetType {
     element.dataset['codeChip'] = this.chip.kind;
     element.setAttribute('role', 'button');
     element.setAttribute('aria-label', this.face.label);
-    if (!element.hasAttribute('title')) {
-      element.title = this.face.label;
+    // Reachable without a pointer: Tab lands on the chip, Enter or Space opens it as a press does.
+    element.tabIndex = 0;
+    element.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.press(view, element);
+      }
+    });
+    if (!element.hasAttribute('data-tooltip')) {
+      element.dataset['tooltip'] = this.face.label;
     }
     // A press opens the chip's editor and leaves the caret and the selection where they were.
     element.addEventListener('mousedown', (event) => {

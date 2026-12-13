@@ -46,15 +46,32 @@ export function parseCanvasTextOverlay(input: unknown): CanvasTextOverlayEvent |
 export interface CanvasTextFocus {
   readonly type: 'avb:text-focus';
   readonly paths: readonly string[];
+  /** The selected copy of the node, for one in a loop: the same number the selection outline is drawn on. Undefined means every copy. */
+  readonly occurrence?: number;
 }
 
-// A selection is never deeper than this; a longer list is not a selection.
-export const CANVAS_FOCUS_PATHS_MAX = 256;
+// A copy's number is its place among a node's copies on the page.
+function isCopyIndex(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
 
-export function canvasTextFocus(paths: readonly string[]): CanvasTextFocus {
-  assert(paths.length <= CANVAS_FOCUS_PATHS_MAX, 'Canvas text focus stays within its bound');
+// The copy the frame marks text in, given the copy the selection outline is drawn on. A selection that names no copy (a pick in
+// the Navigator or the layers panel, which has no click on the page to number) is still drawn on the first copy
+// (`boxes[selOcc ?? 0]`), so the text marks follow it. Sending `undefined` instead meant "every copy" and dashed the text of
+// every copy of a looped instance. A node with a single copy ignores the number, so the default costs nothing there.
+export function textFocusCopy(selectedOccurrence: number | undefined): number {
+  const copy = selectedOccurrence ?? 0;
+  assert(isCopyIndex(copy), 'Canvas text focus names a whole copy from the first');
+  return copy;
+}
+
+export function canvasTextFocus(paths: readonly string[], occurrence?: number): CanvasTextFocus {
   assert(!paths.includes(''), 'Canvas text focus names real paths');
-  return { type: 'avb:text-focus', paths };
+  if (occurrence === undefined) {
+    return { type: 'avb:text-focus', paths };
+  }
+  assert(isCopyIndex(occurrence), 'Canvas text focus names a whole copy from the first');
+  return { type: 'avb:text-focus', paths, occurrence };
 }
 
 export function parseCanvasTextFocus(input: unknown): CanvasTextFocus | undefined {
@@ -63,10 +80,15 @@ export function parseCanvasTextFocus(input: unknown): CanvasTextFocus | undefine
     return undefined;
   }
   const paths = list(pathText)(data['paths']);
-  if (paths.length > CANVAS_FOCUS_PATHS_MAX) {
-    throw new Error('Canvas text focus exceeds limit');
+  const focus = { type: 'avb:text-focus', paths: paths.filter((path) => path !== '') } as const;
+  const occurrence = data['occurrence'];
+  if (occurrence === undefined) {
+    return focus;
   }
-  return { type: 'avb:text-focus', paths: paths.filter((path) => path !== '') };
+  if (!isCopyIndex(occurrence)) {
+    throw new Error('Canvas text focus names no copy');
+  }
+  return { ...focus, occurrence };
 }
 
 export function parseCanvasTextClose(input: unknown) {

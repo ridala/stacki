@@ -1,7 +1,8 @@
+import { templateEntryName } from '../features/props/linkEntries';
 import { useTranslate } from '../lib/i18n/useTranslate';
 import { ErrorToast } from '../ui/ErrorToast';
 interface DynamicPickerProps {
-  readonly entries: readonly { readonly label: string }[];
+  readonly entries: readonly { readonly route: string; readonly label: string; readonly props?: unknown }[];
   readonly index: number;
   readonly onPick: (index: number) => void;
   readonly error?: string | undefined;
@@ -33,20 +34,20 @@ export default function DynamicPicker({ entries, index, onPick, error, pattern }
   }
   if (!entries.length) {
     return (
-      <span className="route-chip" title={translate('shell.dynamicPicker.noPathsTitle', { pattern })}>
+      <span className="route-chip" data-tooltip={translate('shell.dynamicPicker.noPathsTitle', { pattern })}>
         {translate('shell.dynamicPicker.noPaths')}
       </span>
     );
   }
   return (
-    <span className="route-picker" title={translate('shell.dynamicPicker.title')}>
+    <span className="route-picker" data-tooltip={translate('shell.dynamicPicker.title')} aria-label={translate('shell.dynamicPicker.title')}>
       <Dropdown
         className="route-dd collection"
         menuClassName="route-menu collection"
         value={String(index)}
         options={entries.map((entry, i) => ({
           value: String(i),
-          label: entry.label,
+          label: templateEntryName(pattern, entry, translate),
           icon: <FileIcon size={12} />,
         }))}
         onChange={(value: string) => onPick(Number(value))}

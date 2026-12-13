@@ -15,7 +15,7 @@ import path from 'node:path';
 
 import { assert } from '../../shared/core/assert';
 import { toArray, toRecord } from '../../shared/core/record';
-import { REMOTE_SCHEMA_LIMITS, type RemoteOption, type RemoteSchemaField, type RemoteType } from '../../shared/properties/cmsRemoteSchema';
+import { type RemoteOption, type RemoteSchemaField, type RemoteType } from '../../shared/properties/cmsRemoteSchema';
 import type { Entry } from './contentEntries';
 
 /** One collection's entries, as the inference reads them. */
@@ -41,6 +41,11 @@ export function withInferredReferences(
     if (scalar === undefined) {
       return field;
     }
+    // A field whose value is each entry's own id (a CSV source's page address, a JSON `slug`) names the entry
+    // itself: it is its address, not a reference to another entry, and stays text.
+    if (namesItself(own.entries, field.name)) {
+      return field;
+    }
     const values = fieldValues(own.entries, field.name);
     const options = values.length === 0 ? undefined : targetOptions(values, collections);
     if (options === undefined) {
@@ -52,6 +57,14 @@ export function withInferredReferences(
   });
   assert(inferred.length === fields.length, 'Inference changes fields, never their number');
   return inferred;
+}
+
+// Whether every entry holds its own id in the field (and there is at least one entry to say so).
+function namesItself(entries: readonly Entry[], name: string): boolean {
+  if (entries.length === 0) {
+    return false;
+  }
+  return entries.every((entry) => toRecord(entry.data)?.[name] === entry.id);
 }
 
 // A free-text string, or a list of them: the shapes an undeclared reference takes.
@@ -84,9 +97,6 @@ function fieldValues(entries: readonly Entry[], name: string): readonly string[]
 // The one collection whose records every value names, by entry id or by `_id`, as options.
 function targetOptions(values: readonly string[], collections: readonly RecordCollection[]): readonly RemoteOption[] | undefined {
   for (const collection of collections) {
-    if (collection.entries.length > REMOTE_SCHEMA_LIMITS.optionsMax) {
-      continue;
-    }
     for (const key of KEYS) {
       const named = new Set(collection.entries.map(key).filter(isString));
       if (values.every((value) => named.has(value))) {

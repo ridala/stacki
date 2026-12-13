@@ -58,6 +58,9 @@ export const messages = {
   'variables.panel.allFiles': 'Alle bestanden',
   'variables.panel.cssVariables': 'CSS-variabelen',
   'variables.panel.empty': 'Geen CSS custom properties gevonden in de stylesheets of {tag}-tags van dit project.',
+  'variables.panel.view': 'Bestandsweergave',
+  'variables.panel.viewList': 'Lijst',
+  'variables.panel.viewTree': 'Boom',
   'variables.saved': 'Opgeslagen',
   'variables.scope.page': 'Deze pagina',
   'variables.scope.pageDetail': 'Gedeclareerd in een {tag} op deze pagina, dus geldt alleen op deze pagina.',
@@ -87,4 +90,10 @@ export const messages = {
   'variables.undo.variable': 'de variabele',
   'variables.visibility.blocked': 'Variabelesuggesties worden niet gefilterd: {detail} Verbergen is gepauzeerd zodat dat bestand niet wordt overschreven.',
   'variables.visibility.saveFailed': 'Kon niet opslaan welke variabelen verborgen zijn: {detail}',
+  'variables.error.libraryReadOnly': 'Standaardstijlen van de bibliotheek zijn alleen-lezen. Bewerk een waarde om een lokale overschrijving op te slaan.',
+  'variables.source.library': 'Standaard',
+  'variables.source.libraryDetail':
+    'Standaardwaarden van deze bibliotheek. Bij bewerken wordt een lokale overschrijving in je stylesheet opgeslagen zonder node_modules te wijzigen.',
+  'variables.source.workspace': 'Gedeeld',
+  'variables.source.workspaceDetail': 'Geïmporteerd uit een gedeeld workspace-pakket.',
 } as const satisfies CatalogOf<MessageKey>;

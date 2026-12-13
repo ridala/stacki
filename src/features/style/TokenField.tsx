@@ -11,6 +11,7 @@ import { caretOffset, highlightCss, setCaretOffset, stepNumberAt, stepSize } fro
 import { isHTMLElementInDocument } from './model/dom';
 import { commitTokenFieldInPlace } from './model/commitStyleInPlace';
 import { assert } from '../../../shared/core/assert';
+import { LIMITS } from '../../../shared/core/limits';
 import { caretPlacementAt, placeCaret } from './tokenFieldCaret';
 import { EMPTY_FIELD_HISTORY, type FieldHistory, type FieldSnapshot, recordEdit, redoStep, undoStep } from './tokenFieldHistory';
 import { chipSource, type PastedLineBreaks, pastedSegments, pastedText, selectedSource, selectionRangeIn } from './tokenFieldClipboard';
@@ -25,7 +26,7 @@ import { chipSource, type PastedLineBreaks, pastedSegments, pastedText, selected
 // onFocus guard and onBlur commit still fire.
 
 // Per-type glyphs as HTML strings (contentEditable can't take React children). Size
-// covers most length fields; Color covers colour props. Others fall back to Size.
+// covers most length fields; Color covers color props. Others fall back to Size.
 const TOKEN_GLYPH_ICONS = {
   Color: centralIcon(centralDroplet),
   FontFamily: centralIcon(centralFont),
@@ -50,6 +51,13 @@ export function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// For text inside a double-quoted attribute, where a quote would end the value:
+// `var(--font, "Inter")` has to be read back whole. Kept apart from escapeHtml,
+// whose output paint() compares with innerHTML, which leaves quotes in text bare.
+function escapeAttribute(text: string): string {
+  return escapeHtml(text).replace(/"/g, '&quot;');
+}
+
 // One variable in the field, as it is drawn and as it is written back. `value` is
 // what the variable is declared as, when the catalog knows it: the chip's tooltip.
 export type Chip = { text: string; name: string; type: string; value?: string };
@@ -64,7 +72,7 @@ export const chipKey = (chips: Chip[]): string => chips.map((chip) => `${chip.te
 export function tokenChipHtml(chip: Chip): string {
   return (
     '<span class="embed-editor_varconnect-token" contenteditable="false" data-chip="1" ' +
-    `data-binding="${escapeHtml(chip.text)}"${chipTitle(chip)}>` +
+    `data-binding="${escapeAttribute(chip.text)}"${chipTitle(chip)}>` +
     `<span class="embed-editor_varconnect-token-icon">${tokenGlyph(chip.type)}</span>` +
     `<span class="embed-editor_varconnect-token-name">${escapeHtml(chip.name)}</span>` +
     '</span>'
@@ -76,8 +84,7 @@ function chipTitle(chip: Chip): string {
   if (chip.value === undefined || chip.value === '') {
     return '';
   }
-  const quoted = (text: string): string => escapeHtml(text).replace(/"/g, '&quot;');
-  return ` data-value="${quoted(chip.value)}" title="${quoted(`${chip.name}: ${chip.value}`)}"`;
+  return ` data-value="${escapeAttribute(chip.value)}" data-tooltip="${escapeAttribute(`${chip.name}: ${chip.value}`)}"`;
 }
 
 // Value → contentEditable HTML: literal text, the chip in place of the variable, more
@@ -112,7 +119,7 @@ export function buildTokenHtml(value: string, chips: Chip[], code = false): stri
 }
 
 // The text between two chips. A run that is only whitespace is a gap, drawn
-// plain whether or not the field colours code, so it is always the one
+// plain whether or not the field colors code, so it is always the one
 // `spaceRun` element below; anything else is written as the field writes text.
 function runHtml(text: string, write: (text: string) => string): string {
   if (text !== '' && text.trim() === '') {
@@ -140,20 +147,15 @@ export function spaceRun(html: string): string {
 }
 
 // The field's text with the chip standing in as a single character — what the
-// colouring is recomputed from, and what the caret offsets below count. The
+// coloring is recomputed from, and what the caret offsets below count. The
 // zero-width spaces buildTokenHtml adds are text like any other, so they stay:
 // dropping them here would shift every offset after the chip.
 export const CHIP_MARK = '\u0000';
 
-// How deep the field's markup is read. contentEditable nests typed text a level or
-// two inside the spans it inserts; pasted markup can nest further, and anything
-// nested past this bound is left unread rather than recursed into without end.
-export const TOKEN_FIELD_LIMITS = { nestingDepthMax: 64, chipsMax: 256 } as const;
-
 export function fieldText(root: HTMLElement): string {
   let out = '';
   const walk = (node: Node, depth: number) => {
-    if (depth > TOKEN_FIELD_LIMITS.nestingDepthMax) {
+    if (depth > LIMITS.treeDepthMax) {
       return;
     }
     node.childNodes.forEach((child) => {
@@ -218,7 +220,7 @@ export function serializeTokens(root: HTMLElement, bare: string, varForm: string
   // inserts, so a flat childNodes pass could miss the chip (and capture its visible
   // label instead of the binding). A chip is atomic — record it, never descend into it.
   const walk = (node: Node, depth: number) => {
-    if (depth > TOKEN_FIELD_LIMITS.nestingDepthMax) {
+    if (depth > LIMITS.treeDepthMax) {
       return;
     }
     node.childNodes.forEach((child) => {
@@ -277,7 +279,6 @@ export function jumpCaretPastChip(root: HTMLElement, direction: 'left' | 'right'
     return false;
   }
   const chips = [...root.querySelectorAll<HTMLElement>('[data-chip]')];
-  assert(chips.length <= TOKEN_FIELD_LIMITS.chipsMax, 'jumpCaretPastChip: the field holds a bounded number of chips');
   const { startContainer: node, startOffset: off } = selection.getRangeAt(0);
   const place = (target: Node, offset: number) => {
     const range = document.createRange();
@@ -319,7 +320,6 @@ export function settleCaretAfterChips(root: HTMLElement): boolean {
     return false;
   }
   const chips = [...root.querySelectorAll<HTMLElement>('[data-chip]')];
-  assert(chips.length <= TOKEN_FIELD_LIMITS.chipsMax, 'settleCaretAfterChips: the field holds a bounded number of chips');
   const last = chips[chips.length - 1];
   assert(last !== undefined, 'settleCaretAfterChips: a chip-only field has a chip');
   const slot = slotBeside(last, 'after');
@@ -341,7 +341,6 @@ export function chipBesideCaret(root: HTMLElement, key: 'Backspace' | 'Delete'):
     return undefined;
   }
   const chips = [...root.querySelectorAll<HTMLElement>('[data-chip]')];
-  assert(chips.length <= TOKEN_FIELD_LIMITS.chipsMax, 'chipBesideCaret: the field holds a bounded number of chips');
   const side = key === 'Backspace' ? 'after' : 'before';
   return chips.find((chip) => caretBesideChip(chip, node, offset, side));
 }
@@ -356,7 +355,7 @@ export function removeChip(root: HTMLElement, chip: HTMLElement): void {
   assert(root.querySelectorAll('[data-chip]').length === before - 1, 'removeChip: exactly one chip went');
 }
 
-// The text node a caret on `side` of `chip` sits in. A neighbour may be a coloured run, or
+// The text node a caret on `side` of `chip` sits in. A neighbour may be a colored run, or
 // the `.cx-space` element a gap is drawn in, whose text node holds the caret: the element
 // itself never does. Where no text is there (a chip welded to another chip, or to the end
 // of the field) a zero-width slot is added, which the serializer strips; browsers will not
@@ -402,10 +401,10 @@ function caretBesideChip(chip: HTMLElement, node: Node, offset: number, side: 'b
 }
 
 // The innermost node at one end of `node`: itself when it holds nothing further in.
-// Bounded by the depth the field's markup is read to (TOKEN_FIELD_LIMITS).
+// Bounded by the deepest tree the browser's parser builds.
 function edgeTextNode(node: ChildNode | undefined, end: 'start' | 'end'): ChildNode | undefined {
   let current = node;
-  for (let depth = 0; current !== undefined && depth < TOKEN_FIELD_LIMITS.nestingDepthMax; depth += 1) {
+  for (let depth = 0; current !== undefined && depth < LIMITS.treeDepthMax; depth += 1) {
     const inner = end === 'start' ? current.firstChild : current.lastChild;
     if (inner === null) {
       return current;
@@ -469,7 +468,7 @@ export function TokenField({
     } else {
       insertSource(element, edit.text, chipOf);
     }
-    // The field's own input path re-colours and reports it, and the wrapper reads the caret.
+    // The field's own input path re-colors and reports it, and the wrapper reads the caret.
     element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: CLIPBOARD_INPUT_TYPES[edit.kind] }));
   };
   return (
@@ -501,7 +500,7 @@ export function TokenField({
         // has to move with the keystroke or it is telling you about the value
         // you had a moment ago.
         report(element);
-        // Re-colour what was just typed. The browser has already put the
+        // Re-color what was just typed. The browser has already put the
         // characters in; this replaces the markup around them and puts the
         // caret back where it was, counted in characters rather than nodes.
         if (!code) {
@@ -770,7 +769,7 @@ export type TokenFieldProps = {
   chipOf: (reference: string) => Chip;
   /** What a paste or drop does with line breaks: kept in a multi-line editor, joined in a one-line field. */
   lineBreaks: PastedLineBreaks;
-  /** Treat the value as code: colour it as it is typed, and let the arrow keys
+  /** Treat the value as code: color it as it is typed, and let the arrow keys
    *  step the number the caret is in. */
   code?: boolean;
   /** Floor for arrow-stepping, when the property has one (padding at 0). */
@@ -911,9 +910,6 @@ export function codeKeyEdit(
 const NUMBER_WITH_UNIT = /^[-+]?(?:\d+\.?\d*|\.\d+)[a-zA-Z%]*/;
 const IDENTIFIER = /^-{0,2}[A-Za-z_][\w-]*/;
 
-// How far a scan for a matching bracket looks. A value longer than this is not one typed by hand.
-const BRACKET_SCAN_MAX = 4_096;
-
 // The token right after the caret that a typed `(` wraps: a chip (one mark), a function call
 // (`var(--a)`, `min(1px, 2px)`: through its matching bracket), a number with its unit, or a bare
 // identifier. Empty when what follows is a space, an operator, a comma, a `)` or the end.
@@ -937,8 +933,7 @@ function wrappedToken(rest: string): string {
 function matchingBracket(text: string, open: number): number | undefined {
   assert(text[open] === '(', 'matchingBracket: starts at an open bracket');
   let depth = 0;
-  const limit = Math.min(text.length, open + BRACKET_SCAN_MAX);
-  for (let index = open; index < limit; index++) {
+  for (let index = open; index < text.length; index++) {
     if (text[index] === '(') {
       depth += 1;
     } else if (text[index] === ')') {
@@ -955,7 +950,7 @@ function matchingBracket(text: string, open: number): number | undefined {
 function insideLiteral(text: string, at: number): boolean {
   let quote: string | undefined;
   let url = false;
-  for (let index = Math.max(0, at - BRACKET_SCAN_MAX); index < at; index++) {
+  for (let index = 0; index < at; index++) {
     const ch = text[index];
     if (quote !== undefined) {
       if (ch === '\\') {
@@ -979,8 +974,7 @@ function insideLiteral(text: string, at: number): boolean {
 // More `)` than `(` in the text: a closer is already waiting, so a new `(` must not bring its own.
 function hasSurplusCloser(text: string): boolean {
   let balance = 0;
-  const limit = Math.min(text.length, BRACKET_SCAN_MAX);
-  for (let index = 0; index < limit; index++) {
+  for (let index = 0; index < text.length; index++) {
     if (text[index] === '(') {
       balance += 1;
     } else if (text[index] === ')') {

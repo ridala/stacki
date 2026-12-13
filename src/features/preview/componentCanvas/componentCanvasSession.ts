@@ -21,8 +21,8 @@ export interface CanvasOpen {
   /**
    * Where edits go: a frame key (`` for all frames, a split value's, a group's, or the selected frame's own). The Settings
    * panel's preview values have their own choice; Frame settings has one for the size, background and layout, which on
-   * the canvas root is PROJECT_SCOPE or COMPONENT_SCOPE, for its background and classes. Both start at the frame (this
-   * component for the root).
+   * the canvas root is PROJECT_SCOPE or COMPONENT_SCOPE, for its background and classes. The preview values start at
+   * the frame, Frame settings at all frames (this component for the root).
    */
   readonly scopes: CanvasScopes;
   /** The scope the canvas root's settings are at: this component's, until the person picks every component's. */
@@ -50,7 +50,9 @@ export interface CanvasOpen {
 }
 
 export interface CanvasResizing {
+  /** The box being dragged: a frame's key, or a group's where `kind` says so. */
   readonly frame: string;
+  readonly kind: 'frame' | 'group';
   readonly width: FrameLength | undefined;
   readonly height: FrameLength | undefined;
 }
@@ -65,6 +67,15 @@ export type CanvasSection = keyof CanvasScopes;
 
 /** What is selected on the canvas page while a frame is the subject (CanvasOpen.picked). */
 export type CanvasPick = { readonly kind: 'component' } | { readonly kind: 'box' } | { readonly kind: 'group'; readonly key: string };
+
+/**
+ * Whether Frame settings (a frame's size, background and layout) are offered: for a selected box (a frame's or a
+ * group's) and the canvas root, never while the component inside a frame is selected, which is the component's own
+ * (its preview values are the Settings panel's). The popover, its edits and the canvas's resize edges all follow this.
+ */
+export function frameSettingsShown(current: Pick<CanvasOpen, 'subject' | 'picked'>): boolean {
+  return current.subject === 'root' || current.picked.kind !== 'component';
+}
 
 /** A box on the canvas page: a frame's (around its instance) or a group's (around the frames that share its values). */
 export interface CanvasBox {
@@ -99,7 +110,7 @@ export type CanvasZoom = 'in' | 'out' | 'reset' | 'fit';
 
 /**
  * How an edit is saved: `settled` a moment after the last change, as every edit is; `live`, one of a stream a drag
- * makes (a colour picker), drawn on the canvas at once and saved only once the stream ends (the settled edit that
+ * makes (a color picker), drawn on the canvas at once and saved only once the stream ends (the settled edit that
  * closes it), or long after its last change if none does.
  */
 export type CanvasEditPace = 'settled' | 'live';
@@ -118,10 +129,10 @@ export interface ComponentCanvasControl {
   readonly edit: (edit: FrameEdit) => void;
   /** Gives every frame the section's scope reaches the scope's value of `setting`, dropping what overrode it. */
   readonly resetOverrides: (section: CanvasSection, setting: FrameSetting) => void;
-  /** A frame's size as the canvas draws it now, in its own pixels; undefined before the page has said. */
-  readonly drawnSize: (frame: string) => { readonly width: number; readonly height: number } | undefined;
+  /** A frame's or a group's size as the canvas draws it now, in its own pixels; undefined before the page has said. */
+  readonly drawnSize: (box: { readonly kind: 'frame' | 'group'; readonly key: string }) => { readonly width: number; readonly height: number } | undefined;
   /**
-   * A background colour being dragged in a picker, painted at once on what the background's scope reaches, nothing
+   * A background color being dragged in a picker, painted at once on what the background's scope reaches, nothing
    * saved; undefined ends it: `restore` takes the paint back (a cancel), `keep` leaves it for the saved value to replace.
    */
   readonly paintBackground: (color: string | undefined, end?: 'restore' | 'keep') => void;
@@ -205,6 +216,11 @@ export function canvasInstanceAt(path: string | undefined): CanvasInstance | und
     const frame = framePathOf(instance.path);
     return path === frame || path.startsWith(frame + '.');
   });
+}
+
+/** The canvas page's instances, each shown closed: the frame names anything inside one as the instance. */
+export function canvasInstancePaths(): readonly string[] {
+  return noted.kind === 'open' ? noted.instances.map((instance) => instance.path) : [];
 }
 
 /** Whether `path` is the canvas page's root (its <html>): the canvas itself. */

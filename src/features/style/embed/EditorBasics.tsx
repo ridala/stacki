@@ -149,23 +149,10 @@ export function computePlaceholders(docs: EmbedDocument[], classList: string[]):
 // ─────────────────────────── Icons ───────────────────────────
 
 export const PencilIcon = centralIcon(centralEdit);
-export const EMBED_ICON_SECOND_PATH = 'M6.35352 6.85352L5.20703 8L6.35352 9.14648L5.64648 9.85352L3.79297 8L5.64648 6.14648' + 'L6.35352 6.85352Z';
-export const EMBED_ICON_THIRD_PATH = 'M12.207 8L10.3535 9.85352L9.64648 9.14648L10.793 8L9.64648 6.85352L10.3535 6.14648' + 'L12.207 8Z';
-export const EMBED_ICON_FOURTH_PATH =
-  'M13 2C13.5523 2 14 2.44772 14 3V13C14 13.5523 13.5523 14 13 14H3C2.44772 14 2 13.5523 2 13' + 'V3C2 2.44772 2.44772 2 3 2H13ZM3 13H13V3H3V13Z';
 
 export const EmbedIcon = centralIcon(centralCode);
 // The `<style>` tag the page does not have yet ("Create <style>", newStyleTarget.ts): the plus says choosing it makes one.
 export const CreateStyleTagIcon = centralIcon(centralAdd);
-
-export const COMPONENT_ICON_PATH =
-  'M8.47885 1.69144C8.18037 1.52863 7.81963 1.52863 7.52115 1.69144L2.52115 4.41871' +
-  'C2.19989 4.59395 2 4.93066 2 5.29661V10.703C2 11.0689 2.19989 11.4056 2.52115 11.5809' +
-  'L7.52115 14.3081C7.81963 14.471 8.18037 14.471 8.47885 14.3081L13.4789 11.5809' +
-  'C13.8001 11.4056 14 11.0689 14 10.703V5.29661C14 4.93066 13.8001 4.59395 13.4789 4.41871' +
-  'L8.47885 1.69144ZM3.54416 4.99979L8 2.56934L12.4558 4.99979L8 7.43025L3.54416 4.99979Z' +
-  'M3 5.84206L3 10.703L7.5 13.1575V8.29661L3 5.84206ZM8.5 13.1575L13 10.703V5.84206' +
-  'L8.5 8.29661V13.1575Z';
 
 // The Components panel's rail icon, so a component reads the same in the source dropdown
 // as in the left rail and one icon change moves both. The rail icon defaults to 20px;

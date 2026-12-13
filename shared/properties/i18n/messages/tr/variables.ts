@@ -58,6 +58,9 @@ export const messages = {
   'variables.panel.allFiles': 'Tüm dosyalar',
   'variables.panel.cssVariables': 'CSS değişkenleri',
   'variables.panel.empty': 'Bu projenin stil sayfalarında veya {tag} etiketlerinde CSS özel özelliği bulunamadı.',
+  'variables.panel.view': 'Dosya görünümü',
+  'variables.panel.viewList': 'Liste',
+  'variables.panel.viewTree': 'Ağaç',
   'variables.saved': 'Kaydedildi',
   'variables.scope.page': 'Bu sayfa',
   'variables.scope.pageDetail': 'Bu sayfadaki bir {tag} içinde bildirilmiş, bu yüzden yalnızca bu sayfada geçerli.',
@@ -87,4 +90,10 @@ export const messages = {
   'variables.undo.variable': 'değişkeni',
   'variables.visibility.blocked': 'Değişken önerileri filtrelenmiyor: {detail} Dosyanın üzerine yazılmaması için gizleme duraklatıldı.',
   'variables.visibility.saveFailed': 'Hangi değişkenlerin gizli olduğu kaydedilemedi: {detail}',
+  'variables.error.libraryReadOnly': 'Kitaplık varsayılan stilleri salt okunurdur. Yerel bir geçersiz kılma kaydetmek için bir değeri düzenleyin.',
+  'variables.source.library': 'Varsayılanlar',
+  'variables.source.libraryDetail':
+    'Bu kitaplığın varsayılan değerleri. Bir değeri düzenlemek node_modules dosyasını değiştirmeden stil dosyanıza yerel geçersiz kılma kaydeder.',
+  'variables.source.workspace': 'Paylaşılan',
+  'variables.source.workspaceDetail': 'Paylaşılan bir çalışma alanı paketinden içe aktarıldı.',
 } as const satisfies CatalogOf<MessageKey>;

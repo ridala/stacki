@@ -20,10 +20,6 @@ export const messages = {
     other: 'Os {count} quadros aqui mostram valores diferentes. Um valor definido aqui mantém inalterado o valor próprio de cada quadro.',
   },
   'componentCanvas.level.mixedLayout': 'Estes grupos estão organizados de formas diferentes. Escolha um layout para organizar todos do mesmo jeito.',
-  'componentCanvas.level.mixedShared': {
-    one: 'O {count} quadro aqui mostra um valor diferente. Um valor definido aqui passa a valer para ele.',
-    other: 'Os {count} quadros aqui mostram valores diferentes. Um valor definido aqui passa a valer para todos.',
-  },
   'componentCanvas.level.overrides': {
     one: '{count} quadro aqui mantém o próprio valor. Redefina para dar a ele este valor.',
     other: '{count} quadros aqui mantêm o próprio valor. Redefina para dar a eles este valor.',
@@ -36,6 +32,7 @@ export const messages = {
   'componentCanvas.panel.background': 'Plano de fundo',
   'componentCanvas.panel.backgroundVariable': 'Conectar a uma variável',
   'componentCanvas.panel.fixed': 'Fixo',
+  'componentCanvas.panel.frame': 'Quadro',
   'componentCanvas.panel.frames': {
     one: '{count} quadro',
     other: '{count} quadros',
@@ -43,9 +40,9 @@ export const messages = {
   'componentCanvas.panel.height': 'Altura',
   'componentCanvas.panel.hug': 'Ao conteúdo',
   'componentCanvas.panel.layout': 'Layout', // same
-  'componentCanvas.panel.layout.column': 'Empilhados',
-  'componentCanvas.panel.layout.row': 'Lado a lado',
-  'componentCanvas.panel.layout.wrap': 'Quebrar linha',
+  'componentCanvas.panel.layout.column': 'Coluna',
+  'componentCanvas.panel.layout.row': 'Linha',
+  'componentCanvas.panel.layout.wrap': 'Quebra de linha',
   'componentCanvas.panel.mixed': 'Misto',
   'componentCanvas.panel.overriddenHere': 'Este componente tem um valor próprio, então esta alteração não aparece aqui.',
   'componentCanvas.panel.pixels': '{side} em pixels',
@@ -54,12 +51,8 @@ export const messages = {
   'componentCanvas.panel.scope.all': 'Todos os quadros',
   'componentCanvas.panel.scope.component': 'Este componente',
   'componentCanvas.panel.scope.frame': 'Este quadro',
-  'componentCanvas.panel.scope.hint':
-    'Onde se aplicam o tamanho, o plano de fundo e os valores de props que você definir: neste quadro, em todos os quadros de um valor ou em todos os quadros. A configuração do próprio quadro prevalece sobre uma mais ampla.',
   'componentCanvas.panel.scope.label': 'Aplicar a',
-  'componentCanvas.panel.scope.part': 'Todos os quadros de {part}',
   'componentCanvas.panel.scope.project': 'Todos os componentes',
-  'componentCanvas.panel.size': 'Tamanho',
   'componentCanvas.panel.transparent': 'Transparente',
   'componentCanvas.panel.width': 'Largura',
   'componentCanvas.popup.expand': 'Expandir configurações do quadro',

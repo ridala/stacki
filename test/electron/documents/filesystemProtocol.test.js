@@ -128,6 +128,7 @@ test('continuous readers see whole versions only, never a torn or empty file', a
       maxBuffer: 16 * 1024,
     });
     const reader = completion.child;
+    let applied = 0;
     let rejectedVersion;
     let output;
     try {
@@ -139,15 +140,20 @@ test('continuous readers see whole versions only, never a torn or empty file', a
         const base = sha256(currentVersion);
         const report = documents.writeText(file, version, base);
         if (report.tag === 'applied') {
+          applied += 1;
           assert.equal(report.checksum, sha256(version));
           known.add(report.checksum);
           currentVersion = version;
         } else {
+          // Windows refuses to replace a file another process has open. The save retries the
+          // rename while the reader lets go (replaceRetry.ts), but a reader that never stops
+          // can outlast the bound; then the save is refused whole, in plain words, and the
+          // file keeps the version before it.
           const diagnostic = JSON.stringify(report);
           assert.equal(process.platform, 'win32', diagnostic);
           assert.equal(report.tag, 'rejected', diagnostic);
           assert.equal(report.reason, 'write-failed', diagnostic);
-          assert.match(report.message, /\b(?:EACCES|EPERM|EBUSY): [^\r\n]*, rename '/);
+          assert.match(report.message, /Another program is using page\.astro/);
           assert.equal(report.diskChecksum, base, 'a rejected rename reports the original checksum');
           assert.equal(fs.readFileSync(file, 'utf8'), currentVersion, 'a rejected rename preserves the original bytes');
           assert.deepEqual(protocolLeftovers(root), [], 'a rejected rename removes the temporary and lock files');
@@ -167,6 +173,7 @@ test('continuous readers see whole versions only, never a torn or empty file', a
       }
     }
 
+    assert.ok(applied > 0, 'saves apply while the reader reads');
     const reads = output.split('\n');
     assert.equal(reads.pop(), '', 'the reader output ends with a complete line');
     const summary = reads.pop() ?? '';

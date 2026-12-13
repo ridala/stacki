@@ -17,8 +17,6 @@ export type AttentionCause =
   | { readonly kind: 'file-removed' }
   | { readonly kind: 'edit-failed'; readonly detail: string };
 
-export type AttentionKind = AttentionCause['kind'];
-
 /** What choosing a cause's action does: send the local edits again, or copy them out of the browser. */
 export type AttentionAction = 'retry' | 'copy-draft';
 

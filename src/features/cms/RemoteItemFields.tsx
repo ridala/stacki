@@ -98,7 +98,6 @@ export function RemoteItemFields(props: {
       checks={checks}
       context={context}
       error={error?.id === shown.id ? error.message : undefined}
-      enforced={enforced}
       onSave={(field, value) => void save(shown, field, value)}
       onRename={(to) => renameTo(shown, to)}
     />
@@ -173,25 +172,21 @@ function EntryForm(props: {
   readonly checks: FieldChecks;
   readonly context: RemoteEditContext;
   readonly error: string | undefined;
-  /** Required fields say so while empty: an Astro entry cannot be saved without them. */
-  readonly enforced: boolean;
   readonly onSave: (field: RemoteDocumentField, value: RemoteValue | undefined) => void;
   readonly onRename: (to: string) => void;
   readonly onSaved: () => void;
   readonly onRemoved: () => void;
   readonly onDuplicate: (document: RemoteDocument) => void;
 }) {
-  const { document, enforced } = props;
+  const { document } = props;
   const translate = useTranslate();
-  // Every required field may say so: an empty one on an entry already saved is a problem now.
-  const requiredShown = enforced ? new Set(document.fields.filter((field) => field.required).map((field) => field.name)) : undefined;
   return (
     <FieldChecksContext.Provider value={props.checks}>
       <div className="remote-cms-fields" {...(props.checks === 'held' ? HELD_FORM : {})}>
         {props.error && <ErrorToast message={props.error} />}
         {document.appliesLive === true && <NoticeToast message={translate('settings.cms.payload.liveNotice')} kind="warning" />}
         {document.slug && <EntrySlugField key={document.id} slug={document.slug} onCommit={props.onRename} />}
-        <RemoteFieldList document={document} context={props.context} requiredShown={requiredShown} onSave={props.onSave} />
+        <RemoteFieldList document={document} context={props.context} onSave={props.onSave} />
         <RemoteItemActions
           projectPath={props.projectPath}
           selection={props.selection}
@@ -219,9 +214,10 @@ export function useEditContext(projectPath: string, connectionId: string, docume
       assets: new Map([...(loaded ?? []), ...uploaded].map((asset) => [asset.id, asset])),
       addAsset: (asset: RemoteAsset) => setUploaded((known) => [...known, asset]),
       folder,
+      file: document?.file,
       depth: 0,
     }),
-    [projectPath, connectionId, loaded, uploaded, folder],
+    [projectPath, connectionId, loaded, uploaded, folder, document?.file],
   );
 }
 
@@ -240,7 +236,12 @@ function ItemHeader(props: {
   return (
     <div className="cms-detail-head remote-cms-item-head">
       {props.onBack && (
-        <button className="ghost cms-back" title={translate('cmsRemote.item.backToList')} onClick={props.onBack}>
+        <button
+          className="ghost cms-back"
+          data-tooltip={translate('cmsRemote.item.backToList')}
+          aria-label={translate('cmsRemote.item.backToList')}
+          onClick={props.onBack}
+        >
           <ChevronLeftIcon size={13} />
         </button>
       )}
@@ -282,7 +283,7 @@ function DocumentState(props: {
     <>
       {/* The times are its tooltip too, for a header too narrow to show them. */}
       {props.shows === 'status' && (
-        <span className={`remote-cms-status is-${status}`} title={times.join(' · ')}>
+        <span className={`remote-cms-status is-${status}`} data-tooltip={times.join(' · ')}>
           {translate(STATUS_KEYS[status])}
         </span>
       )}

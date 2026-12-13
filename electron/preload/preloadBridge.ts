@@ -46,6 +46,7 @@ function cmsBridge() {
     removeCmsConnection: invoke('cmsConnections:remove'),
     checkCmsConnection: invoke('cmsConnections:check'),
     sanityLogin: invoke('cmsConnections:sanityLogin'),
+    sanitySite: invoke('cmsConnections:sanitySite'),
     remoteCollections: invoke('cmsRemote:collections'),
     remoteDocuments: invoke('cmsRemote:documents'),
     remoteDocument: invoke('cmsRemote:document'),
@@ -107,6 +108,7 @@ function cmsBridge() {
     discoverMediaAccounts: invoke('mediaHosting:discover'),
     connectMediaAccount: invoke('mediaHosting:connectAccount'),
     listHostedMedia: invoke('mediaHosting:list'),
+    startVideoUpload: invoke('mediaHosting:videoUpload'),
     pickUploadHostedMedia: invoke('mediaHosting:pickUpload'),
     uploadHostedMedia: invoke('mediaHosting:upload'),
     createHostedFolder: invoke('mediaHosting:createFolder'),
@@ -134,6 +136,7 @@ function projectBridge() {
     publishingAccount: invoke('publish:account'),
     setUpPublishWorker: invoke('publish:workerSetup'),
     createNetlifySite: invoke('publish:netlifySite'),
+    publishingCustomHost: invoke('publish:custom'),
     listInstructions: invoke('instructions:list'),
     readInstruction: invoke('instructions:read'),
     writeInstruction: invoke('instructions:write'),
@@ -156,7 +159,6 @@ function projectBridge() {
     restoreStudio: invoke('studio:restore'),
 
     // Project:
-    openProjectDialog: invoke('project:openDialog'),
     createAstroProject: invoke('project:createAstro'),
     parentDialog: invoke('project:parentDialog'),
     openSiteDialog: invoke('project:openSiteDialog'),
@@ -164,6 +166,9 @@ function projectBridge() {
     createAstroCopy: invoke('project:createAstroCopy'),
     inspectFolder: invoke('project:inspectFolder'),
     takeOpenedFolders: invoke('project:takeOpenedFolders'),
+    takeDeepLinks: invoke('deepLink:take'),
+    answerDeepLink: invoke('deepLink:answer'),
+    projectOpenLink: invoke('deepLink:projectLink'),
     designSession: invoke('design:session'), // Design mode (experimental): docs/design-mode/REMOVE.md
     createStarter: invoke('project:createStarter'),
     readShadcnSettings: invoke('project:readShadcnSettings'),
@@ -179,6 +184,7 @@ function projectBridge() {
     listAssets: invoke('assets:list'),
     pickUploadAssets: invoke('assets:pickUpload'),
     uploadAssets: invoke('assets:upload'),
+    importPastedImages: invoke('assets:importPasted'),
     moveAsset: invoke('assets:move'),
     convertAsset: invoke('assets:convert'),
     renameAsset: invoke('assets:rename'),
@@ -259,6 +265,7 @@ function dataBridge() {
     renameContentEntry: invoke('content:rename'),
     contentRemoteRead: invoke('content:remoteRead'),
     contentRemoteEdit: invoke('content:remoteEdit'),
+    restSourceRequest: invoke('cmsRest:request'),
     setCmsMeta: invoke('cms:setMeta'),
     onCmsChanged: (callback: () => void) => {
       const listener = () => callback();
@@ -293,6 +300,7 @@ function pageBridge() {
     applySecretsChange: invoke('secrets:apply'),
     ignoreSecretsFile: invoke('secrets:ignore'),
     readMcp: invoke('mcp:read'),
+    readMcpToolkit: invoke('mcp:toolkit'),
     readMcpText: invoke('mcp:readText'),
     revealMcpServer: invoke('mcp:reveal'),
     applyMcpChange: invoke('mcp:apply'),
@@ -309,12 +317,22 @@ function pageBridge() {
     removePages: invoke('page:removeMany'),
     readPageTemplate: invoke('page:readTemplate'),
     retargetPageTemplate: invoke('page:retargetTemplate'),
+    setPageRendering: invoke('page:setRendering'),
+    planRenderingAdapter: invoke('page:planAdapter'),
+    readSiteHosting: invoke('site:readHosting'),
+    planSiteHosting: invoke('site:planHosting'),
+    applySiteHosting: invoke('site:applyHosting'),
+    readSiteIntegrations: invoke('site:readIntegrations'),
+    planSiteIntegration: invoke('site:planIntegration'),
+    applySiteIntegration: invoke('site:applyIntegration'),
+    addRenderingAdapter: invoke('page:addAdapter'),
     createPageFolder: invoke('pagefolder:create'),
     renamePageFolder: invoke('pagefolder:rename'),
     deletePageFolder: invoke('pagefolder:delete'),
     importPathFor: invoke('page:importPathFor'),
     rebaseImport: invoke('page:rebaseImport'),
     createComponent: invoke('component:create'),
+    wrapFrameworkComponent: invoke('component:wrapFramework'),
     discardComponent: invoke('component:discard'),
     duplicateComponent: invoke('component:duplicate'),
     planComponentRename: invoke('component:planRename'),
@@ -334,7 +352,58 @@ function pageBridge() {
     pendingStyleMove: invoke('styleMove:pending'),
     resolveStyleMove: invoke('styleMove:resolve'),
     dynamicPaths: invoke('page:dynamicPaths'),
+    dynamicComponents: invoke('page:dynamicComponents'),
     emDashProject: invoke('emdash:project'),
+    readSeo: invoke('seo:read'),
+    changeSeo: invoke('seo:change'),
+    setUpSeo: invoke('seo:setUp'),
+    revertSeo: invoke('seo:revert'),
+    readSeoSource: invoke('seo:readSource'),
+    saveSeoSource: invoke('seo:saveSource'),
+    readFonts: invoke('fonts:read'),
+    inspectFonts: invoke('fonts:inspect'),
+    chooseFonts: invoke('fonts:choose'),
+    previewFontSetup: invoke('fonts:preview'),
+    setUpFont: invoke('fonts:setUp'),
+    revertFonts: invoke('fonts:revert'),
+    previewFontChange: invoke('fonts:previewChange'),
+    changeFont: invoke('fonts:change'),
+    recoverFonts: invoke('fonts:recover'),
+    fontCatalog: invoke('fonts:catalog'),
+    fontPackages: invoke('fonts:packageFonts'),
+    previewOnlineFont: invoke('fonts:onlinePreview'),
+    fontSample: invoke('fonts:sample'),
+    fontCapabilities: invoke('fonts:capabilities'),
+    fontFileSample: invoke('fonts:fileSample'),
+    readRedirects: invoke('redirects:read'),
+    previewRedirects: invoke('redirects:preview'),
+    changeRedirects: invoke('redirects:change'),
+    revertRedirects: invoke('redirects:revert'),
+    readRedirectsSource: invoke('redirects:readSource'),
+    saveRedirectsSource: invoke('redirects:saveSource'),
+    traceSetting: invoke('trace:read'),
+    previewTracedLiteral: invoke('trace:preview'),
+    changeTracedLiteral: invoke('trace:change'),
+    revertTracedLiteral: invoke('trace:revert'),
+    readConfigOptions: invoke('config:read'),
+    previewConfigOptions: invoke('config:preview'),
+    changeConfigOptions: invoke('config:change'),
+    revertConfigOptions: invoke('config:revert'),
+    readConfigSource: invoke('config:readSource'),
+    saveConfigSource: invoke('config:saveSource'),
+    readPackages: invoke('packages:read'),
+    consentPackages: invoke('packages:consent'),
+    checkPackages: invoke('packages:check'),
+    searchPackages: invoke('packages:search'),
+    packageDetails: invoke('packages:details'),
+    packageFlags: invoke('packages:flags'),
+    planPackageChange: invoke('packages:plan'),
+    startPackageChange: invoke('packages:start'),
+    packageJob: invoke('packages:job'),
+    cancelPackageChange: invoke('packages:cancel'),
+    readSeoGenerated: invoke('seo:generated'),
+    buildSeo: invoke('seo:build'),
+    cancelSeoBuild: invoke('seo:cancelBuild'),
     emDashInstallPlan: invoke('emdash:installPlan'),
     emDashInstall: invoke('emdash:install'),
     emDashInstallCancel: invoke('emdash:installCancel'),
@@ -353,6 +422,7 @@ function pageBridge() {
     probeDevPage: invoke('dev:probe'),
     devNetwork: invoke('dev:network'),
     setDevNetwork: invoke('dev:setNetwork'),
+    restartDevServer: invoke('dev:restartServer'),
 
     // Style panel targets:
     listStyleFiles: invoke('style:listFiles'),
@@ -391,6 +461,13 @@ function pageBridge() {
     gitRepositories: invoke('git:repositories'),
     gitClone: invoke('git:clone'),
     gitConnect: invoke('git:connect'),
+    githubStartStatus: invoke('github:startStatus'),
+    githubStartRepositories: invoke('github:startRepositories'),
+    githubStartInspect: invoke('github:startInspect'),
+    githubStartCreate: invoke('github:startCreate'),
+    ensureDependencies: invoke('deps:ensure'),
+    retryDependencies: invoke('deps:retry'),
+    dependencyOutput: invoke('deps:output'),
     gitPublish: invoke('git:publish'),
 
     openExternal: invoke('shell:openExternal'),
@@ -444,6 +521,7 @@ function aiBridge() {
     aiChatUpdate: invoke('ai:chatUpdate'),
     aiChatDelete: invoke('ai:chatDelete'),
     aiChatRead: invoke('ai:chatRead'),
+    aiChatImage: invoke('ai:chatImage'),
     aiPrompt: invoke('ai:prompt'),
     aiSteer: invoke('ai:steer'),
     aiCompact: invoke('ai:compact'),
@@ -452,6 +530,8 @@ function aiBridge() {
     aiAutoCompactGet: invoke('ai:autoCompactGet'),
     aiAutoCompactSet: invoke('ai:autoCompactSet'),
     aiChatFork: invoke('ai:chatFork'),
+    aiExternalSessions: invoke('ai:externalSessions'),
+    aiChatImport: invoke('ai:chatImport'),
     aiChatMove: invoke('ai:chatMove'),
     aiSections: invoke('ai:sections'),
     aiDiff: invoke('ai:diff'),
@@ -459,12 +539,15 @@ function aiBridge() {
     aiScreenshot: invoke('ai:screenshot'),
     aiRecord: invoke('ai:record'),
     aiCancel: invoke('ai:cancel'),
+    aiElicitation: invoke('ai:elicitation'),
+    aiChatCatchUp: invoke('ai:chatCatchUp'),
     aiPermission: invoke('ai:permission'),
     aiSetOption: invoke('ai:setOption'),
     aiRemember: invoke('ai:remember'),
     aiReview: invoke('ai:review'),
     aiSetup: invoke('ai:setup'),
     aiMcpAuth: invoke('ai:mcpAuth'),
+    aiBilling: invoke('ai:billing'),
     onAiMcpAuth: (callback: (data: unknown) => void) => {
       const listener = (_event: unknown, data: unknown): void => callback(data);
       ipcRenderer.on('ai:mcpAuthState', listener);
@@ -552,10 +635,25 @@ function eventBridge() {
       ipcRenderer.on('dev:exit', listener);
       return () => ipcRenderer.removeListener('dev:exit', listener);
     },
+    onDevRestart: (callback: (data: unknown) => void) => {
+      const listener = (_event: unknown, data: unknown) => callback(data);
+      ipcRenderer.on('dev:restart', listener);
+      return () => ipcRenderer.removeListener('dev:restart', listener);
+    },
+    onDevProjectChange: (callback: (data: unknown) => void) => {
+      const listener = (_event: unknown, data: unknown) => callback(data);
+      ipcRenderer.on('dev:projectChange', listener);
+      return () => ipcRenderer.removeListener('dev:projectChange', listener);
+    },
     onProgress: (callback: (data: unknown) => void) => {
       const listener = (_event: unknown, data: unknown) => callback(data);
       ipcRenderer.on('progress', listener);
       return () => ipcRenderer.removeListener('progress', listener);
+    },
+    onDependencyState: (callback: (data: unknown) => void) => {
+      const listener = (_event: unknown, data: unknown) => callback(data);
+      ipcRenderer.on('deps:state', listener);
+      return () => ipcRenderer.removeListener('deps:state', listener);
     },
     // Live output from `npm create astro@latest`, shown in the new-project wizard.
     onCreateLog: (callback: (chunk: unknown) => void) => {
@@ -568,6 +666,12 @@ function eventBridge() {
       const listener = (_event: unknown, data: unknown) => callback(data);
       ipcRenderer.on('project:folderOpened', listener);
       return () => ipcRenderer.removeListener('project:folderOpened', listener);
+    },
+    // An offer or a notice about a `stacki://` link (electron/project/deepLink/deepLinkService.ts).
+    onDeepLink: (callback: (data: unknown) => void) => {
+      const listener = (_event: unknown, data: unknown) => callback(data);
+      ipcRenderer.on('deepLink:message', listener);
+      return () => ipcRenderer.removeListener('deepLink:message', listener);
     },
     // Live output of the command that adds EmDash to the open project, shown in its dialog.
     onEmDashInstallLog: (callback: (chunk: unknown) => void) => {
@@ -615,6 +719,7 @@ function eventBridge() {
     nativeRedo: invoke('native:redo'),
     // The Files panel (shared/ipc/fileExplorer.ts).
     codeIntel: invoke('codeIntel:request'),
+    codeFormat: invoke('code:format'),
     listFiles: invoke('files:list'),
     readFile: invoke('files:read'),
     writeFile: invoke('files:write'),
@@ -627,8 +732,19 @@ function eventBridge() {
     findFiles: invoke('files:find'),
     watchFiles: invoke('files:watch'),
     fileGitStatus: invoke('files:gitStatus'),
+    fileCommittedText: invoke('files:committedText'),
     guardFilesClose: invoke('files:guardClose'),
     allowFilesClose: invoke('files:allowClose'),
+    // The project's formatter (shared/ipc/formatting.ts).
+    formatInfo: invoke('format:info'),
+    addAstroSupport: invoke('format:addAstroSupport'),
+    // The project's own lint audits (shared/ipc/lintAuditsChannels.ts).
+    lintAuditsStatus: invoke('lintAudits:status'),
+    runLintAudits: invoke('lintAudits:run'),
+    cancelLintAudits: invoke('lintAudits:cancel'),
+    planLintAudits: invoke('lintAudits:plan'),
+    applyLintAudits: invoke('lintAudits:apply'),
+    revertLintAudits: invoke('lintAudits:revert'),
     onFilesChanged: (callback: (data: unknown) => void) => {
       const listener = (_event: unknown, data: unknown) => callback(data);
       ipcRenderer.on('files:changed', listener);

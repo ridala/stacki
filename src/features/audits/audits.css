@@ -2,7 +2,6 @@
    padding, the full-width hover fill, nothing else. Severity is the tint of a
    rule's icon; actions appear on an occurrence's hover and take no width at
    rest. Fills, never borders. */
-
 .audits-panel {
   --audits-high: #ff6b6b;
   --audits-medium: #e8b45a;
@@ -153,9 +152,10 @@
   font-size: 11px;
   font-weight: 600;
 }
-.audits-fix-item,
-.audits-fix-more {
+.audits-fix-item {
   display: flex;
+  /* A long list scrolls; its rows are never squeezed to fit. */
+  flex-shrink: 0;
   align-items: flex-start;
   justify-content: flex-start;
   gap: 8px;
@@ -167,8 +167,7 @@
   color: var(--text);
   text-align: start;
 }
-.audits-fix-item:hover,
-.audits-fix-more:hover {
+.audits-fix-item:hover {
   background: var(--bg-hover);
 }
 .audits-fix-icon {
@@ -206,10 +205,6 @@
   color: var(--text-faint);
   font-size: 11px;
 }
-.audits-fix-more {
-  color: var(--accent);
-  font-size: 11.5px;
-}
 
 .audits-note {
   margin: 0;
@@ -229,8 +224,7 @@
   outline-offset: -2px;
 }
 /* A click focuses a row or button without a ring; the keyboard still gets one (above). */
-.audits-panel :focus:not(:focus-visible),
-.audits-review :focus:not(:focus-visible) {
+.audits-panel :focus:not(:focus-visible) {
   outline: none;
   box-shadow: none;
 }
@@ -246,7 +240,7 @@
   color: var(--audits-medium);
 }
 /* The list's hover rule (".list-item:hover:not(.active) .icon", styles.css) greys every row icon and is more
-   specific than the two tints above, so a hovered row lost its severity colour. These keep it on hover. */
+   specific than the two tints above, so a hovered row lost its severity color. These keep it on hover. */
 .audits-panel .audits-row:hover .audits-icon.audits-high {
   color: var(--audits-high);
 }
@@ -304,9 +298,9 @@
   align-items: center;
   gap: 2px;
 }
-/* The row's actions take its tag's place while they show, so the words keep their room. */
-.audits-occurrence-row:hover .audits-tag,
-.audits-occurrence-row:focus-within .audits-tag {
+/* On a one-line row the actions take the tag's place while they show, so the words keep their room. */
+.audits-occurrence-row:not(:has(.audits-occurrence-text)):hover .audits-tag,
+.audits-occurrence-row:not(:has(.audits-occurrence-text)):focus-within .audits-tag {
   display: none;
 }
 .audits-group-row:has(.audits-place-line) {
@@ -458,7 +452,7 @@
   background: var(--bg-hover);
   color: var(--text);
 }
-/* Pressed reads as a filled chip in the accent's soft tint, not a colour change alone. */
+/* Pressed reads as a filled chip in the accent's soft tint, not a color change alone. */
 .audits-toggle.on {
   background: var(--accent-soft, var(--bg-hover));
   color: var(--accent);
@@ -532,22 +526,30 @@
   flex-direction: column;
   gap: 4px;
 }
-.audits-settings-section {
-  padding: 4px 10px;
-  border-radius: 8px;
-  background: var(--bg-input);
+/* One muted line above the Stacki tab's sections: where the checks a code tool runs are now. */
+.audits-settings-moved {
+  margin: 0 0 6px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.45;
 }
-.audits-settings .audits-settings-heading {
+/* A group's heading rests on the page, like the rows under it, and takes a row's fill only under the pointer or the
+   keyboard. It has a row's side padding, so its chevron sits in the rows' icon column and the All switch in theirs. */
+.audits-settings-section .audits-settings-heading {
   margin-bottom: 0;
-  /* Rows below have no side padding; the heading matches so the All switch sits in the same column as theirs. */
-  padding: 0;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+.audits-settings-section .audits-settings-heading:hover,
+.audits-settings-section .audits-settings-heading:has(.audits-settings-disclosure:focus-visible) {
+  background: var(--bg-hover);
 }
 .audits-settings-heading .app-role-group-all {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
-.audits-settings .audits-settings-disclosure {
+.audits-settings-section .audits-settings-disclosure {
   display: inline-flex;
   flex: 1;
   align-items: center;
@@ -556,16 +558,18 @@
   min-width: 0;
   height: 32px;
   padding: 0;
+  border: 0;
   background: transparent;
   color: var(--text-dim);
   text-align: start;
 }
-.audits-settings-disclosure:hover:not(:disabled) {
+.audits-settings-section .audits-settings-disclosure:hover:not(:disabled) {
   background: transparent;
   color: var(--text);
 }
 .audits-settings-disclosure svg {
   flex: none;
+  width: 16px;
   transition: transform 0.15s;
 }
 .audits-settings-section[data-open='true'] .audits-settings-disclosure svg {
@@ -576,19 +580,11 @@
   font-size: 11px;
 }
 .audits-settings-body {
-  padding: 4px 0 10px;
+  padding: 2px 0 4px;
 }
 .audits-settings .audits-settings-row {
   grid-template-columns: 16px minmax(0, 1fr) auto;
-  padding: 5px 0;
-}
-.audits-settings .audits-settings-plain {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.audits-settings-description {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 5px 8px;
 }
 .audits-settings-priority {
   margin-inline-start: 6px;
@@ -603,104 +599,7 @@
   align-items: center;
   gap: 4px;
 }
-.audits-settings-subpanel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
-}
-.audits-settings-subpanel h5 {
-  margin: 4px 0 0;
-  color: var(--text-dim);
-  font-size: 11px;
-  font-weight: 600;
-}
-/* A list as tags: each item is a filled chip, all on one gap, wrapping; the add field follows on the same gap. The fill is a
-   step above the card's (--bg-input) so a chip reads on it; the remove × takes its width at rest and shows on hover and focus. */
-.audits-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.audits-chip-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-height: 24px;
-  padding: 0 2px 0 8px;
-  border-radius: 6px;
-  background: var(--bg-active);
-  color: var(--text);
-  font-size: 12px;
-}
-.audits-chip-item:not(:has(.audits-chip-remove)) {
-  padding-inline-end: 8px;
-}
-.audits-chip-remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  min-height: 0;
-  padding: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-dim);
-  opacity: 0;
-}
-.audits-chip-item:hover .audits-chip-remove,
-.audits-chip-remove:focus-visible {
-  opacity: 1;
-}
-.audits-chip-remove:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.audits-chip-remove:focus-visible,
-.audits-chip-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.audits-chip-input {
-  flex: 1 1 100%;
-  min-width: 0;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 12px;
-}
 
-/* The review window for raw CSS values: a toolbar, then a table whose columns line up on every row. */
-.audits-review .dockable-window-body {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.audits-review-title {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-}
-.audits-review-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-}
-.audits-review-filters .audits-review-filter {
-  flex: 0 0 auto;
-  width: auto;
-  min-width: 0;
-}
 .audits-pill-toggle {
   display: inline-flex;
   flex: none;
@@ -737,130 +636,12 @@
 .audits-ready .audits-apply {
   flex: none;
 }
-.audits-review-confirm {
-  margin: 0 12px 8px;
-}
-.audits-review-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  scrollbar-gutter: stable;
-  padding: 0 8px 12px;
-}
-/* Selector | Declaration | Suggestion | Line | Actions. Every cell clips its own content. */
-.audits-review-row {
-  display: grid;
-  grid-template-columns: minmax(80px, 1fr) minmax(180px, 1.3fr) minmax(110px, 0.9fr) 40px 52px;
-  align-items: center;
-  gap: 10px;
-  min-height: 28px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 11.5px;
-}
-.audits-review-row:hover:not(.audits-review-columns) {
-  background: var(--bg-hover);
-}
-.audits-review-row.nested {
-  opacity: 0.85;
-}
-.audits-review-row.nested .audits-review-selector {
-  padding-inline-start: 14px;
-}
-.audits-review-columns {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  min-height: 24px;
-  background: var(--bg-panel, var(--bg));
-  color: var(--text-dim);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.audits-review-cell {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.audits-review-selector > *,
 .audits-muted-text {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .audits-muted-text {
   color: var(--text-dim);
-}
-.audits-review-value {
-  padding: 0 3px;
-  border-radius: 3px;
-  background: var(--bg-input);
-}
-.audits-uses {
-  flex: none;
-  height: 16px;
-  padding: 0 5px;
-  border-radius: 8px;
-  background: var(--bg-input);
-  color: var(--text-dim);
-  font-size: 10px;
-}
-.audits-review-suggestion {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.audits-review-choice {
-  width: auto;
-  max-width: 100%;
-}
-.audits-review-line {
-  justify-content: flex-end;
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-}
-.audits-review-actions {
-  justify-content: flex-end;
-  visibility: hidden;
-}
-.audits-review-row:hover .audits-review-actions,
-.audits-review-row:focus-within .audits-review-actions {
-  visibility: visible;
-}
-.audits-review-file {
-  margin-top: 6px;
-}
-.audits-review-file-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: var(--bg-input);
-  color: var(--text-dim);
-  font-size: 11.5px;
-  text-align: start;
-}
-.audits-review-path {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.audits-swatch {
-  display: inline-block;
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
 }
 
 .audits-measure-line {
@@ -886,9 +667,8 @@
   font-size: 11px;
 }
 
-/* A rule's or a file's title keeps its whole width while the row has room: the breakdown beside it (muted
-   detail, a zero basis below) is cut first, then the title ends in an ellipsis, so the count and the menu
-   are never pushed past the row's edge. The full text is the title's tooltip. */
+/* A rule's or a file's title keeps its whole width while the row has room, then ends in an ellipsis, so the
+   count and the menu are never pushed past the row's edge. The full text is the title's tooltip. */
 .list-item.audits-row:not(.audits-occurrence-row) > .label.audits-title {
   flex: 0 1 auto;
   min-width: 0;
@@ -896,38 +676,9 @@
 .audits-group-row > .label.audits-title {
   flex: 1 1 auto;
 }
-/* The breakdown is the row's secondary text: it takes only the room the title and the count leave (a zero
-   basis), and is the first thing cut, with an ellipsis, so the title and the count stay whole. */
-.audits-rule > .audits-row .audits-breakdown {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-faint);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.audits-rule > .audits-row .audits-review-button {
-  flex: none;
-  align-self: center;
-  height: 24px;
-  min-height: 0;
-  padding: 0 10px;
-  border-radius: 6px;
-  background: var(--bg-input);
-  color: var(--text);
-  font-size: 11.5px;
-  line-height: 24px;
-}
-.audits-rule > .audits-row .audits-review-button:hover {
-  background: var(--bg-hover);
-}
-/* A rule's count sits at the row's right whether or not a breakdown or Review precedes it. */
+/* A rule's count sits at the row's right. */
 .audits-rule > .audits-row .audits-count {
   margin-inline-start: auto;
-}
-.audits-review-columns span:nth-child(4) {
-  text-align: end;
 }
 
 /* The Speed card: measuring, measured and failed, on one calm fill. */
@@ -1177,39 +928,37 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.audits-occurrence-row:has(.audits-note-line) {
+/* A finding's words are shown whole: they wrap, the row grows, and the icon and tag stay on the first line. */
+.list-item.audits-occurrence-row:has(.audits-occurrence-text) {
+  align-items: flex-start;
   height: auto;
-  min-height: 28px;
-  padding-top: 3px;
-  padding-bottom: 3px;
+  min-height: 26px;
+  padding-block: 5px;
 }
-
-/* A raw value edited in place: the pill at rest, the Style panel's value input while editing. */
-.audits-review-value-button {
-  min-width: 0;
-  padding: 0;
-  background: none;
-  color: inherit;
-  text-align: start;
+.audits-occurrence-row .audits-occurrence-text > .label.audits-title,
+.audits-occurrence-row .audits-occurrence-text > .audits-note-line {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
-.audits-review-value-button:hover:not(:disabled) .audits-review-value {
-  background: var(--bg-hover);
+.audits-occurrence-row .audits-occurrence-text > .label.audits-title,
+.audits-occurrence-row:has(.audits-occurrence-text) > .audits-tag {
+  line-height: 16px;
 }
-.audits-review-edit {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1;
-  min-width: 80px;
+.audits-occurrence-row > .audits-occurrence-icon {
+  height: 16px;
 }
-.audits-review-edit .embed-editor_varconnect {
-  flex: 1;
-  min-width: 0;
+/* The actions lie over the end of the first line (an element's short name), on the row's own fill made solid, so
+   showing them never rewraps the words under the pointer. */
+.audits-occurrence-row:has(.audits-occurrence-text) > .audits-hover-actions {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 2px;
+  border-radius: 5px;
+  background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-panel);
 }
-/* A refused value takes the error look (a fill, never a border); the reason arrives once as a toast. */
-.audits-review-edit.is-refused {
-  background: color-mix(in srgb, var(--red) 18%, transparent);
-  border-radius: var(--radius);
+.audits-occurrence-row.selected:has(.audits-occurrence-text) > .audits-hover-actions {
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-panel);
 }
 
 /* The Ignored view: entries grouped by file, each row a name, its reason and Unignore. */
@@ -1227,4 +976,258 @@
 .audits-ignored-row .audits-link {
   flex: none;
   align-self: center;
+}
+
+/* The end of the list: Add audit, then the Turned off group (AddAuditButton.tsx, TurnedOffGroup.tsx). Fills, never borders. */
+.audits-list-end {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin-top: 8px;
+}
+/* A secondary fill button: adding an audit is offered, not the panel's main action, so it is not the blue primary. */
+button.audits-add {
+  align-self: flex-start;
+  height: 24px;
+  margin-inline-start: 4px;
+  padding: 0 10px 0 8px;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text);
+  white-space: nowrap;
+}
+button.audits-off-toggle {
+  justify-content: flex-start;
+  gap: 4px;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px 0 4px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-weight: 500;
+  text-align: start;
+}
+button.audits-off-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.audits-off-toggle .audits-chevron {
+  display: flex;
+  flex: 0 0 12px;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint);
+  transition: transform 0.12s ease;
+}
+.audits-off.open > .audits-off-toggle .audits-chevron {
+  transform: rotate(90deg);
+}
+.audits-off-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-inline-start: 16px;
+}
+.audits-off-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 4px 0 8px;
+  border-radius: 6px;
+}
+.audits-off-row:hover,
+.audits-off-row:focus-within {
+  background: var(--bg-hover);
+}
+.audits-off-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-faint);
+}
+.audits-off-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A rule whose ⋯ holds only Turn off shows it under the pointer or the keyboard, so the count keeps the row's end. The
+   wrapper is hidden, not only the button, so the row's gap does not hold an empty slot after the count. */
+.audits-rule-more-quiet {
+  display: none;
+}
+.audits-row:hover .audits-rule-more-quiet,
+.audits-row:focus-within .audits-rule-more-quiet,
+.audits-rule-more-quiet:has(.is-open) {
+  display: inline-flex;
+}
+/* A rule whose audit is being turned off slides out before the write takes it away (AuditsPanel.tsx RULE_LEAVE_MS). */
+.audits-rule.leaving {
+  pointer-events: none;
+  animation: audits-rule-leave 180ms ease-in forwards;
+}
+@keyframes audits-rule-leave {
+  to {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .audits-rule.leaving {
+    animation: none;
+    opacity: 0;
+  }
+  .audits-off-toggle .audits-chevron {
+    transition: none;
+  }
+}
+
+/* ----- Silence (SilenceDialog.tsx) and the Silenced view (SilencedList.tsx). Fills, never borders. ----- */
+.modal.silence-dialog {
+  width: 480px;
+}
+.silence-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: min(720px, calc(100vh - 64px));
+}
+.silence-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.silence-subject {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.silence-subject-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.silence-subject-place {
+  flex: none;
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+.silence-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+button.silence-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: var(--text);
+  text-align: start;
+}
+button.silence-choice:hover {
+  background: var(--bg-pressed);
+}
+/* The chosen row stays in the accent family in every state: hover deepens the blue, never greys it. */
+button.silence-choice[data-selected='true'],
+button.silence-choice[data-selected='true']:hover {
+  background: var(--accent-soft);
+}
+button.silence-choice[aria-disabled='true'],
+button.silence-choice[aria-disabled='true']:hover {
+  background: var(--bg-hover);
+  cursor: default;
+  opacity: 0.55;
+}
+button.silence-choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.silence-choice-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.silence-choice-label {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.silence-choice-detail {
+  overflow-wrap: anywhere;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.silence-choice-check {
+  display: flex;
+  flex: none;
+  width: 12px;
+  color: var(--accent);
+}
+.silence-reason input {
+  width: 100%;
+}
+.silence-preview {
+  display: flex;
+}
+
+.audits-ignored {
+  container-type: inline-size;
+}
+/* The file headings of the Silenced view have no chevron to make room for: they line up with the rows under them. */
+.audits-ignored .audits-group-row {
+  margin-inline-start: 0;
+  cursor: default;
+}
+.audits-silenced-section {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 6px;
+}
+.audits-silenced-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 4px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+}
+.list-item.audits-silenced-row {
+  height: auto;
+  min-height: 34px;
+  padding-block: 3px;
+}
+.audits-silenced-row .audits-occurrence-text {
+  flex: 1;
+}
+.audits-silenced-row .lint-source-tag,
+.audits-silenced-row .audits-link {
+  flex: none;
+  align-self: center;
+}
+/* A narrow panel keeps the rule and Restore: the tool tag goes, the tooltip on the title still names the rule. */
+@container (max-width: 300px) {
+  .audits-silenced-row .lint-source-tag {
+    display: none;
+  }
 }

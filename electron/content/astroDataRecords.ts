@@ -9,8 +9,12 @@
 // A record is removed by its place in the file. Records grouped deeper in a
 // file are added beside the last of them, in the same group.
 //
-// JSON and YAML are written this way. Other data formats are refused with
-// the reason, rather than rewritten whole.
+// JSON, YAML, CSV and TSV are written this way: a CSV row is added after the
+// last and removed by its place, through the shared codec (formats/csv.ts), so
+// every other line of the file is kept byte for byte. A CSV source Stacki added
+// (sources/csvTableEdits.ts) takes its own path, with its page addresses
+// checked. Other data formats are refused with the reason, rather than
+// rewritten whole.
 
 import { assert } from '../../shared/core/assert';
 import { toRecord } from '../../shared/core/record';
@@ -19,8 +23,7 @@ import fs from 'node:fs';
 import { cmsSourcePath } from '../lib/contentPaths';
 import { formatFor, formatName, writeEntry, type Entry } from './contentEntries';
 
-const WRITABLE_FORMATS = new Set(['json', 'yaml', 'yml']);
-const RECORD_IDS_MAX = 1000;
+const WRITABLE_FORMATS = new Set(['json', 'yaml', 'yml', 'csv', 'tsv']);
 
 /** Where a new record went: its Astro id. */
 export interface AddedRecord {
@@ -89,7 +92,7 @@ export function removeDataRecords(projectPath: string, entries: readonly Entry[]
 
 function writableFormat(format: string): void {
   if (!WRITABLE_FORMATS.has(format)) {
-    throw new Error(`Stacki adds and removes records in JSON and YAML files, not ${format}.`);
+    throw new Error(`Stacki adds and removes records in JSON, YAML and CSV files, not ${format}.`);
   }
 }
 
@@ -102,7 +105,8 @@ function placeOrder(entry: Entry): number {
 // `untitled`, then `untitled-2` and on, whichever no record already has.
 function freeId(entries: readonly Entry[]): string {
   const taken = new Set(entries.map((entry) => entry.id));
-  for (let index = 1; index <= RECORD_IDS_MAX; index += 1) {
+  // One of the first `taken.size + 1` names is free.
+  for (let index = 1; index <= taken.size + 1; index += 1) {
     // i18n-ignore: Entry ids written to disk, not interface text.
     const id = index === 1 ? 'untitled' : `untitled-${index}`;
     if (!taken.has(id)) {

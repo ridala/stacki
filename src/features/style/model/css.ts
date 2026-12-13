@@ -811,11 +811,6 @@ function buildRule(
   };
 }
 
-/** Remove a declaration from its rule. */
-export function removeDeclaration(decl: ParsedDeclaration) {
-  decl.node.remove();
-}
-
 /** Remove an entire rule from its stylesheet. */
 export function removeRule(rule: ParsedRule) {
   rule.node.remove();
@@ -879,18 +874,6 @@ export function addDeclaration(rule: ParsedRule, prop: string, declared: Declara
   }
   appendDecl(rule.node, cleanProp, { value: cleanValue, important: declared.important });
   return true;
-}
-
-/**
- * Reorder a rule's declarations to match `orderedDeclIds`. Detaches the decl
- * nodes and re-appends them in the requested order (non-declaration nodes like
- * comments keep their relative position at the front).
- */
-export function reorderDeclarations(rule: ParsedRule, orderedDeclIds: string[]) {
-  const byId = new Map(rule.declarations.map((declaration) => [declaration.declId, declaration.node]));
-  const nodes = orderedDeclIds.map((id) => byId.get(id)).filter((node): node is NonNullable<typeof node> => Boolean(node));
-  nodes.forEach((node) => node.remove());
-  nodes.forEach((node) => rule.node.append(node));
 }
 
 /**

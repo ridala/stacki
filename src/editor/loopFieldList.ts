@@ -12,6 +12,7 @@
 // ("Campus › Pastors") rather than calling it custom code.
 
 import { assert } from '../../shared/core/assert';
+import { codeLiteral } from '../../shared/core/codeLiteral';
 import type { LoopSource } from './loopQuery';
 import { parseExpression, parseFrontmatter, type Js } from './loopSyntax';
 
@@ -30,7 +31,6 @@ export interface FieldListReaders {
   readonly sanity: string | undefined;
 }
 
-const PATH_DEPTH_MAX = 8;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 // A Sanity field name GROQ can name plainly: what the schema reader allows, without dots.
 const GROQ_FIELD = /^[A-Za-z_][\w-]*$/;
@@ -38,7 +38,6 @@ const GROQ_FIELD = /^[A-Za-z_][\w-]*$/;
 /** The expression for a field list, reading the collection with `reader`. */
 export function fieldListCode(list: FieldList, reader: string): string {
   assert(list.path.length > 0, 'A field list names a field');
-  assert(list.path.length <= PATH_DEPTH_MAX, 'A field list path is bounded');
   const code = list.source.kind === 'astro' ? astroCode(list, reader) : sanityCode(list, reader);
   const readers = list.source.kind === 'astro' ? { astro: reader, sanity: undefined } : { astro: undefined, sanity: reader };
   assert(fieldListOfExpression(code, readers)?.source.collection === list.source.collection, 'A field list reads back as written');
@@ -47,7 +46,7 @@ export function fieldListCode(list: FieldList, reader: string): string {
 
 /** Whether a Sanity field path can be written into GROQ as it is. */
 export function isGroqPath(path: readonly string[]): boolean {
-  return path.length > 0 && path.length <= PATH_DEPTH_MAX && path.every((key) => GROQ_FIELD.test(key));
+  return path.length > 0 && path.every((key) => GROQ_FIELD.test(key));
 }
 
 /**
@@ -65,8 +64,9 @@ export function fieldListOf(frontmatter: string, data: string, readers: FieldLis
 // Every step optional: an item without the field adds nothing rather than
 // stopping the page.
 function astroCode(list: FieldList, reader: string): string {
-  const access = list.path.map((key) => (IDENTIFIER.test(key) ? `?.${key}` : `?.[${JSON.stringify(key)}]`)).join('');
-  return `(await ${reader}(${JSON.stringify(list.source.collection)})).flatMap((entry) => entry.data${access} ?? [])`;
+  assert(IDENTIFIER.test(reader), 'astroCode: the reader is an identifier written into code as it is');
+  const access = list.path.map((key) => (IDENTIFIER.test(key) ? `?.${key}` : `?.[${codeLiteral(key)}]`)).join('');
+  return `(await ${reader}(${codeLiteral(list.source.collection)})).flatMap((entry) => entry.data${access} ?? [])`;
 }
 
 // `[]` flattens every document's list into one; `->` follows references.
@@ -131,7 +131,8 @@ function astroListOf(init: Js, reader: string): FieldList | undefined {
 function memberPath(node: Js, parameter: string): readonly string[] | undefined {
   const keys: string[] = [];
   let current: Js = node;
-  for (let depth = 0; depth <= PATH_DEPTH_MAX + 1; depth++) {
+  // Each level of the path takes characters of the code, so the code's length bounds the walk.
+  for (let depth = 0; depth <= node.to - node.from; depth++) {
     if (current.kind === 'member') {
       keys.unshift(current.property);
       current = current.object;

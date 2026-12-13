@@ -8,10 +8,11 @@ import { translateFailure } from '../../lib/i18n/translateErrorText';
 import { FileEntryIcon } from '../../ui/ElementIcons';
 import { GitStatusBadge, gitTone, type GitMark } from '../../ui/GitStatus';
 import { SkeletonRows } from '../../ui/Skeleton';
+import { useGrowingSlice } from '../../ui/growingSlice';
 import { readGitStatus } from './gitChipBridge';
 import type { ShowToast } from './useGitSession';
 import Popup from '../../ui/Popup';
-import { ChevronDownIcon, ChevronRightIcon, CloseIcon, FileIcon } from '../../ui/Icons';
+import { ChevronDownIcon, ChevronRightIcon, CloseIcon, FileIcon, ResetIcon } from '../../ui/Icons';
 import FileBrowser from './FileBrowser';
 import type { BrowserFile } from './FileBrowser';
 
@@ -37,7 +38,7 @@ export default function CommitFilePicker(props: CommitFilePickerProps) {
         disabled={props.working}
         aria-haspopup="dialog"
         aria-label={translate('git.commit.chooseWhat')}
-        title={props.picking ? translate('git.commit.selectedCount', { count }) : translate('git.commit.chooseWhat')}
+        data-tooltip={props.picking ? translate('git.commit.selectedCount', { count }) : translate('git.commit.chooseWhat')}
         onClick={() => {
           if (!props.picking) {
             props.onTogglePicking();
@@ -114,37 +115,57 @@ function CommitFilesDialog(props: CommitFilePickerProps & { readonly onClose: ()
 //
 // It reads the picker's own list (`git:status`), when the panel's git info is read again and when the host says the
 // tree changed (`signal`): there is no timer of its own. The last list read stays on screen until a different one
-// arrives, and is held per project so a reopened panel paints it at once.
+// arrives, and is held per project so a reopened panel paints it at once. The read lives in a hook the panel calls
+// (`useGitChanges`), not in the list, so the Commit button and this count answer from the same read: the signal moves
+// sooner than the git info is read again, and a button following the info said "Nothing to commit" over a count of 4.
 
-/** Rows drawn; the header still counts everything, and a last line says how many are not shown. */
-export const CHANGE_ROWS_MAX = 200;
+/** Rows drawn before the list is scrolled further; every change can be scrolled to. */
+export const CHANGE_ROWS_BATCH = 200;
 /** Projects whose last list is held. */
 const HELD_PROJECTS_MAX = 8;
 
 type StatusFiles = IpcResults['git:status'];
 const heldChanges = new Map<string, StatusFiles>();
 
-interface ChangesProps {
+/** Where the list of changes comes from, and when it is read again. */
+export interface ChangesSource {
   readonly projectPath: string;
   /** Git's summary of the tree: a new one means git was just read. */
   readonly info: { readonly dirty: boolean };
   /** A host that follows the tree more closely passes what changes when it does. */
   readonly signal?: unknown;
+  readonly showToast: ShowToast;
+}
+
+interface ChangesProps {
+  /** The last list read (`useGitChanges`), or undefined before the first read lands. */
+  readonly files: StatusFiles | undefined;
+  /** Git's summary of the tree, which answers until the first read lands. */
+  readonly info: { readonly dirty: boolean };
   /** Opens a file that is still on disk; absent where the host has nowhere to open it. */
   readonly onOpenFile?: ((path: string) => void) | undefined;
-  readonly showToast: ShowToast;
+  /** Puts a changed file back to the last commit, where the host lets this role do that; absent, a row has no Discard. */
+  readonly onDiscardFile?: ((path: string) => void) | undefined;
+}
+
+/** Whether there is anything to commit, by the same read the list counts; git's summary answers until that read lands. */
+export function hasGitChanges(files: StatusFiles | undefined, info: { readonly dirty: boolean }): boolean {
+  if (files === undefined) {
+    return info.dirty;
+  }
+  return files.length > 0;
 }
 
 export function ChangesList(props: ChangesProps) {
   const translate = useTranslate();
   const [open, setOpen] = useState(false);
   const listId = useId();
-  const files = useChanges(props);
+  const files = props.files;
+  const slice = useGrowingSlice(listId, files?.length ?? 0, CHANGE_ROWS_BATCH);
   // Nothing to say: no header and no empty line. Before the first read, git's summary already knows whether there is.
-  if (files === undefined ? !props.info.dirty : files.length === 0) {
+  if (!hasGitChanges(files, props.info)) {
     return undefined;
   }
-  const hidden = files === undefined ? 0 : Math.max(0, files.length - CHANGE_ROWS_MAX);
   return (
     <div className="history-section git-changes">
       <button type="button" className="history-section-head" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((value) => !value)}>
@@ -157,13 +178,14 @@ export function ChangesList(props: ChangesProps) {
       <div id={listId} hidden={!open}>
         {open && files === undefined && <SkeletonRows count={3} />}
         {open && files !== undefined && (
-          <ul className="git-changes-list" aria-label={translate('git.changes.title')}>
-            {files.slice(0, CHANGE_ROWS_MAX).map((file) => (
-              <li key={file.path}>
+          <ul className="git-changes-list" aria-label={translate('git.changes.title')} ref={slice.rootRef}>
+            {files.slice(0, slice.shown).map((file) => (
+              <li key={file.path} className="git-change-item">
                 <ChangeRow file={file} onOpenFile={props.onOpenFile} />
+                {props.onDiscardFile !== undefined && <DiscardButton file={file} onDiscard={props.onDiscardFile} />}
               </li>
             ))}
-            {hidden > 0 && <li className="git-changes-more">{translate('git.changes.more', { count: hidden })}</li>}
+            {slice.more && <li ref={slice.sentinelRef} aria-hidden="true" />}
           </ul>
         )}
       </div>
@@ -203,6 +225,25 @@ function ChangeRow({ file, onOpenFile }: { readonly file: StatusFiles[number]; r
   );
 }
 
+/**
+ * The button that puts a changed file back to the last commit. Only a file the last commit has can go back to it: a new
+ * file has nothing to return to, and a conflicted one is for the merge review to settle.
+ */
+function DiscardButton({ file, onDiscard }: { readonly file: StatusFiles[number]; readonly onDiscard: (path: string) => void }) {
+  const translate = useTranslate();
+  const state = changeState(file);
+  if (state !== 'modified' && state !== 'deleted') {
+    return undefined;
+  }
+  const name = file.path.slice(file.path.lastIndexOf('/') + 1);
+  const label = translate('git.changes.discard', { name });
+  return (
+    <button type="button" className="git-change-discard" aria-label={label} data-tooltip={label} onClick={() => onDiscard(file.path)}>
+      <ResetIcon size={14} />
+    </button>
+  );
+}
+
 /** The state a row shows. Studio's reply has the letter and no state. */
 export function changeState(file: Pick<StatusFiles[number], 'state' | 'status' | 'untracked'>): FileGitState {
   if (file.state !== undefined) {
@@ -231,7 +272,8 @@ function onePerPath(files: StatusFiles): StatusFiles {
   return [...new Map(files.map((file) => [file.path, file])).values()];
 }
 
-function useChanges({ projectPath, info, signal, showToast }: ChangesProps): StatusFiles | undefined {
+/** The working tree's changes for the panel: read when the git info is read again and when the host's signal moves. */
+export function useGitChanges({ projectPath, info, signal, showToast }: ChangesSource): StatusFiles | undefined {
   const translate = useTranslate();
   const [shown, setShown] = useState(() => ({ projectPath, files: heldChanges.get(projectPath) }));
   const told = useRef(false);

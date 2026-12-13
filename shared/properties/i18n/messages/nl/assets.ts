@@ -48,6 +48,7 @@ export const messages = {
   'assets.connect.bunny.noZones': 'Dit account heeft nog geen opslagzones.',
   'assets.connect.bunny.open': 'Mijn Bunny-API-sleutel openen',
   'assets.connect.bunny.publicLabel': 'URL van de pull zone',
+  'assets.connect.cdnHost': 'CDN-hostnaam',
   'assets.connect.checking': 'Verbinding controleren…',
   'assets.connect.connecting': 'Verbinden…',
   'assets.connect.edit': '{label} bewerken',
@@ -56,11 +57,15 @@ export const messages = {
   'assets.connect.falkenstein': 'Falkenstein (de, primair)',
   'assets.connect.hint.bunny':
     'Het wachtwoord van de opslagzone staat onder Storage → je zone → FTP & API Access. De URL van de pull zone is het CDN-adres dat aan de zone is gekoppeld (Pull zones → je zone → Hostnames).',
+  'assets.connect.hint.bunnyStream':
+    'Open in Bunny Stream → je bibliotheek → API. Kopieer de bibliotheek-ID, de CDN-hostnaam en de API-sleutel. Zet MP4 fallback aan onder Encoding, zodat de link van een video in elke browser afspeelt.',
   'assets.connect.hint.r2':
     'Maak een R2-API-token met Object Read & Write voor deze bucket (R2 → Manage API tokens). De openbare URL is de openbare ontwikkel-URL van de bucket of je eigen domein (R2 → bucket → Settings).',
   'assets.connect.hint.s3':
     'Elke host die de S3-API spreekt: AWS S3, Backblaze B2, DigitalOcean Spaces, Wasabi, MinIO. De openbare URL is waar de bestanden van de bucket worden geserveerd.',
   'assets.connect.host': 'Host', // same
+  'assets.connect.libraryId': 'Bibliotheek-ID',
+  'assets.connect.libraryKey': 'API-sleutel van de bibliotheek',
   'assets.connect.looking': 'Zoeken…',
   'assets.connect.name': 'Naam',
   'assets.connect.publicUrl': 'Openbare URL',
@@ -119,14 +124,27 @@ export const messages = {
   'assets.error.storageRemoveFailed': 'Het oude opgeslagen asset kon niet worden verwijderd',
   'assets.error.storageSaveFailed': 'Het asset kon niet in duurzame opslag worden bewaard',
   'assets.error.tooBig': 'Asset is groter dan {size} MB',
-  'assets.error.tooLarge': 'Dat bestand is te groot om in de app te bewerken (meer dan 5 MB).',
   'assets.error.uploadMax': 'Upload maximaal {count} bestanden tegelijk.',
+  'assets.filter.all': 'Alle typen',
+  'assets.filter.audio': 'Audio', // same
+  'assets.filter.document': 'Documenten',
+  'assets.filter.font': 'Lettertypen',
+  'assets.filter.image': 'Afbeeldingen',
+  'assets.filter.label': 'Type: {kind}', // same
+  'assets.filter.menu': 'Filteren op type',
+  'assets.filter.other': 'Overige bestanden',
+  'assets.filter.vector': "SVG's",
+  'assets.filter.video': "Video's",
+  'assets.flat.pathTitle': '{path} · Schakel naar Per map om dit bestand te verplaatsen',
+  'assets.flat.truncated': 'De eerste {shown} van {total} assets worden getoond',
   'assets.folderName': 'Mapnaam',
   'assets.header.newFolder': 'Nieuwe map',
+  'assets.header.newFolderFlat': 'Schakel naar Per map om een map toe te voegen',
   'assets.header.openFirst': 'Open eerst public/ of src/',
   'assets.header.select': 'Selecteren',
   'assets.header.selectTitle': 'Selecteer assets om ze samen te comprimeren of te verwijderen',
   'assets.header.upload': 'Assets uploaden',
+  'assets.header.uploadTo': 'Uploaden naar {folder}',
   'assets.hosted.deleteFileBody':
     'Het bestand wordt van de host verwijderd en alles wat ernaar linkt, kan het niet meer vinden. Hosts hebben geen prullenbak, dus dit kan niet ongedaan worden gemaakt.',
   'assets.hosted.deleteFolderBody':
@@ -147,6 +165,7 @@ export const messages = {
   'assets.input.key.paste': '{what}: verplicht veld.',
   'assets.input.key.printable': '{what}: alleen afdrukbare tekens op één regel.',
   'assets.input.label': 'Een verbindingsnaam bestaat uit 1–{max} tekens.',
+  'assets.input.libraryId': 'Een bibliotheek-ID is het nummer dat Bunny toont onder Stream → API.',
   'assets.input.region': 'Een regio bestaat uit kleine letters, cijfers en koppeltekens, bijvoorbeeld us-east-1.',
   'assets.input.secret.bunny': 'Bunny Storage vereist het wachtwoord van de opslagzone.',
   'assets.input.secret.keyPair': 'Deze host vereist een toegangssleutel-ID en een geheime toegangssleutel.',
@@ -188,9 +207,13 @@ export const messages = {
   'assets.pick.audio': 'Kies een audiobestand',
   'assets.pick.file': 'Kies een bestand',
   'assets.pick.image': 'Kies een afbeelding',
+  'assets.pick.replacing': '{name} vervangen',
   'assets.pick.video': 'Kies een video',
   'assets.provider.s3': 'S3-compatibel',
   'assets.request.failed': 'Het mediaverzoek is mislukt.',
+  'assets.scope.all': 'Alle assets',
+  'assets.scope.folders': 'Per map',
+  'assets.scope.label': 'Assets tonen',
   'assets.search.noMatch': 'Geen overeenkomende assets',
   'assets.search.placeholder': 'Assets zoeken',
   'assets.selection.all': 'Alle assets',
@@ -213,6 +236,7 @@ export const messages = {
   'assets.selection.selectAll': 'Alle assets selecteren',
   'assets.selection.selectAllTitle': 'Alles selecteren',
   'assets.selection.wait': 'Wacht tot de huidige batch klaar is',
+  'assets.sort.folder': 'Map',
   'assets.sort.label': 'Sorteren: {sort}',
   'assets.sort.largest': 'Grootste eerst',
   'assets.sort.menu': 'Assets sorteren',
@@ -221,6 +245,7 @@ export const messages = {
   'assets.sort.newest': 'Nieuwste eerst',
   'assets.sort.oldest': 'Oudste eerst',
   'assets.sort.smallest': 'Kleinste eerst',
+  'assets.sort.type': 'Type', // same
   'assets.source.addConnector': 'Connector toevoegen',
   'assets.source.project': 'Project', // same
   'assets.source.removeBody': 'Stacki vergeet deze host en de sleutels. De bestanden op de host blijven ongemoeid en links ernaar blijven werken.',
@@ -231,6 +256,7 @@ export const messages = {
   'assets.tile.copyLink': 'Link kopiëren',
   'assets.tile.options': 'Opties voor {name}',
   'assets.tile.replace': 'Vervangen…',
+  'assets.tile.showInFolder': 'Tonen in map',
   'assets.tile.use': '{path} gebruiken',
   'assets.title': 'Assets', // same
   'assets.toast.alreadyGone': 'Dat asset was al verdwenen.',

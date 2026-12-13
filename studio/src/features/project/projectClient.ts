@@ -3,6 +3,7 @@ import { parseOptionalMessageRef } from '../../../vendor/stacki/shared/core/i18n
 import { parseRenameFolders } from '../../../vendor/stacki/shared/properties/pageRenameConflicts';
 import { parseWorkspaceId } from '../../shared/workspaceIdentity';
 import { parseScanPages, type ScanPage } from '../../../vendor/stacki/shared/properties/projectScan';
+import { parseProjectRendering, type ProjectRendering } from '../../../vendor/stacki/shared/properties/pageRendering';
 import { parseNumericBindings, type NumericStyleBinding } from '../preview/numericStyleProtocol';
 import { responseError, StudioRequestError } from './responseError';
 import { parseField, type PropField } from '../../../vendor/stacki/shared/properties/propSchema';
@@ -30,6 +31,8 @@ export interface Component {
   readonly hasRest?: boolean;
   readonly setHtml?: boolean;
   readonly htmlProps?: readonly string[];
+  /** The `htmlProps` written where only inline content is valid (shared ScanComponent.inlineHtmlProps). */
+  readonly inlineHtmlProps?: readonly string[];
   /** The tag its Props takes attributes from (`extends HTMLAttributes<"img">`): its instances' attribute names are checked against it. */
   readonly extendsTag?: string;
 }
@@ -45,6 +48,8 @@ export interface Project {
   readonly classes: string[];
   /** What the style panel writes lengths in (the same scan Desktop runs). Absent → px. */
   readonly lengthUnit?: LengthUnit;
+  /** How astro.config builds pages (shared/properties/pageRendering.ts); absent from an older server. */
+  readonly rendering?: ProjectRendering;
 }
 let requestWorkspace = '';
 let workspaceRevision = 0;
@@ -92,7 +97,7 @@ export async function request(url: string, options?: RequestInit): Promise<unkno
   }
 }
 function strings(input: unknown): string[] {
-  if (!Array.isArray(input) || input.length > 100_000) {
+  if (!Array.isArray(input)) {
     throw new Error('Invalid list');
   }
   return input.map((item) => string(item));
@@ -121,8 +126,12 @@ export function parseProject(input: unknown): Project {
       throw new Error('Invalid default slot type');
     }
     const htmlProps = item['htmlProps'];
-    if (htmlProps !== undefined && (!Array.isArray(htmlProps) || htmlProps.length > 8 || !htmlProps.every((name) => typeof name === 'string'))) {
+    if (htmlProps !== undefined && (!Array.isArray(htmlProps) || !htmlProps.every((name) => typeof name === 'string'))) {
       throw new Error('Invalid set:html props');
+    }
+    const inlineHtmlProps = item['inlineHtmlProps'];
+    if (inlineHtmlProps !== undefined && (!Array.isArray(inlineHtmlProps) || !inlineHtmlProps.every((name) => typeof name === 'string'))) {
+      throw new Error('Invalid inline set:html props');
     }
     if (item['setHtml'] !== undefined && typeof item['setHtml'] !== 'boolean') {
       throw new Error('Invalid set:html flag');
@@ -137,10 +146,10 @@ export function parseProject(input: unknown): Project {
     return {
       file: componentFile(item['file']),
       origin: parseComponentOrigin(item['origin']),
-      ...(item['importPath'] === undefined ? {} : { importPath: string(item['importPath'], 500) }),
+      ...(item['importPath'] === undefined ? {} : { importPath: string(item['importPath']) }),
       name: string(item['name']),
       ...parseLayoutFlag(item['isLayout']),
-      ...(item['folder'] === undefined ? {} : { folder: string(item['folder'], 500) }),
+      ...(item['folder'] === undefined ? {} : { folder: string(item['folder']) }),
       fields: item['fields'].map((field) => parseField(field, 'component')),
       slots: strings(item['slots']),
       numericStyles: parseNumericBindings(item['numericStyles']),
@@ -148,6 +157,7 @@ export function parseProject(input: unknown): Project {
       hasRest: item['hasRest'] === true,
       setHtml: item['setHtml'] === true,
       ...(Array.isArray(htmlProps) ? { htmlProps: htmlProps.filter((name): name is string => typeof name === 'string') } : {}),
+      ...(Array.isArray(inlineHtmlProps) ? { inlineHtmlProps: inlineHtmlProps.filter((name): name is string => typeof name === 'string') } : {}),
       ...(extendsTag === undefined ? {} : { extendsTag }),
       ...parseRenderTag(item['renderTag']),
     };
@@ -164,6 +174,7 @@ export function parseProject(input: unknown): Project {
     classes: strings(data['classes']),
     components,
     ...(data['lengthUnit'] === undefined ? {} : { lengthUnit: parseLengthUnit(data['lengthUnit']) }),
+    ...(data['rendering'] === undefined ? {} : { rendering: parseProjectRendering(data['rendering']) }),
   };
 }
 function parseLayoutFlag(input: unknown): Pick<Component, 'isLayout'> {
@@ -182,8 +193,8 @@ function parseRenderTag(input: unknown): Pick<Component, 'renderTag'> {
   const value = record(input);
   return {
     renderTag: {
-      ...(value['tag'] === undefined ? {} : { tag: string(value['tag'], 100) }),
-      ...(value['prop'] === undefined ? {} : { prop: string(value['prop'], 100) }),
+      ...(value['tag'] === undefined ? {} : { tag: string(value['tag']) }),
+      ...(value['prop'] === undefined ? {} : { prop: string(value['prop']) }),
     },
   };
 }

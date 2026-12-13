@@ -13,8 +13,11 @@ Each entry answers three questions: **Does** (what it does for Stacki), **Why no
 
 ### `@astrojs/compiler`
 
-**Does:** parses `.astro` files into the AST the page tree is built from (`electron/parse/astroParser.ts`),
-and prints one as TSX with a source map for the code editor's type checker (`electron/lib/codeIntel/`).
+**Does:** prints an `.astro` file as TSX with a source map for the code editor's type checker
+(`electron/lib/codeIntel/`, in the code intelligence utility process only), and is the reference the
+tests hold Stacki's own readers to. Main never loads it: its 2 GiB WebAssembly heap runs out on pages
+of a few hundred kilobytes, so the property walks read pages through `electron/parse/astroTemplateTree.ts`,
+and a trap in the utility process is contained (`electron/lib/codeIntel/compilerTrap.ts`).
 **Why not the platform:** Astro's grammar (frontmatter, expressions, components) has no platform
 parser; this is the reference implementation. **Cost:** WASM payload; its AST shape is a contract we
 pin with round-trip tests.
@@ -292,6 +295,15 @@ version is a deliberate pin bump. Runs as Electron-as-Node, so no Node install i
 **`@agentclientprotocol/codex-acp` 2.6.0.** **Does:** the same for Codex, driving the person's own
 `codex` CLI (`CODEX_PATH`, signed in with `codex login`). **Why not the platform:** as above, for
 OpenAI's app server protocol. **Cost:** about 21 MB on disk; the bundled Codex binary is left out.
+
+**Gemini CLI, Antigravity CLI and OpenCode: no dependency.** All three speak ACP themselves
+(`gemini --acp`, `agy acp`, `opencode acp`), so Stacki starts the person's own CLI from their PATH and
+installs nothing (`electron/handlers/ai/agentRegistry.ts`, `native`). Why not pin a copy as for Claude and
+Codex: those pins are adapters that translate a CLI into ACP, and these need none; a Stacki-installed Gemini
+CLI (about 99 MB, Apache-2.0) or OpenCode would be a second copy the person never signed in to; and
+Antigravity CLI is a proprietary native binary whose terms allow driving it over ACP but not redistributing it.
+The panel's install button runs each vendor's own published package or installer on request
+(`agentSetup.ts`); OpenCode's is `@opencode/cli` from npm, into the person's own `~/.local`.
 
 `@agentclientprotocol/sdk` (the protocol's reference library) is not used at run time. Its
 `schema.json` was the reference for the hand-written parsers and the recorded fixtures in

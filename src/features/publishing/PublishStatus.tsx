@@ -9,7 +9,7 @@ import { WorkerSetupButton } from './PublishWorker';
 import { useState } from 'react';
 import { assert } from '../../../shared/core/assert';
 import { useTranslate, useTranslateDescribed } from '../../lib/i18n/useTranslate';
-import type { Translator } from '../../../shared/properties/i18n/messageRef';
+import type { MessageKey, Translator } from '../../../shared/properties/i18n/messageRef';
 import './publishing.css';
 
 // The one publish progress popup. Desktop renders it directly and Studio vendors it, so both
@@ -38,6 +38,7 @@ export function PublishStatus({ state, close, note, runningNote, setUpWorker }: 
   assert(footerNote.length > 0, 'A running publish always explains what to keep open');
   const busy = publishStatusBusy(state);
   const title = publishStatusTitle(state, translate);
+  const label = unnamedDestination(state);
   // The one failure with a fix: the body says what is missing in a line, and the fix is the primary button.
   const needsSetup = publishNeedsWorkerSetup(state);
   const fix = needsSetup ? setUpWorker : undefined;
@@ -50,6 +51,7 @@ export function PublishStatus({ state, close, note, runningNote, setUpWorker }: 
               <PublishStatusSymbol state={state} />
             </div>
             <h2>{title}</h2>
+            {label !== undefined && <span className="publish-status-destination">{label}</span>}
             {busy ? (
               <PublishRunning state={state} />
             ) : (
@@ -119,14 +121,55 @@ export function publishStatusBusy(state: DesktopPublishState): boolean {
 export function publishStatusTitle(state: DesktopPublishState, translate: Translator): string {
   switch (state.kind) {
     case 'idle':
-    case 'running':
       return translate('publish.status.title.running');
+    case 'running':
+      return state.destination === undefined
+        ? translate('publish.status.title.running')
+        : translate('publish.status.title.destinationRunning', { label: state.destination.label });
     case 'review-open':
       return translate('publish.status.title.review');
     case 'done':
-      return translate('publish.status.title.done');
+      return translate(doneTitle(state), { label: state.destination?.label ?? '' });
     case 'failed':
       return translate('publish.status.title.failed');
+  }
+}
+
+/** What finished, in no more words than Stacki can stand behind: a script that ran or a request sent is not a live site. */
+function doneTitle(state: Extract<DesktopPublishState, { kind: 'done' }>): MessageKey {
+  const added = state.destination !== undefined;
+  switch (state.handoff) {
+    case 'github':
+      return added ? 'publish.status.title.destinationPushed' : 'publish.status.title.pushed';
+    case 'script':
+      return 'publish.status.title.scriptDone';
+    case 'link':
+      return 'publish.status.title.requestSent';
+    case undefined:
+      return added ? 'publish.status.title.destinationDone' : 'publish.status.title.done';
+  }
+}
+
+/** The destination's label where the title does not already say it: after a script, a request or a failure. */
+function unnamedDestination(state: DesktopPublishState): string | undefined {
+  if (state.kind === 'failed') {
+    return state.destination?.label;
+  }
+  if (state.kind === 'done') {
+    return state.handoff === 'script' || state.handoff === 'link' ? state.destination?.label : undefined;
+  }
+  return undefined;
+}
+
+function hostingResult(state: Extract<DesktopPublishState, { kind: 'done' | 'failed' }>): MessageKey {
+  switch (state.handoff) {
+    case 'script':
+      return 'publish.status.title.scriptDone';
+    case 'link':
+      return 'publish.status.requestAccepted';
+    case 'github':
+    case undefined:
+      return state.destination === undefined ? 'publish.status.hostingDone' : 'publish.status.destinationDone';
   }
 }
 
@@ -180,14 +223,14 @@ function PublishResults({ state }: { readonly state: DesktopPublishState }) {
         {state.github && (
           <div>
             <PublishProviderIcon provider="github" />
-            <span>{translate('publish.status.githubDone')}</span>
+            <span>{translate(state.destination === undefined ? 'publish.status.githubDone' : 'publish.status.destinationPushed')}</span>
             <CheckIcon size={14} />
           </div>
         )}
         {state.hosting && (
           <div>
             <UploadCloudIcon />
-            <span>{translate('publish.status.hostingDone')}</span>
+            <span>{translate(hostingResult(state), { label: state.destination?.label ?? '' })}</span>
             <CheckIcon size={14} />
           </div>
         )}

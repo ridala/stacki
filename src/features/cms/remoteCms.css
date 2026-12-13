@@ -122,6 +122,17 @@
   padding-inline: 12px 0;
   border-inline-start: 1px solid var(--border);
 }
+/* Nesting has no end, but the column does: past a few levels a group sits flush with its parent. */
+.remote-cms-group.is-deep {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+/* Each item's fill is translucent, so a deep stack of them would wash out to grey: a deep body starts again from
+   the pane's own colour. */
+.remote-cms-list-body.is-deep {
+  padding-inline: 0;
+  background: var(--bg-panel);
+}
 .remote-cms-geopoint {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -296,7 +307,7 @@
   display: flex;
   flex-direction: column;
   /* The same darker panel the column of names keeps once an item is open, so
-     opening one does not change the list's colour. */
+     opening one does not change the list's color. */
   background: var(--bg-panel);
 }
 .remote-cms-toolbar {
@@ -372,12 +383,6 @@
 .remote-cms-row-head:hover {
   background: transparent;
 }
-.remote-cms-row.drop-before {
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-.remote-cms-row.drop-after {
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
 .remote-cms-row.is-dragging {
   opacity: 0.4;
 }
@@ -392,7 +397,7 @@
   white-space: nowrap;
 }
 /* Where a document stands, as a tinted pill: published green, a draft or
-   unpublished edits amber, as Sanity Studio colours them. */
+   unpublished edits amber, as Sanity Studio colors them. */
 .remote-cms-status {
   justify-self: start;
   padding: 2px 7px;
@@ -541,6 +546,21 @@
 .remote-cms-list-inline input {
   width: 100%;
 }
+/* A one-value row of a named type says the name over its value. */
+.schema-type-icon {
+  display: inline-block;
+  flex: none;
+  background: currentColor;
+  mask-size: contain;
+  mask-position: center;
+  mask-repeat: no-repeat;
+}
+.remote-cms-list-type {
+  display: block;
+  padding-inline-start: 2px;
+  font-size: 13px;
+  font-weight: 500;
+}
 
 /* A single image field shows the picture at its own aspect ratio, which its
    asset id gives before it loads (ImageTile); only a grid crops to tiles. */
@@ -569,14 +589,14 @@
   }
 }
 
-/* A field whose rule blocks publishing fills its box red (a background, never a border); the words are a toast (NoticeToast.tsx). */
-.remote-cms-field.is-invalid input,
-.remote-cms-field.is-invalid textarea {
-  background: rgba(255, 90, 90, 0.16);
+/* A field whose rule blocks publishing, or that is required and empty, keeps its own fill: the label turns red and a
+   warning mark ends the label row (fieldIssue.css). Beside a slug's sync button, the mark moves in past the button. */
+.remote-cms-slug-sync .field-issue-mark {
+  inset-inline-end: 26px;
 }
 
 /* An Astro entry's Slug field (EntrySlugField.tsx): the folder its id keeps,
-   then the slug. A slug that cannot be saved fills its box red, with no border. */
+   then the slug. A slug that cannot be saved shows the field issue mark (fieldIssue.css), not a red box. */
 .entry-slug-input {
   display: flex;
   align-items: center;
@@ -787,7 +807,7 @@
   font-weight: 400;
 }
 
-/* A colour: Stacki's swatch, which opens its picker, beside the value as text. */
+/* A color: Stacki's swatch, which opens its picker, beside the value as text. */
 .cms-color-input {
   display: flex;
   align-items: center;
@@ -1126,12 +1146,6 @@
 .remote-cms-settings-field:hover {
   background: var(--bg-hover);
 }
-.remote-cms-settings-field.drop-before {
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-.remote-cms-settings-field.drop-after {
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
 .remote-cms-settings-icon {
   display: grid;
   place-items: center;
@@ -1428,7 +1442,10 @@
   align-items: center;
   gap: 8px;
   min-height: 32px;
-  padding: 0 10px;
+  /* A locked long text (a feed post's words) keeps its paragraphs and wraps long words. */
+  padding: 7px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   border-radius: 6px;
   background: var(--bg-hover);
   color: var(--text-dim);
@@ -1490,4 +1507,69 @@
   margin-inline-start: 20px;
   border-radius: 8px;
   background: var(--bg-panel-2);
+}
+.cms-collection-kind {
+  display: inline-flex;
+}
+
+/* A list or group as code (StructuredCodeView.tsx): the editor, and when its code was refused the warning mark,
+   whose tip says why, at the editor's top right corner. */
+.cms-structured-code {
+  position: relative;
+  min-width: 0;
+}
+.cms-structured-refusal {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+}
+.cms-structured-mark {
+  display: inline-flex;
+  color: var(--orange);
+}
+
+/* A video field (RemoteVideoField.tsx): the image tile's look, a player in it, the link below. */
+.remote-cms-asset.is-video {
+  display: grid;
+  gap: 6px;
+}
+.remote-cms-tile.is-video {
+  aspect-ratio: 16 / 9;
+  max-width: 320px;
+  background: #000;
+}
+.remote-cms-tile.is-video video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.remote-cms-tile.is-empty.is-dropping {
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-input));
+  color: var(--text);
+}
+.remote-cms-video-progress {
+  display: grid;
+  gap: 6px;
+  max-width: 320px;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--bg-input);
+  font-size: 11.5px;
+}
+.remote-cms-video-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.remote-cms-video-progress-row .remote-cms-asset-name {
+  flex: 1;
+}
+.remote-cms-video-progress progress {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--accent);
+}
+.remote-cms-video-link {
+  max-width: 320px;
+  font-size: 11.5px;
 }

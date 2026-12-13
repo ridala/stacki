@@ -242,25 +242,4 @@ export function hiddenVariablesStore(projectPath: string, storage?: VisibilitySt
   return made;
 }
 
-/**
- * The names hidden from suggestions in `projectPath`, right now: the cached set, no await. The first call for a project
- * starts reading its file, so a reader that is not a hook (an event handler) sees the real set from the next call on.
- * A project that is not open has nothing hidden.
- */
-export function getHiddenVariables(projectPath: string | undefined): ReadonlySet<string> {
-  if (projectPath === undefined || projectPath.length === 0) {
-    return NOTHING_HIDDEN;
-  }
-  const store = hiddenVariablesStore(projectPath);
-  if (!store.hasStarted()) {
-    void store.load();
-  }
-  return store.getState().hidden;
-}
-
-/** Forgets every kept store. Tests only: the app keeps them for the session. */
-export function forgetHiddenVariables(): void {
-  stores.clear();
-}
-
 export { EMPTY_VARIABLE_VISIBILITY };

@@ -1,8 +1,11 @@
 // Text a page hands to a component instance — its slot content, or one of its
 // props — marked on the canvas with a dashed outline while that instance is
 // selected, so it reads as editable before anything is clicked. A double
-// click types in it (frameText.ts). Its hover needs no selection: pointing at
-// the words of any instance outlines them and names them at once.
+// click types in it (frameText.ts).
+//
+// An instance in a loop renders once per item and every copy has the same path,
+// so the selection also names its copy, the number the solid selection outline
+// is drawn on: only that copy's words are marked (copyNodesOf).
 //
 // Under the pointer it behaves like an element: the app draws its hover
 // outline, and once clicked its selection outline, with the instance's own
@@ -13,18 +16,39 @@
 // they sit on the element exactly and move with it; they take no clicks, step
 // aside for the text being typed in, and are hidden whenever the canvas is
 // not selecting.
+//
+// Prop text with no string to write to (a computed value, one other loop items
+// share) is selected the same way: being read only decides what a double click
+// does, never whether the words can be clicked.
 
 import type { CanvasTextBlocked, CanvasTextCatalog, CanvasTextTarget } from '../../shared/properties/canvasText';
 import { assert } from '../../shared/core/assert';
 import { ownershipOf, type Ownership } from '../../shared/properties/outlineOwnership';
 import { isEditableThroughProps, textReach } from '../../shared/properties/closedComponentReach';
-import { elementsWithPath, pathsOf, runsOf } from './frameRegions';
+import { copyNodesOf, elementsWithPath, pathsOf, runsOf } from './frameRegions';
 import { inlineTextRuns } from './inlineText';
 import { ownClasses } from './frameMeasure';
-import { elementsAt, matchCanvasText } from './frameTextMatch';
+import { elementsAt, inCopy, matchCanvasText } from './frameTextMatch';
+import { pointOnWords } from './frameTextSelection';
+import {
+  NO_PICK,
+  isPickedWords,
+  keyOf,
+  pickAfterClick,
+  pickAfterRedraw,
+  preferredWords,
+  sameKey,
+  scopeOf,
+  type PickState,
+  type RefusedWords,
+  type TextMatchAt,
+  type Words,
+  type WordsPick,
+} from './frameTextPick';
 
 // Matches made at most per question; a page with more marked text marks the first ones.
 const MATCHES_MAX = 200;
+const OWN_TEXT_NODES_MAX = 64;
 
 interface MarkSource {
   readonly catalog: () => CanvasTextCatalog | undefined;
@@ -32,15 +56,10 @@ interface MarkSource {
   /** The element of the text being typed in: its words no longer match the catalog's. */
   readonly editingElement: () => Element | undefined;
   readonly focus: () => ReadonlySet<string>;
+  /** The selected copy of the focused node, numbered as its outline is; undefined means every copy. */
+  readonly focusCopy: () => number | undefined;
   readonly visible: () => boolean;
   readonly post: (message: unknown) => void;
-}
-
-interface TextMatchAt {
-  readonly target: CanvasTextTarget;
-  readonly element: Element;
-  /** The text nodes that read the words; empty for the words being typed in, which the editor's element stands for. */
-  readonly nodes: readonly Text[];
 }
 
 export function installTextMarks(source: MarkSource): () => void {
@@ -52,11 +71,8 @@ export function installTextMarks(source: MarkSource): () => void {
   // A button held while the pointer moves is a drag or a resize in flight: nothing is hovered until it ends. (The interaction
   // module's own drag flag stays set after a click's pointer has moved on, so it cannot say whether a drag is going on now.)
   let held = false;
-  // The text clicked while its instance stays selected, by catalog key.
-  let picked: string | undefined;
-  // A click on prop text whose instance is not yet the selection: the click selects the instance and picks the words at once, but
-  // the app's selection arrives a message later, so the pick waits for it instead of being dropped by the next frame.
-  let awaiting: { readonly key: string; readonly scope: string } | undefined;
+  // The picked words. Only frameTextPick.ts decides what this becomes.
+  let pick: PickState = NO_PICK;
   let reported = '';
   const draw = () => {
     frame = 0;
@@ -64,38 +80,38 @@ export function installTextMarks(source: MarkSource): () => void {
     // The text being typed in is the picked one for as long as the editor is
     // open: the app draws it and its parent in their editing look.
     const editing = source.editing();
-    const typing = shown.some(({ target }) => sameKey(target.key, editing));
-    if (awaiting !== undefined && source.focus().has(awaiting.scope)) {
-      awaiting = undefined; // The selection arrived: the words are among the instance's marked ones now.
-    }
-    picked = typing
-      ? shown.find(({ target }) => sameKey(target.key, editing))?.target.key
-      : shown.some(({ target }) => target.key === picked) || awaiting?.key === picked
-        ? picked
-        : undefined;
+    const typing = shown.find(({ target }) => sameKey(target.key, editing));
+    // Prop text printed from data (a loop item's title) is marked like any prop text, though it is read only.
+    const readOnly = refusedNow(source);
+    const redrawn = pickAfterRedraw(pick, {
+      typing,
+      keptAmongMarked: (picked) => keptPick([...shown, ...readOnly], picked),
+      // Words clicked in a copy that is not the selection yet: shown as picked there, never in the copy still marked.
+      clickedAnywhere: (picked) => wordsClicked(source.catalog(), picked),
+      selectsElsewhere: (scope) => source.focus().size > 0 && !source.focus().has(scope),
+      selectsCopy: (scope, element) => isSelected(source, scope, element),
+    });
+    pick = redrawn.state;
+    const kept = redrawn.drawn;
     const at = held ? undefined : pointer;
     // The selected instance's marked words first; otherwise any prop text under the pointer, selected or not.
-    const hover = at ? (shown.find((match) => holds(wordsBox(match), at) && reachable(match, at)) ?? hoverBeforeSelect(source, at)) : undefined;
-    const chosen =
-      shown.find(({ target }) => target.key === picked) ??
-      (awaiting === undefined ? undefined : matchesWhere(source.catalog(), (target) => target.key === awaiting?.key)[0]);
-    if (!layer.isConnected) {
-      document.documentElement.appendChild(layer);
-    }
+    const marked = at ? markedUnder(shown, at) : undefined;
+    const hover = marked ?? (at ? hoverBeforeSelect(source, at) : undefined);
     // Words a closed component writes itself (no prop or slot of the instance reaches them) get nothing: the pointer on them
     // is the component's own hover (closedComponentReach.ts).
     const refused = at && hover === undefined ? refusedAt(source, at) : undefined;
-    // Prop text printed from data (a loop item's title) is marked like any prop text; the one under the pointer is drawn by the app.
-    const bound = boundBoxesNow(source).filter((box) => !sameBox(box, refused));
+    if (!layer.isConnected) {
+      document.documentElement.appendChild(layer);
+    }
     layer.replaceChildren(
-      ...shown.filter((match) => match !== hover && match !== chosen).map((match) => dashedMark(wordsBox(match))),
-      ...bound.map(dashedMark),
+      ...[...shown, ...readOnly]
+        .filter((words) => !sameWords(words, hover) && !sameWords(words, refused) && !sameWords(words, kept))
+        .map((words) => dashedMark(boxOf(words))),
     );
-    // Hovering words draws no outline of their own: a component's own direct text (prop text, slot text its root or its wrapper prints)
-    // is the component's, so the pointer on it is the instance's hover, and only a separate child tag the page wrote (a `strong`)
-    // is outlined, as the node it is. The words stay hit-testable here for the click, which picks them. A refused prop text is the
-    // one hover reported, because it says why a double click opens nothing.
-    const message = { type: 'avb:text-marks', hover: refused, picked: report(chosen) };
+    // The words under the pointer are reported whether or not their instance is selected: a dashed mark turns solid and named,
+    // and prop or slot text inside an unselected instance draws its own hover outline and tag, so the element a single click
+    // picks is the one that lights up (docs/canvas-closed-component-text.md). The instance around them takes the faint field look.
+    const message = { type: 'avb:text-marks', hover: report(refused ?? hover), picked: report(kept) };
     const text = JSON.stringify(message);
     if (text !== reported) {
       reported = text;
@@ -112,6 +128,12 @@ export function installTextMarks(source: MarkSource): () => void {
     held = event.buttons !== 0;
     schedule();
   });
+  // The release ends it: a press that drifted a pixel or two would otherwise stay "held" until the pointer moved again,
+  // with the words under it drawn as if the pointer had left them.
+  window.addEventListener('pointerup', () => {
+    held = false;
+    schedule();
+  });
   // The preload installs this before the page has a root element, so leaving
   // the page is heard on the window: a pointer out with nowhere to go.
   window.addEventListener('pointerout', (event) => {
@@ -123,11 +145,8 @@ export function installTextMarks(source: MarkSource): () => void {
   window.addEventListener(
     'click',
     (event) => {
-      const at = { x: event.clientX, y: event.clientY };
-      const hit = markedNow(source).find((match) => holds(wordsBox(match), at) && reachable(match, at)) ?? hoverBeforeSelect(source, at);
-      picked = hit?.target.key;
-      const scope = hit?.target.scope;
-      awaiting = hit !== undefined && scope !== undefined && !source.focus().has(scope) ? { key: hit.target.key, scope } : undefined;
+      const hit = wordsToPick(source, { x: event.clientX, y: event.clientY });
+      pick = pickAfterClick(hit, (scope, element) => isSelected(source, scope, element));
       schedule();
     },
     true,
@@ -150,8 +169,8 @@ function markedNow(source: MarkSource): TextMatchAt[] {
   const element = source.editingElement();
   const typed = source.catalog()?.targets.find((target) => sameKey(target.key, editing));
   // Whether its instance is the selection yet or not (the app's selection can arrive after the editor opens), the words being typed in are picked.
-  const typing = typed && element ? [{ target: typed, element, nodes: [] }] : [];
-  const others = matchesWhere(source.catalog(), (target) => marked(target, focus) && !sameKey(target.key, editing));
+  const typing = typed && element ? [{ kind: 'text' as const, target: typed, element, nodes: [] }] : [];
+  const others = matchesWhere(source.catalog(), (target) => marked(target, focus) && !sameKey(target.key, editing), selectedCopy(source));
   // Text whose element is the instance's own root — a Heading's words in its
   // <h2> — is the selection itself, not something inside it: no second
   // outline or tag is drawn over the selection's. A root that frames its words
@@ -160,10 +179,111 @@ function markedNow(source: MarkSource): TextMatchAt[] {
   return [...typing, ...others].filter((match) => !isInstanceRoot(match.element, match.target.scope) || drawnAsRun(match));
 }
 
+// Whether an element lies in the selected copy of the focused instance `scope`. Each path's copy is looked up once per use.
+function selectedCopy(source: MarkSource): (element: Element, scope: string | undefined) => boolean {
+  const copies = new Map<string, readonly Node[] | undefined>();
+  return (element, scope) => {
+    if (scope === undefined) {
+      return true;
+    }
+    if (!copies.has(scope)) {
+      copies.set(scope, copyNodesOf(scope, source.focusCopy()));
+    }
+    const nodes = copies.get(scope);
+    return nodes === undefined || nodes.some((node) => node === element || node.contains(element));
+  };
+}
+
+function isSelected(source: MarkSource, scope: string, element: Element): boolean {
+  return source.focus().has(scope) && selectedCopy(source)(element, scope);
+}
+
+// The marked words under the pointer, the ones preferredWords names where several hold it.
+function markedUnder(shown: readonly TextMatchAt[], at: { readonly x: number; readonly y: number }): TextMatchAt | undefined {
+  const top = elementsAt(at.x, at.y)[0];
+  let best: TextMatchAt | undefined;
+  for (const match of shown) {
+    if (drawnUnder(match, at, top) && reachable(match, at)) {
+      best = preferredWords(best, match, top);
+    }
+  }
+  return best;
+}
+
+// Whether the words are drawn at a point: inside their box, or on a line of their characters that runs outside it. A
+// tight line height or a fixed height lets words spill past their element's box, and what a person sees is the words.
+function drawnUnder(match: TextMatchAt, at: { readonly x: number; readonly y: number }, top: Element | undefined): boolean {
+  return holds(wordsBox(match), at) || spilledUnder(match.element, match.nodes, at, top);
+}
+
+// A line past the box counts only where the browser itself hits the words' element there: lines that are clipped away
+// still have boxes, and nobody can see or click them.
+function spilledUnder(element: Element, nodes: readonly Text[], at: { readonly x: number; readonly y: number }, top: Element | undefined): boolean {
+  return top !== undefined && element.contains(top) && pointOnWords(nodes, at.x, at.y);
+}
+
+// The words a single click picks: the selected instance's marked ones, else any editable prop text under the pointer, else
+// read-only prop text. Read-only words that are their instance's own root are the instance itself, as editable ones are.
+function wordsToPick(source: MarkSource, at: { readonly x: number; readonly y: number }): Words | undefined {
+  const editable = markedUnder(markedNow(source), at) ?? hoverBeforeSelect(source, at);
+  if (editable !== undefined) {
+    return editable;
+  }
+  // Every copy answers a click, which moves the selection there: not the hover's rule of the selected copy only.
+  const catalog = source.visible() ? source.catalog() : undefined;
+  const readOnly = catalog === undefined ? undefined : refusedUnder(catalog, at);
+  return readOnly === undefined || isInstanceRoot(readOnly.element, readOnly.scope) ? undefined : readOnly;
+}
+
+// The picked words among the marked ones: the element clicked, else (a patch replaced it) the first that reads the same text.
+function keptPick(shown: readonly Words[], picked: WordsPick): Words | undefined {
+  const same = shown.filter((words) => isPickedWords(words, picked));
+  // A prop printed as HTML (`set:html={title}` with `<br>`s and an `<em>`) is one target per text node (`#0`, `#1`, ...), and
+  // its element is marked once, by its first segment: the segment clicked before the selection arrived is that same element,
+  // so it stays picked as it.
+  const kept = same.find(({ element }) => element === picked.element) ?? same[0] ?? sameElementSegment(shown, picked);
+  if (kept?.kind === 'refused' && isInstanceRoot(kept.element, kept.scope)) {
+    return undefined;
+  }
+  return kept;
+}
+
+function sameElementSegment(shown: readonly Words[], picked: WordsPick): Words | undefined {
+  const found = shown.find((words) => words.kind === picked.kind && words.element === picked.element && segmentBase(keyOf(words)) === segmentBase(picked.key));
+  assert(found === undefined || found.element === picked.element, 'A segment kept is on the element clicked');
+  return found;
+}
+
+// A key without its HTML segment (`...|0.0.0#2` names the third text node of the element at `...|0.0.0`).
+function segmentBase(key: string): string {
+  return key.replace(/#\d+$/, '');
+}
+
+function wordsClicked(catalog: CanvasTextCatalog | undefined, clicked: WordsPick): Words | undefined {
+  if (clicked.kind === 'text') {
+    return matchesWhere(
+      catalog,
+      (target) => sameKey(target.key, clicked.key),
+      (element) => element === clicked.element,
+    )[0];
+  }
+  const entry = catalog?.blocked?.find((blocked) => sameKey(blocked.key, clicked.key));
+  const printed = entry !== undefined && blockedElements(entry, (element) => element === clicked.element).length > 0;
+  return printed ? refusedWords(entry, clicked.element) : undefined;
+}
+
+function sameWords(words: Words, other: Words | undefined): boolean {
+  return other !== undefined && other.element === words.element && other.kind === words.kind;
+}
+
+function refusedWords(entry: CanvasTextBlocked, element: Element): RefusedWords {
+  return { kind: 'refused', key: entry.key, scope: entry.scope, element };
+}
+
 // Whether the pointer's real target (the browser's own hit test, which knows z-index, stacking, pointer-events, clipping and
 // transforms) delivers to these words: the topmost element at the point is the words' element or inside it, or it lies inside the
 // words' own instance (a stretched link laid over a card's words). Words a sibling covers, or that take no pointer, are not hovered.
-function reachable(match: TextMatchAt, at: { readonly x: number; readonly y: number }): boolean {
+function reachable(words: Words, at: { readonly x: number; readonly y: number }): boolean {
   // An engine with no hit test (a test DOM) cannot say what covers what, so nothing is covered.
   if (typeof document.elementsFromPoint !== 'function' && typeof document.elementFromPoint !== 'function') {
     return true;
@@ -172,10 +292,11 @@ function reachable(match: TextMatchAt, at: { readonly x: number; readonly y: num
   if (top === undefined) {
     return false;
   }
-  if (match.element.contains(top)) {
+  if (words.element.contains(top)) {
     return true;
   }
-  return match.target.scope !== undefined && withinScope(top, match.target);
+  const scope = scopeOf(words);
+  return scope !== undefined && insideScope(top, scope);
 }
 
 // Prop or slot text under the pointer (a prop's words, or the words the page writes inside the instance), whether or not its instance is selected: the words a double click would edit once the component is
@@ -190,6 +311,7 @@ function hoverBeforeSelect(source: MarkSource, at: { readonly x: number; readonl
   if (ancestors.size === 0) {
     return undefined;
   }
+  const top = elementsAt(at.x, at.y)[0];
   let best: TextMatchAt | undefined;
   for (const target of catalog.targets) {
     if (target.from === undefined || target.scope === undefined || !ancestors.has(target.scope) || !ancestors.has(target.parent)) {
@@ -204,36 +326,51 @@ function hoverBeforeSelect(source: MarkSource, at: { readonly x: number; readonl
       if (pathsOf(match.element).includes(target.scope) && !drawnAsRun(match)) {
         continue;
       }
-      if (!holds(wordsBox(match), at) || !reachable(match, at)) {
+      if (!drawnUnder(match, at, top) || !reachable(match, at)) {
         continue;
       }
-      // Nested words: the innermost box under the pointer is the one named.
-      if (best === undefined || best.element.contains(match.element)) {
-        best = match;
-      }
+      best = preferredWords(best, match, top);
     }
   }
   return best;
 }
 
 // Text a prop of the instance prints from code that leads to no one string (`body={entry.body}` printed as HTML): a prop
-// decides it, so it is hovered and named as refused, and its double click says where to edit it. Words no prop reaches are
-// not looked for here or anywhere: the component writes them itself, and the canvas offers nothing for them.
-function refusedAt(source: MarkSource, at: { readonly x: number; readonly y: number }) {
+// decides it, so it is hovered, named and picked like any prop text, and its double click says where to edit it. Words no prop
+// reaches are not looked for here or anywhere: the component writes them itself, and the canvas offers nothing for them.
+function refusedAt(source: MarkSource, at: { readonly x: number; readonly y: number }): RefusedWords | undefined {
   const catalog = source.catalog();
-  if (!catalog?.blocked || !source.visible()) {
+  if (!catalog || !source.visible()) {
     return undefined;
   }
+  const inCopy = selectedCopy(source);
+  const focus = source.focus();
+  // While its instance is selected only the selected copy is marked, so only that copy's text answers a hover: the dash is
+  // drawn there alone, and a solid outline on another copy would name text that shows no mark. An unselected instance has no
+  // selected copy, so every copy answers, as before.
+  return refusedUnder(catalog, at, (element, scope) => scope === undefined || !focus.has(scope) || inCopy(element, scope));
+}
+
+// The read-only prop text drawn under a point, among the elements `accept` allows. Of nested words the innermost is named,
+// and words something else covers are not under the pointer. Exported for the double click's refusal (frameText.ts).
+export function refusedUnder(
+  catalog: CanvasTextCatalog,
+  at: { readonly x: number; readonly y: number },
+  accept: (element: Element, scope: string | undefined) => boolean = () => true,
+): RefusedWords | undefined {
   assert(isEditableThroughProps(textReach({ loaded: true, covering: { from: 'prop' } })), 'Text a prop prints is the instance’s to change');
-  for (const entry of catalog.blocked.filter(isPropBlocked)) {
-    for (const element of blockedElements(entry)) {
-      const box = element.getBoundingClientRect();
-      if (holds(box, at)) {
-        return { x: box.left, y: box.top, w: box.width, h: box.height, label: labelOf(element).label, kind: 'refused' };
+  const top = elementsAt(at.x, at.y)[0];
+  let best: RefusedWords | undefined;
+  for (const entry of (catalog.blocked ?? []).filter(isPropBlocked)) {
+    for (const element of blockedElements(entry, (candidate) => accept(candidate, entry.scope))) {
+      const words = refusedWords(entry, element);
+      const drawn = holds(element.getBoundingClientRect(), at) || spilledUnder(element, ownText(element), at, top);
+      if (drawn && reachable(words, at)) {
+        best = preferredWords(best, words, top);
       }
     }
   }
-  return undefined;
+  return best;
 }
 
 function isPropBlocked(entry: CanvasTextBlocked): boolean {
@@ -242,13 +379,19 @@ function isPropBlocked(entry: CanvasTextBlocked): boolean {
 
 // The elements that print a blocked text, one per copy of its instance: found by the source path of the words, since the words
 // themselves are unknown (data) or differ per copy (a loop).
-function blockedElements(entry: CanvasTextBlocked): Element[] {
+function blockedElements(entry: CanvasTextBlocked, accept: (element: Element) => boolean = () => true): Element[] {
   const found: Element[] = [];
   const runs = [...(runsOf(entry.path) ?? []), ...inlineTextRuns(entry.path)];
-  for (const run of runs.slice(0, MATCHES_MAX)) {
+  // Bounded by the page's own copies; the marks kept stop at their bound, counted after `accept`, so a late copy of a long loop is found.
+  for (const run of runs) {
+    if (found.length >= MATCHES_MAX) {
+      break;
+    }
     const element = run[0]?.parentElement;
     if (
       element &&
+      accept(element) &&
+      inCopy(entry.copy, element) &&
       element.getBoundingClientRect().width > 0 &&
       run.every((node) => node.parentElement === element) &&
       (entry.scope === undefined || insideScope(element, entry.scope)) &&
@@ -257,33 +400,49 @@ function blockedElements(entry: CanvasTextBlocked): Element[] {
       found.push(element);
     }
   }
+  if (found.length === 0) {
+    found.push(...elementsNamed(entry, accept));
+  }
   assert(found.length <= MATCHES_MAX, 'Blocked marks stay within their bound');
   return found;
 }
 
-// The dashed boxes of the selected instance's data-bound prop text: every copy of it that is on the page.
-function boundBoxesNow(source: MarkSource): DOMRect[] {
+// A text worked out from a prop (a heading split into words, a loop over them) has no one run of its own: the element its path
+// names is what shows it. The outermost element carrying the path in each copy; one nested in another is the same text.
+function elementsNamed(entry: CanvasTextBlocked, accept: (element: Element) => boolean): Element[] {
+  const named = elementsWithPath(entry.path).filter(
+    (element) =>
+      accept(element) &&
+      inCopy(entry.copy, element) &&
+      element.getBoundingClientRect().width > 0 &&
+      (entry.scope === undefined || insideScope(element, entry.scope)),
+  );
+  const outermost = named.filter((element) => !named.some((other) => other !== element && other.contains(element)));
+  assert(outermost.length <= named.length, 'elementsNamed: the outermost are among the named');
+  return outermost.slice(0, MATCHES_MAX);
+}
+
+// The selected instance's read-only prop text, in the selected copy of it.
+function refusedNow(source: MarkSource): RefusedWords[] {
   const catalog = source.catalog();
   if (!catalog?.blocked || !source.visible()) {
     return [];
   }
   const focus = source.focus();
-  const boxes: DOMRect[] = [];
+  const inSelectedCopy = selectedCopy(source);
+  const found: RefusedWords[] = [];
   for (const entry of catalog.blocked.filter(isPropBlocked)) {
     if (entry.scope === undefined || !focus.has(entry.scope)) {
       continue;
     }
-    for (const element of blockedElements(entry)) {
-      if (boxes.length < MATCHES_MAX) {
-        boxes.push(element.getBoundingClientRect());
+    const scope = entry.scope;
+    for (const element of blockedElements(entry, (candidate) => inSelectedCopy(candidate, scope))) {
+      if (found.length < MATCHES_MAX) {
+        found.push(refusedWords(entry, element));
       }
     }
   }
-  return boxes;
-}
-
-function sameBox(box: DOMRect, reported: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | undefined): boolean {
-  return reported !== undefined && box.left === reported.x && box.top === reported.y && box.width === reported.w && box.height === reported.h;
+  return found;
 }
 
 // The paths of the element under a point and of everything around it.
@@ -301,11 +460,11 @@ function ancestorPaths(at: { readonly x: number; readonly y: number }): Set<stri
   return paths;
 }
 
-// The editor's key for the words and the catalog's can differ by the refresh counter a content scan prefixes (`cms:2:`), so a catalog
-// republished while the editor opens still names the words being typed in.
-function sameKey(left: string, right: string | undefined): boolean {
-  const bare = (key: string) => key.replace(/^cms:\d+:/, '');
-  return right !== undefined && bare(left) === bare(right);
+// The text an element holds itself, a bounded number of nodes: the characters of read-only words.
+function ownText(element: Element): readonly Text[] {
+  return Array.from(element.childNodes)
+    .slice(0, OWN_TEXT_NODES_MAX)
+    .filter((node): node is Text => node instanceof Text);
 }
 
 // Whether an element is the instance's own root, the outermost element carrying its path. The path can also sit on an element
@@ -335,21 +494,36 @@ function dashedMark(box: DOMRect): HTMLElement {
 
 // A hovered or picked text as the app draws it: its element's box, named for
 // the component whose root it is, or else for its class or tag.
-function report(match: TextMatchAt | undefined) {
-  if (!match) {
+function report(words: Words | undefined) {
+  if (!words) {
     return undefined;
   }
-  const box = wordsBox(match);
+  const box = boxOf(words);
   // `scope` names the page instance the words belong to, so the app can draw that instance (and no other) as their owner.
+  const scope = scopeOf(words);
   return {
     x: box.left,
     y: box.top,
     w: box.width,
     h: box.height,
-    ...labelOf(match.element),
-    ...(match.target.scope === undefined ? {} : { scope: match.target.scope }),
-    owner: ownerOfWords(match),
+    ...labelOf(words.element),
+    ...(scope === undefined ? {} : { scope }),
+    // The prop the words print, so the app can show its field when they are picked.
+    ...propField(keyOf(words)),
+    // Prop text with no string to write is the component's own. The app's parser requires an owner on every mark.
+    ...(words.kind === 'refused' ? { kind: 'refused', owner: 'component' } : { owner: ownerOfWords(words) }),
   };
+}
+
+// The prop a catalog key names: `prop:<instance>:<name>:<path>`, after any content-scan prefix (`cms:1:`).
+const PROP_KEY = /(?:^|:)prop:[^:]+:([A-Za-z_$][\w$-]{0,127}):/;
+function propField(key: string): { readonly prop?: string } {
+  const name = PROP_KEY.exec(key)?.[1];
+  return name === undefined ? {} : { prop: name };
+}
+
+function boxOf(words: Words): DOMRect {
+  return words.kind === 'text' ? wordsBox(words) : words.element.getBoundingClientRect();
 }
 
 function labelOf(element: Element): { readonly label: string; readonly kind: string } {
@@ -373,7 +547,11 @@ function labelOf(element: Element): { readonly label: string; readonly kind: str
 
 // Where each accepted target's text renders: the element holding it, found
 // the way a double click on the words finds it, once per element.
-function matchesWhere(catalog: CanvasTextCatalog | undefined, accept: (target: CanvasTextTarget) => boolean): TextMatchAt[] {
+function matchesWhere(
+  catalog: CanvasTextCatalog | undefined,
+  accept: (target: CanvasTextTarget) => boolean,
+  within: (element: Element, scope: string | undefined) => boolean = () => true,
+): TextMatchAt[] {
   const found: TextMatchAt[] = [];
   const seen = new Set<Element>();
   for (const target of catalog?.targets ?? []) {
@@ -389,11 +567,11 @@ function matchesWhere(catalog: CanvasTextCatalog | undefined, accept: (target: C
       }
       const match = matchCanvasText(target, wordsIn(parent, target) ?? parent);
       const element = match?.element;
-      if (!element || seen.has(element) || !hasBox(element)) {
+      if (!element || seen.has(element) || !hasBox(element) || !within(element, target.scope)) {
         continue;
       }
       seen.add(element);
-      found.push({ target, element, nodes: match.nodes });
+      found.push({ kind: 'text', target, element, nodes: match.nodes });
     }
   }
   assert(found.length <= MATCHES_MAX, 'Marked text stays within its bound');

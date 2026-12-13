@@ -34,7 +34,6 @@ export const messages = {
   'componentProps.default.writeExpression': 'Scrivi un’espressione predefinita',
   'componentProps.defaults.badCode': 'Il valore predefinito di {value} non è codice valido.',
   'componentProps.defaults.computed': 'Calcolato',
-  'componentProps.defaults.conditional': 'Impostato da condizioni',
   'componentProps.defaults.discard': 'Annulla modifiche',
   'componentProps.defaults.entryRead': 'Il codice legge {value} da {name} direttamente. Modificalo nel sorgente.',
   'componentProps.defaults.insertedWithoutAsset': 'Inserito senza {file}, che non è più nel progetto. Reimposta i valori predefiniti di questo componente.',
@@ -106,8 +105,6 @@ export const messages = {
   'componentProps.problem.minAboveMax': 'Il minimo è maggiore del massimo.',
   'componentProps.problem.nameShape': 'Usa un nome come title, imageUrl o isVisible.',
   'componentProps.problem.typeMissing': 'Assegna un tipo alla proprietà.',
-  'componentProps.reorder.hint': 'Trascina per riordinare (o usa i tasti freccia)',
-  'componentProps.reorder.label': 'Riordina {name}',
   'componentProps.settings.auto': 'Auto', // same
   'componentProps.settings.decimals': 'Decimali',
   'componentProps.settings.decimalsHint': 'Quanti decimali mantiene il numero: 0 è un numero intero, al massimo {max}.',

@@ -1,0 +1,35 @@
+// Turkish `configSection` strings (Settings > Config). Held to English's keys by the compiler and to its placeholders by the parity test.
+import type { CatalogOf } from '../../../../core/i18n/catalog';
+import type { MessageKey } from '../en/configSection';
+
+export const messages = {
+  'configSection.close': 'Kapat',
+  'configSection.done': 'Bitti',
+  'configSection.inSection': '{section} içinde',
+  'configSection.more': 'Diğer seçenekler',
+  'configSection.pending': {
+    one: '{count} değişiklik gözden geçirilecek',
+    other: '{count} değişiklik gözden geçirilecek',
+  },
+  'configSection.reset': 'Bölümü sıfırla',
+  'configSection.resetHelp': 'Burada ayarlanan her seçeneği Astro’nun varsayılanına döndürür. Değişikliği kaydedilmeden önce gözden geçirirsin.',
+  'configSection.summary.code': '{label} kodda ayarlı',
+  'configSection.summary.default': 'Varsayılan',
+  'configSection.summary.entries': {
+    one: '{label}: {count} girdi',
+    other: '{label}: {count} girdi',
+  },
+  'configSection.summary.imageDomains': {
+    one: '{count} siteden uzak görseller',
+    other: '{count} siteden uzak görseller',
+  },
+  'configSection.summary.listMore': '{first} +{count}', // same
+  'configSection.summary.locales': {
+    one: '{count} dil',
+    other: '{count} dil',
+  },
+  'configSection.summary.more': '+{count} daha',
+  'configSection.summary.off': '{label} kapalı',
+  'configSection.summary.on': '{label} açık',
+  'configSection.summary.value': '{label}: {value}', // same
+} as const satisfies CatalogOf<MessageKey>;

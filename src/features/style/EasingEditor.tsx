@@ -414,7 +414,7 @@ function EasingHeader({ onClose }: { onClose: () => void }) {
 }
 
 // The value as text, editable: the same code field the variables sheet uses, so it is
-// coloured as you read it and a curve can be typed or pasted rather than only dragged.
+// colored as you read it and a curve can be typed or pasted rather than only dragged.
 // A value that is not a curve the editor can show (a steps(), a half-typed one) reverts
 // on commit — the curve above it is the source of truth.
 function EasingValueField({
@@ -483,7 +483,8 @@ function EasingPresets({ bezier, apply }: { bezier: Bezier; apply: (next: Bezier
                 key={preset.label}
                 type="button"
                 className={'embed-editor_ease-preset ' + (bezEq(preset.b, bezier) ? 'is-active' : '')}
-                title={group.heading === 'Default' ? preset.label : `${group.heading} ${preset.label}`}
+                data-tooltip={group.heading === 'Default' ? preset.label : `${group.heading} ${preset.label}`}
+                aria-label={group.heading === 'Default' ? preset.label : `${group.heading} ${preset.label}`}
                 onClick={() => apply(preset.b)}
               >
                 <MiniCurve b={preset.b} />

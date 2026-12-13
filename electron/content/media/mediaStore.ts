@@ -1,5 +1,6 @@
 // The shape every media host is driven through. A host adapter (bucketStore.ts for
-// R2 and S3-compatible hosts, bunnyStore.ts for Bunny Storage) does only what
+// R2 and S3-compatible hosts, bunnyStore.ts for Bunny Storage, bunnyStreamStore.ts
+// for a Bunny Stream video library) does only what
 // the host's own API does — list a folder, read, write, copy and delete an
 // object — and mediaService.ts builds the panel's operations (rename, order,
 // unique upload names) on top, once for every host. A new host is one more
@@ -9,10 +10,8 @@ import { assert } from '../../../shared/core/assert';
 import type { MediaConnection, MediaSecret } from '../../../shared/properties/mediaHosting';
 import type { MediaFetch } from './mediaHttp';
 import { bunnyStore } from './bunnyStore';
+import { bunnyStreamStore } from './bunnyStreamStore';
 import { bucketStore } from './bucketStore';
-
-/** Objects a folder rename or delete moves one by one; a bigger tree is the host dashboard's job. */
-export const MEDIA_FOLDER_KEYS_MAX = 1000;
 
 export interface StoredFile {
   readonly name: string;
@@ -32,11 +31,11 @@ export interface MediaStore {
   readonly host: string;
   list(folder: string): Promise<StoredListing>;
   /**
-   * Every key below a folder, at any depth, up to `keysMax`: files as their
-   * keys, folders as their path and a trailing slash. Throws past the bound,
-   * so a caller never acts on part of a tree believing it is all of it.
+   * Every key below a folder, at any depth: files as their keys, folders as
+   * their path and a trailing slash. Throws when the host will not give all of
+   * them, so a caller never acts on part of a tree believing it is all of it.
    */
-  keysUnder(folder: string, keysMax: number): Promise<readonly string[]>;
+  keysUnder(folder: string): Promise<readonly string[]>;
   /** An object's bytes, or undefined when it is not there. */
   read(key: string, bytesMax: number): Promise<Uint8Array | undefined>;
   write(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
@@ -78,6 +77,9 @@ export function storeFor(connection: MediaConnection, secret: MediaSecret, optio
     case 'bunny':
       assert(secret.kind === 'accessKey', 'Bunny Storage takes its zone password');
       return bunnyStore(connection, secret.accessKey, options.fetch);
+    case 'bunnyStream':
+      assert(secret.kind === 'accessKey', 'Bunny Stream takes its library API key');
+      return bunnyStreamStore(connection, secret.accessKey, options.fetch);
     default: {
       const exhaustive: never = connection;
       return exhaustive;

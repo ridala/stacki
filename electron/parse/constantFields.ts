@@ -12,6 +12,7 @@
 // Every edit is parsed again afterwards and asserted to hold what it should.
 
 import ts from 'typescript';
+import { escapeRegExp } from '../../shared/core/regExpText';
 
 import { assert } from '../../shared/core/assert';
 import { indentUnitOf } from '../../shared/core/indent';
@@ -65,11 +66,11 @@ export function readConstants(source: string, file: ConstantFile): Result<Consta
   const { syntax } = parsed.value;
   const fields = constantStatements(syntax, file.host)
     .flatMap((statement) => statement.declarationList.declarations)
-    .flatMap((declaration) => summaryOf(declaration, syntax))
-    .slice(0, CMS_CONSTANT_LIMITS.fieldsMax);
+    .flatMap((declaration) => summaryOf(declaration, syntax));
   const taken = takenNames(syntax, file.host);
+  const known = new Set(taken);
   assert(
-    fields.every((field) => taken.includes(field.name)),
+    fields.every((field) => known.has(field.name)),
     'readConstants: every listed variable is a taken name',
   );
   return ok({ style: styleOfRegion(syntax, file), fields, taken });
@@ -519,7 +520,7 @@ function markupUses(source: string, region: Region, name: string): boolean {
     return false;
   }
   const markup = source.slice(0, region.start) + ' ' + source.slice(region.end);
-  return new RegExp(`(?<![A-Za-z0-9_$])${name.replace(/\$/g, '\\$')}(?![A-Za-z0-9_$])`).test(markup);
+  return new RegExp(`(?<![A-Za-z0-9_$])${escapeRegExp(name)}(?![A-Za-z0-9_$])`).test(markup);
 }
 
 // Children first-to-last; `visit` answers whether to go into a node. The tree bound caps the walk.

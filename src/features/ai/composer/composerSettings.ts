@@ -19,6 +19,8 @@ export interface ComposerSettings {
   readonly reset: () => void;
   /** Something is remembered for this agent, so "Reset to defaults" has something to do. */
   readonly canReset: boolean;
+  /** Present when the agent's installed CLI is too old to list today's models: the menu offers to update it. */
+  readonly cliUpdate?: { readonly version: string; readonly busy: boolean; readonly run: () => void };
   /** Each agent's state for the badge in the agent list; absent where nothing is known. */
   readonly agentBadges?: Readonly<Partial<Record<AgentId, 'ready' | 'sign-in' | 'not-installed' | 'installing'>>>;
 }
@@ -27,16 +29,25 @@ export function optionById(options: readonly ChatOption[], optionId: string): Ch
   return options.find((option) => option.id === optionId);
 }
 
+/**
+ * The option the table names, or else the one the agent files under the same ACP category. Why the fallback: an
+ * agent whose option ids are not recorded here (Antigravity documents only "Model" and "Thinking level") still gets
+ * its model, effort and mode menus from the categories the protocol defines.
+ */
+function optionFor(options: readonly ChatOption[], optionId: string, category: ChatOption['category']): ChatOption | undefined {
+  return optionById(options, optionId) ?? options.find((option) => option.category === category);
+}
+
 export function modelOption(settings: ComposerSettings): ChatOption | undefined {
-  return optionById(settings.options, AGENT_PRESENTATION[settings.agent].modelOptionId);
+  return optionFor(settings.options, AGENT_PRESENTATION[settings.agent].modelOptionId, 'model');
 }
 
 export function effortOption(settings: ComposerSettings): ChatOption | undefined {
-  return optionById(settings.options, AGENT_PRESENTATION[settings.agent].effort.optionId);
+  return optionFor(settings.options, AGENT_PRESENTATION[settings.agent].effort.optionId, 'thought_level');
 }
 
 export function modeOption(settings: ComposerSettings): ChatOption | undefined {
-  return optionById(settings.options, AGENT_PRESENTATION[settings.agent].modes.optionId);
+  return optionFor(settings.options, AGENT_PRESENTATION[settings.agent].modes.optionId, 'mode');
 }
 
 /** Codex keeps "plan" in a second option; undefined for an agent that has none, or when it does not offer it. */
@@ -48,10 +59,4 @@ export function planOption(settings: ComposerSettings): ChatOption | undefined {
 /** The name the agent gives the option's current choice, or undefined when the value is not one of its choices. */
 export function currentChoiceName(option: ChatOption | undefined): string | undefined {
   return option?.choices.find((choice) => choice.value === option.currentValue)?.name;
-}
-
-/** The ids of the options that hold the mode (Claude's mode, and Codex's plan switch beside it). */
-export function modeOptionIds(agent: AgentId): readonly string[] {
-  const modes = AGENT_PRESENTATION[agent].modes;
-  return modes.planOptionId === undefined ? [modes.optionId] : [modes.optionId, modes.planOptionId];
 }

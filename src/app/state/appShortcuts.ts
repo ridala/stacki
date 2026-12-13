@@ -4,11 +4,13 @@
 
 import { stepRichHistory } from '../../editor/canvasTextFocus';
 import { PREVIEW_SHORTCUT } from '../railShortcuts';
+import { editingOffFor } from '../../lib/editorGate';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { useCallback, useEffect, useRef } from 'react';
 import { assert } from '../../../shared/core/assert';
 import { data, type Data } from '../../../shared/core/boundary';
 import type { ImportDecl } from '../../../shared/page/pageNode';
+import { previewReloadAsked } from '../../features/preview/previewSupervisorBus';
 import { loadCatalog } from '../../features/props/loopCatalog';
 import { loadSanitySample } from '../../features/props/loopSettingsData';
 import { insertTargetFor as placeInsert } from '../../editor/insertTarget';
@@ -31,6 +33,7 @@ import {
 import type { InsertChoice, InsertItem } from '../../features/palette/InsertSearch';
 import type { InsertTarget } from '../../editor/insertTarget';
 import { toRecord } from '../../../shared/core/record';
+import { identifierMention } from '../../../shared/page/identifierMention';
 import { type EditorModel } from '../../editor/pageView';
 import {
   onCmsInventoryChanged,
@@ -45,12 +48,14 @@ import { appShortcutRoute } from '../../features/apps/appsRuntime';
 import { newId, routeToPath } from '../model/nodeFactory';
 import { dynamicEntryIndexOf, previewNeedsPath, previewPageFor, previewPathOfPage } from '../model/previewPage';
 import { astroAssetGesture, insertedNode } from '../model/pageGestures';
+import { trackDeleteKeyZone } from '../model/deleteKeyZone';
 import { type AppKeys, handleAppKeyDown, copySelectionTrail, inEditable, type MenuEdits, menuCopy, menuPaste } from '../model/appKeys';
 import { useCoreState } from './appLifecycle';
 import { useLifecycle } from './appNavigation';
 import { useNavigation } from './appHistory';
 import { useWrapNode } from './appWrapNode';
 import { windowHeld } from '../../ui/busyLock';
+import { historyStepOfPress } from '../../../shared/properties/keyPress';
 import {
   useHistory,
   useAddComponent,
@@ -117,6 +122,11 @@ export function useInsertItem(
     (item: InsertChoice, aimed: InsertTarget) => {
       editTrace.begin(`insert ${item.type}`);
       setInsertOpen(false);
+      const refusedFor = editingOffFor('insert');
+      if (refusedFor !== undefined) {
+        showToast(translate('studio.collab.roleCannot', { role: refusedFor }), 'error');
+        return;
+      }
       const state = pageStateRef.current.pageState;
       if (!state?.editable) {
         return;
@@ -230,14 +240,15 @@ export function useKeyboard(
   const { historyRef, reportFailure } = lifecycle;
   const { openCodeWindowRef, pageStateRef, pseudoPickRef, selectedIdRef, setClassFocus } = coreState;
   const { setCreateRequest, setLeftTab, setRightTab } = coreState;
-  const { copyNode, duplicateNode, nodeClipboardRef, pasteNode, removeNode } = nodeEdits;
+  const { copyNode, duplicateNode, nodeClipboardRef, pasteNode, removeNode, wrapNode } = nodeEdits;
   const { setInsertOpen } = nodeEdits;
   const { cmsOpenRef } = insertItemScope;
   const { redo, undo } = history;
 
   // Keyboard: ⌘Z undoes, ⇧⌘Z / ⌘Y redoes (app-wide, even inside fields —
   // field edits live in the same history); Delete/Backspace removes, ⌘C
-  // copies, ⌘D duplicates, ⌘V pastes — unless the user is typing in a field.
+  // copies, ⌘D duplicates, ⌘V pastes, ⌘⌥G / ⌘⌥A wrap in a div / an <a> —
+  // unless the user is typing in a field.
   useEffect(() => {
     const keys: AppKeys = {
       historyRef,
@@ -257,16 +268,22 @@ export function useKeyboard(
       removeNode,
       copyNode,
       duplicateNode,
+      wrapNode,
       pasteNode,
       reportFailure,
     };
     const onKeyDown = (event: KeyboardEvent): void => handleAppKeyDown(event, keys);
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    const stopZone = trackDeleteKeyZone(document, window);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      stopZone();
+    };
   }, [
     removeNode,
     copyNode,
     duplicateNode,
+    wrapNode,
     pasteNode,
     undo,
     redo,
@@ -327,13 +344,14 @@ export function useMenuShortcuts(
     // the box loses every step whenever the page's content is put back into it, and never held a typed line break.
     // The key, where it reaches the page, is taken here; where the menu takes it first, below.
     const onFieldUndo = (event: KeyboardEvent) => {
-      const mod = event.metaKey || event.ctrlKey;
-      if (!mod || event.altKey || event.key.toLowerCase() !== 'z' || !appUndoField(event.target) || windowHeld()) {
+      // Named by the editor's one rule (shared/properties/keyPress.ts), as handleHistoryKey names it.
+      const step = historyStepOfPress(event);
+      if (step === undefined || !appUndoField(event.target) || windowHeld()) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      void (event.shiftKey ? redo() : undo());
+      void (step === 'redo' ? redo() : undo());
     };
     document.addEventListener('keydown', onFieldUndo, true);
     const offs = [
@@ -428,6 +446,7 @@ export function useMenuShortcuts(
       window.avb.onMenu('refreshPreview', () => {
         if (!windowHeld()) {
           setRefreshKey((count) => count + 1);
+          previewReloadAsked();
         }
       }),
     ];
@@ -705,7 +724,9 @@ export function useRoutes(coreState: ReturnType<typeof useCoreState>) {
         const linked = linkedRef.current;
         const landed = linked?.pagePath === entry.path ? dynamicEntryIndexOf(entries, linked.route) : undefined;
         setDynamicIndex((i) => landed ?? (i < entries.length ? i : 0));
-        if (landed !== undefined) {
+        // A home entry the list turns out not to have is let go, so the canvas shows an entry that exists.
+        const missing = linked?.pagePath === entry.path && linked.onlyIfListed === true && entries.length > 0;
+        if (landed !== undefined || missing) {
           setLinkedEntry(undefined);
         }
         if (result?.error) {
@@ -882,7 +903,7 @@ export function useQueryCleanup(routes: ReturnType<typeof useRoutes>, history: R
       const fm = current.extraFrontmatter || '';
       const markup = JSON.stringify(current.nodes || []);
       const dead = markedQueries(fm).filter((query) => {
-        const word = new RegExp(`\\b${query.name}\\b`);
+        const word = identifierMention(query.name);
         const elsewhere = fm.slice(0, query.start) + fm.slice(query.end);
         return !word.test(elsewhere) && !word.test(markup);
       });
@@ -898,12 +919,14 @@ export function useQueryCleanup(routes: ReturnType<typeof useRoutes>, history: R
         // The import goes with the last query that needed it — but only when
         // nothing else in the file mentions it, so an import someone else put
         // there and still uses stays put.
-        const mentions = (text: string) => /\bgetCollection\b/.test(text);
         let imports = pageModel.imports;
-        if (!mentions(next)) {
-          if (!mentions(JSON.stringify(pageModel.nodes || []))) {
-            const needed = (i: ImportDecl) => !(i.name === 'getCollection' && i.path === 'astro:content');
-            imports = pageModel.imports.filter(needed);
+        const markup = JSON.stringify(pageModel.nodes || []);
+        // `getEntry` goes the same way as `getCollection`: an entry chosen for a prop is a marked query too (entryQuery.ts).
+        for (const reader of ['getCollection', 'getEntry']) {
+          const mentions = (text: string) => new RegExp(`\\b${reader}\\b`).test(text);
+          if (!mentions(next) && !mentions(markup)) {
+            const needed = (i: ImportDecl) => !(i.name === reader && i.path === 'astro:content');
+            imports = imports.filter(needed);
           }
         }
         return { ...pageModel, extraFrontmatter: next, imports };

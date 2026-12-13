@@ -1,3 +1,5 @@
+import { mainDynamicBlocksBridge } from '../../features/dynamicBlocks/dynamicBlocksBridge';
+import { copyValues, selectedCopy } from '../../features/dynamicBlocks/dynamicCopies';
 import { useTranslate } from '../../lib/i18n/useTranslate';
 import { componentReference } from '../model/componentReference';
 // What the shell is drawn from: the scope context, an instance's props, tag
@@ -14,7 +16,13 @@ import { resolveInstanceProps } from '../../editor/instanceProps';
 import { cleanError } from '../../lib/cleanError';
 import { findImportOf } from '../../editor/dataSuggest';
 import type { DataContext } from '../../editor/dataScope';
+import type { EditorNode } from '../../editor/pageView';
+import { assert } from '../../../shared/core/assert';
+import { templateCodeNamesIn } from '../../editor/templateCodeRow';
 import type { TagOption } from '../../features/props/propNodeEditors';
+// A file window opens in its file's own grammar, the Files editor's table: an `.astro` file is markup, so its
+// `<style>` blocks get the CSS chips (codeChipTextOf). Every file but a stylesheet once opened as JavaScript.
+import { editorLanguageFor } from '../../features/files/fileLanguage';
 import { codeWindowFor, fileWindowIndentation, FRONTMATTER_SUBJECT, type CodeSubject, type CodeWindowState } from '../../features/code/codeWindowTarget';
 import { toEditorPageState } from '../../editor/pageState';
 import { readDynamicPaths, readProjectAsset } from '../../ipc/appBridge';
@@ -23,6 +31,7 @@ import { useCoreState } from './appLifecycle';
 import { useLifecycle } from './appNavigation';
 import { useNavigation } from './appHistory';
 import { useHistory } from './appNodeEdits';
+import type { CodeReveal } from '../../lib/codeReveal';
 import { useNodeEdits } from './appShortcuts';
 import {
   useShortcuts,
@@ -69,7 +78,7 @@ export function usePageOps(
  */
 export function loopScopeOf(
   model: { readonly extraFrontmatter?: string | undefined; readonly imports?: DataContext['imports'] | undefined },
-  selectedAncestors: readonly { readonly kind: string; readonly head?: string; readonly id: string }[],
+  selectedAncestors: readonly EditorNode[],
 ) {
   const loops = selectedAncestors.slice(0, -1).filter((node) => node.kind === 'map');
   return {
@@ -77,6 +86,8 @@ export function loopScopeOf(
     imports: model.imports || [],
     ancestorHeads: loops.map((node) => String(node.head)),
     ancestorIds: loops.map((node) => node.id),
+    // What the loops' callbacks and the functions around the selection declare, `const label = …`: in scope inside them.
+    ancestorCode: templateCodeNamesIn(selectedAncestors.slice(0, -1).filter((node) => node.kind === 'map' || node.kind === 'function')),
   };
 }
 
@@ -134,6 +145,8 @@ export function useScopeContext(
 export function useInstanceProps(scopeContext: ReturnType<typeof useScopeContext>, coreState: ReturnType<typeof useCoreState>) {
   const { focusOf, hostFile, setInstancePassed, setInstanceProps } = scopeContext;
   const { collectionSamples, collections, scan } = coreState;
+  const projectPath = coreState.project?.path;
+  const focusOcc = coreState.currentPage?.kind === 'component' ? (coreState.currentPage.focusOcc ?? 0) : 0;
 
   useEffect(() => {
     if (!focusOf || !hostFile?.path) {
@@ -155,6 +168,16 @@ export function useInstanceProps(scopeContext: ReturnType<typeof useScopeContext
         if (!instance) {
           setInstanceProps(undefined);
           setInstancePassed(undefined);
+          return;
+        }
+        // A loop item's `<Block>`: what it passes is the item's data, read by main (src/features/dynamicBlocks/).
+        const dynamic = projectPath === undefined ? undefined : await dynamicInstanceValues(projectPath, hostFile.path, read.source, focusOf, focusOcc);
+        if (dropped) {
+          return;
+        }
+        if (dynamic !== undefined) {
+          setInstancePassed(Object.keys(dynamic));
+          setInstanceProps(dynamic);
           return;
         }
         // `class:list` reaches the component as its `class` prop.
@@ -185,11 +208,27 @@ export function useInstanceProps(scopeContext: ReturnType<typeof useScopeContext
     return () => {
       dropped = true;
     };
-  }, [focusOf, hostFile?.path, collectionSamples, collections, scan, setInstanceProps, setInstancePassed]);
+  }, [focusOf, focusOcc, projectPath, hostFile?.path, collectionSamples, collections, scan, setInstanceProps, setInstancePassed]);
+}
+
+// The props a dynamic tag's copy passes, when the instance at `focus` is one main could read; undefined otherwise.
+async function dynamicInstanceValues(
+  projectPath: string,
+  pagePath: string,
+  source: string,
+  focus: string,
+  occurrence: number,
+): Promise<Readonly<Record<string, unknown>> | undefined> {
+  const reading = mainDynamicBlocksBridge.read({ projectPath, pagePath, source });
+  const reply = reading === undefined ? undefined : await reading.catch(() => undefined);
+  const tag = reply?.tags.find((candidate) => candidate.path === (focus.split('|').pop() ?? focus));
+  const copy = tag === undefined ? undefined : selectedCopy(tag, occurrence);
+  return copy?.copy.outcome.kind === 'component' ? copyValues(copy.copy) : undefined;
 }
 
 // Link targets and the Tag field’s options.
 export function useTagOptions(coreState: ReturnType<typeof useCoreState>, pageOps: ReturnType<typeof usePageOps>, shortcuts: ReturnType<typeof useShortcuts>) {
+  const translate = useTranslate();
   const { devStatus, devUrl, insertables, project, scan } = coreState;
   const { tree } = pageOps;
   const { model } = shortcuts;
@@ -206,13 +245,13 @@ export function useTagOptions(coreState: ReturnType<typeof useCoreState>, pageOp
       }
       try {
         const answer = await readDynamicPaths(project.path, page.path, devUrl);
-        return linkEntriesFromAnswer(route, answer);
+        return linkEntriesFromAnswer(route, answer, translate);
       } catch {
         // A page that cannot answer stays a template row, as the canvas previews it at its pattern.
         return { kind: 'unavailable' };
       }
     },
-    [scan.pages, project, devStatus, devUrl],
+    [scan.pages, project, devStatus, devUrl, translate],
   );
   const linkContext = useMemo(
     () => ({
@@ -288,14 +327,23 @@ export function useCodeWindow(
   };
   // Read by the keydown effect, which is set up long before this exists.
   openCodeWindowRef.current = openCodeWindow;
-  // An audit's go-to for a declaration in a <style> block: the block's window, at `line` of the block's own text (the line
-  // the window counts, not the .astro file's). The serial makes a second go-to to the line already shown select it again.
-  const openCodeWindowAt = (id: string, line: number): boolean => {
-    const codeWindow = codeWindowForNode(tree.node(id));
+  // An audit's go-to for a place in a <style> or <script> block: the block's window, at `line` and `column` of the block's
+  // own text (the place the window counts, not the .astro file's). The serial makes a second go-to to the line already
+  // shown select it again. The Frontmatter panel's Variables rows and lint findings in the frontmatter go to `frontmatter`
+  // the same way, through `lineLast` for a range over several lines.
+  const openCodeWindowAt = (id: string, at: Pick<CodeReveal, 'line' | 'lineLast' | 'column'>): boolean => {
+    const codeWindow = codeWindowForNode(id === FRONTMATTER_SUBJECT.id ? FRONTMATTER_SUBJECT : tree.node(id));
     if (codeWindow === undefined) {
       return false;
     }
-    setCodeWin((current) => ({ ...codeWindow, revealLine: line, revealSerial: (current?.revealSerial ?? 0) + 1 }));
+    const { line, lineLast, column } = at;
+    setCodeWin((current) => ({
+      ...codeWindow,
+      revealLine: line,
+      ...(lineLast === undefined || lineLast <= line ? {} : { revealLineLast: lineLast }),
+      ...(column === undefined ? {} : { revealColumn: column }),
+      revealSerial: (current?.revealSerial ?? 0) + 1,
+    }));
     return true;
   };
 
@@ -313,7 +361,7 @@ export function useCodeWindow(
           kind: 'file',
           rel,
           title: name,
-          language: /\.css$/i.test(name) ? 'css' : 'javascript',
+          language: editorLanguageFor(name),
           ...fileWindowIndentation(rel),
         });
       } catch (error: unknown) {
@@ -366,7 +414,7 @@ export function useSymbolFile(coreState: ReturnType<typeof useCoreState>, pageOp
           area: 'src',
           rel: symbol.rel,
           title: symbol.rel,
-          language: /\.css$/i.test(symbol.rel) ? 'css' : 'javascript',
+          language: editorLanguageFor(symbol.rel),
           ...fileWindowIndentation(symbol.rel),
           revealLine: symbol.line,
         });
@@ -380,9 +428,9 @@ export function useSymbolFile(coreState: ReturnType<typeof useCoreState>, pageOp
   );
   // Opens one project file, named project-relative, in the code panel: Settings → Folders
   // opens astro.config and the content config this way.
-  // With a line (an audit finding in a stylesheet), the window opens scrolled to it with it selected.
+  // With a place (an audit finding, a setting's lines, a package's import), the window opens centred on it, banded.
   const openProjectFile = useCallback(
-    async (rel: string, at?: { readonly line: number }) => {
+    async (rel: string, at?: CodeReveal) => {
       const projectPath = projectRef.current?.path;
       if (!projectPath) {
         return;
@@ -394,9 +442,9 @@ export function useSymbolFile(coreState: ReturnType<typeof useCoreState>, pageOp
           area: 'src',
           rel,
           title: rel,
-          language: /\.css$/i.test(rel) ? 'css' : 'javascript',
+          language: editorLanguageFor(rel),
           ...fileWindowIndentation(rel),
-          ...(at === undefined ? {} : { revealLine: at.line, revealSerial: Date.now() }),
+          ...(at === undefined ? {} : revealAt(at)),
         });
       } catch (error: unknown) {
         showToast(cleanError(error), 'error');
@@ -405,4 +453,26 @@ export function useSymbolFile(coreState: ReturnType<typeof useCoreState>, pageOp
     [showToast, projectRef, setCodeWin, setFileText],
   );
   return { openSymbolFile, openProjectFile };
+}
+
+/**
+ * The code window's go-to for a place: its line (through `lineLast` for a range), its column and the file's other
+ * places, under a fresh serial, so a go-to into a file already open retargets it.
+ */
+function revealAt(at: CodeReveal): Pick<CodeWindowState, 'revealLine' | 'revealLineLast' | 'revealColumn' | 'revealSpots' | 'revealSerial'> {
+  assert(Number.isSafeInteger(at.line), 'revealAt: a line is a whole number');
+  assert(at.line >= 1, 'revealAt: a line is 1-based');
+  assert(at.lineLast === undefined || at.lineLast >= at.line, 'revealAt: a range ends on or after its first line');
+  const spots = at.spots ?? [];
+  assert(
+    spots.every((spot) => spot.line >= 1 && spot.column >= 1),
+    'revealAt: every place is 1-based',
+  );
+  return {
+    revealLine: at.line,
+    ...(at.lineLast === undefined ? {} : { revealLineLast: at.lineLast }),
+    ...(at.column === undefined ? {} : { revealColumn: at.column }),
+    ...(spots.length > 1 ? { revealSpots: spots } : {}),
+    revealSerial: Date.now(),
+  };
 }

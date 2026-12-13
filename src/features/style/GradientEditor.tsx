@@ -443,7 +443,7 @@ function RepeatRow({ gradient, busy, patch, patchStops }: { gradient: Gradient; 
         type="button"
         className="embed-editor_icon-btn"
         disabled={busy}
-        title={translate('style.gradientEditor.reverseStops')}
+        data-tooltip={translate('style.gradientEditor.reverseStops')}
         aria-label={translate('style.gradientEditor.reverseGradientStops')}
         onClick={() =>
           patchStops(
@@ -492,7 +492,7 @@ function StopFields({
             setStop(selectedIndex, { color }, { live });
           }}
         />
-        {/* One stop of the gradient: a colour variable here is a chip like anywhere else. */}
+        {/* One stop of the gradient: a color variable here is a chip like anywhere else. */}
         <VariableConnect
           className="is-fill"
           prop="color"

@@ -238,9 +238,6 @@ export const ELEMENT_GROUPS: readonly ElementGroup[] = [
   ...ASTRO_GROUPS.map((group): ElementGroup => ({ id: group.id, section: 'astro', labelKey: `elements.group.${group.id}`, tiles: group.tiles })),
 ];
 
-/** Every tag the HTML section offers, for the completeness test: HTML_TAGS and inline SVG. */
-export const ELEMENT_HTML_TAGS: readonly string[] = [...HTML_TAGS, 'svg'];
-
 /** The message key of a tag's friendly name. */
 export function tagLabelKey(tag: string): MessageKey {
   // The catalog's keys are `elements.tag.<tag>` for every tag above; the parity of the two is elementsCatalog.test.ts's.

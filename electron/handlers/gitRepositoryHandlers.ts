@@ -1,38 +1,29 @@
-import { mkdirSync, readdirSync, rmdirSync } from 'node:fs';
 import { readPublishConfig } from '../project/publishConfig';
 import { publishingGitEnvironment } from '../project/publishGitHub';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { assert } from '../../shared/core/assert';
 import { list, record } from '../../shared/core/boundary';
 import { parseGitHubRepository, parseGitHubRepositories } from '../../shared/ipc/githubRepository';
 import { run } from '../lib/nodeTools';
-import { isAstroProject } from '../project/projectFiles';
+import { siteFolderChoice } from '../project/folderOpen';
+import { cloneIntoNewFolder } from '../project/cloneFolder';
 import { connectRepository } from '../git/githubRepository';
 import { git } from '../lib/nodeTools';
 import type { MainHost } from './mainHost';
+import type { IsSetupFrame, ProjectSetupAccess } from './projectSetupHandlers';
 import { translateMain } from '../lib/mainLocale';
 import { described } from '../../shared/properties/i18n/messageRef';
 import { referencingIpc } from '../lib/referencingIpc';
 
-/**
- * Makes `projectPath` and runs `clone` in it. A clone that wrote nothing (offline, signed out, no access) leaves no folder behind, so
- * trying again can reuse the name; anything it did write stays for the person to inspect, and nothing is deleted recursively.
- */
-export async function cloneIntoNewFolder(projectPath: string, clone: () => Promise<unknown>): Promise<void> {
-  // Exclusive creation protects existing projects, including empty directories.
-  mkdirSync(projectPath);
-  try {
-    await clone();
-  } catch (error: unknown) {
-    if (readdirSync(projectPath).length === 0) {
-      rmdirSync(projectPath);
-    }
-    throw error;
-  }
-}
+// Kept where the clone handlers and their test have always found it; it lives with the project code that also uses it.
+export { cloneIntoNewFolder } from '../project/cloneFolder';
 
-export function registerGitRepositoryHandlers({ ipcMain: plainIpcMain, showOpenDialog }: Pick<MainHost, 'ipcMain' | 'showOpenDialog'>): void {
+export function registerGitRepositoryHandlers(
+  { ipcMain: plainIpcMain, showOpenDialog }: Pick<MainHost, 'ipcMain' | 'showOpenDialog'>,
+  setup?: ProjectSetupAccess,
+  isSetupFrame?: IsSetupFrame,
+): void {
   const ipcMain = referencingIpc(plainIpcMain);
   ipcMain.handle('git:repositories', async () => {
     const response = await run('gh', ['api', 'user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member'], homedir(), {
@@ -41,7 +32,9 @@ export function registerGitRepositoryHandlers({ ipcMain: plainIpcMain, showOpenD
     const data: unknown = JSON.parse(response.stdout);
     return parseGitHubRepositories(list((entry) => parseGitHubRepository(record(entry)['full_name']))(data));
   });
-  ipcMain.handle('git:clone', async (_event, { repository }) => {
+  ipcMain.handle('git:clone', async (event, { repository }) => {
+    const canAuthorize = setup !== undefined && isSetupFrame !== undefined && isSetupFrame(event);
+    const selection = canAuthorize ? setup.beginPicker() : undefined;
     const result = await showOpenDialog({
       title: translateMain('dialog.open.repositoryTarget.title'),
       properties: ['openDirectory', 'createDirectory'],
@@ -59,9 +52,21 @@ export function registerGitRepositoryHandlers({ ipcMain: plainIpcMain, showOpenD
         timeout: 180000,
       }),
     );
-    if (!isAstroProject(projectPath)) {
+    // The question "Open from folder" asks, so a repository whose site sits in a folder of its own is found.
+    const choice = await siteFolderChoice(resolve(projectPath));
+    if (choice.kind === 'nestedSites') {
+      if (selection !== undefined && setup !== undefined && isSetupFrame !== undefined && isSetupFrame(event)) {
+        const paths = choice.sites.map((site) => site.projectPath);
+        setup.acceptPickerPaths(selection, choice.instead.kind === 'openFolder' ? [...paths, choice.folderPath] : paths);
+      }
+      return { canceled: false as const, nested: choice };
+    }
+    if (choice.kind !== 'astro') {
       const cloneNotAstro = described('git.error.cloneNotAstro', { path: projectPath });
       return { canceled: false as const, error: cloneNotAstro.message, errorRef: cloneNotAstro.messageRef };
+    }
+    if (selection !== undefined && setup !== undefined && isSetupFrame !== undefined && isSetupFrame(event)) {
+      setup.acceptPicker(selection, projectPath);
     }
     return { canceled: false as const, projectPath };
   });

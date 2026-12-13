@@ -58,7 +58,7 @@ export function SectionBlock({
         {/* Only while closed, and beside the chevron rather than the label, so the
             right edge of every header reads as one column: what is in here, then
             open/closed. Open, the property labels inside are already saying it in
-            these same two colours — orange for anything reaching the element at
+            these same two colors — orange for anything reaching the element at
             all, blue once the picked selector is one of the things setting it —
             and the dot would only be repeating them. */}
         {!open && mark ? (
@@ -66,7 +66,7 @@ export function SectionBlock({
             className={`embed-editor_section-dot ${mark === 'own' ? 'is-own' : ''}`}
             role="img"
             aria-label={translate(mark === 'own' ? 'styleModel.embed.row.hasOwnStyles' : 'styleModel.embed.row.hasOtherStyles', { label })}
-            title={translate(mark === 'own' ? 'styleModel.embed.row.setOnThis' : 'styleModel.embed.row.setOnOther')}
+            data-tooltip={translate(mark === 'own' ? 'styleModel.embed.row.setOnThis' : 'styleModel.embed.row.setOnOther')}
           />
         ) : undefined}
         <button
@@ -212,7 +212,7 @@ export function ResolvedRowLabel({
         type="button"
         className="embed-editor_prop-label embed-editor_prop-orange"
         disabled={busy}
-        title={translate('styleModel.embed.row.setBy', { selector: resolved.winner.selectorText })}
+        data-tooltip={translate('styleModel.embed.row.setBy', { selector: resolved.winner.selectorText })}
         onClick={(event) => onProvenance(prop, event.currentTarget.getBoundingClientRect())}
       >
         {prop}
@@ -417,7 +417,7 @@ export function VerticalAlignRow({
   const pick = (value: string) => setProp(prop, value, important);
 
   return (
-    <div className={`embed-editor_size-row ${dimmed ? 'is-inactive' : ''}`} title={dimmed ? translate('styleModel.embed.row.alignYApplies') : undefined}>
+    <div className={`embed-editor_size-row ${dimmed ? 'is-inactive' : ''}`} data-tooltip={dimmed ? translate('styleModel.embed.row.alignYApplies') : undefined}>
       <SizeRowLabel
         label={translate('styleModel.embed.row.alignY')}
         prop={prop}

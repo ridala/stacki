@@ -1,10 +1,18 @@
 import { centralIcon } from './central/CentralIcon';
 import {
+  asterisk as centralAsterisk,
+  checkCircle as centralCheckCircle,
+  table as centralTable,
   bold as centralBold,
   bulletList as centralBulletList,
   clearFormat as centralClearFormat,
   code as centralCode,
+  codeBrackets as centralCodeBrackets,
+  componentAdd as centralComponentAdd,
+  copy as centralCopy,
+  terminal as centralTerminal,
   divider as centralDivider,
+  image as centralImage,
   italic as centralItalic,
   link as centralLink,
   numberList as centralNumberList,
@@ -19,6 +27,12 @@ import {
 } from './central/centralGeometry';
 
 export const BoldIcon = centralIcon(centralBold);
+
+export const TableToolIcon = centralIcon(centralTable);
+
+export const TaskListIcon = centralIcon(centralCheckCircle);
+
+export const FootnoteIcon = centralIcon(centralAsterisk);
 
 export const ItalicIcon = centralIcon(centralItalic);
 
@@ -49,6 +63,20 @@ export const RuleIcon = centralIcon(centralDivider);
 
 export const ClearFormatIcon = centralIcon(centralClearFormat);
 
+export const ImageToolIcon = centralIcon(centralImage);
+
 export const UndoIcon = centralIcon(centralUndo);
 
 export const RedoIcon = centralIcon(centralRedo);
+
+/** A fenced code block of a Markdown body: Central's terminal, a window of code, beside Inline code's `<>`. */
+export const CodeBlockIcon = centralIcon(centralTerminal);
+
+/** A raw HTML block: Central's `</>`, the closing-tag bracket HTML is written in. */
+export const HtmlBlockIcon = centralIcon(centralCodeBrackets);
+
+/** Inserts a project component into an MDX body: Central's component with a plus. */
+export const ComponentToolIcon = centralIcon(centralComponentAdd);
+
+/** Copies a link to a heading. */
+export const CopyLinkIcon = centralIcon(centralCopy);

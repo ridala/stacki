@@ -42,7 +42,9 @@ import {
 } from './frameRegions';
 import { ownClasses, resetThinCache } from './frameMeasure';
 import { forgetReportedKeys, paintOpened, scrollPathIntoView, sendClasses, sendRects, sendRendered } from './frameReports';
-import { answerClickQuery, enterDesignMode, nodeAtPoint, startOutlines } from './frameTargets';
+import { answerClickQuery, enterDesignMode, nodeAtPoint, setClosedPaths, startOutlines } from './frameTargets';
+import { setWordHolders } from './frameUnionTarget';
+import { LIMITS } from '../../shared/core/limits';
 import { installCanvasDrag, receiveDragMessage } from './frameDrag';
 
 // Nodes that put nothing on the page: a component that returns null for the
@@ -298,7 +300,7 @@ const answerQuery = (data: Record<string, unknown>, id: number) => {
   const wanted = (Array.isArray(data['compute']) ? data['compute'] : []).filter((value): value is string => typeof value === 'string');
   // No element named, or none found: the question is about the page rather
   // than about a node. That is what the variables panel asks — a value is
-  // the same colour wherever it is written, and the custom properties it
+  // the same color wherever it is written, and the custom properties it
   // leans on are declared on :root, which is this element. Only `compute`
   // takes this: the reads below are ABOUT a node, and answering them from
   // the root would be answering a different question.
@@ -444,6 +446,13 @@ const computeProperties = (element: Element, props: unknown[]): Record<string, s
 
 const track = (data: Record<string, unknown>, paths: unknown[]) => {
   enterDesignMode();
+  // The open file's Fragments and loops, whose words select them (frameUnionTarget.ts). An app that names none keeps
+  // words their element's. Strings only, and no more than a tree holds.
+  const holders = Array.isArray(data['wordHolders']) ? data['wordHolders'].slice(0, LIMITS.treeNodesMax) : [];
+  setWordHolders(holders.filter((nodePath): nodePath is string => typeof nodePath === 'string' && nodePath.length > 0));
+  // The nodes shown closed (the component canvas's instances): a hit inside one is that node (frameTargets.ts).
+  const closed = Array.isArray(data['closed']) ? data['closed'].slice(0, LIMITS.treeNodesMax) : [];
+  setClosedPaths(closed.filter((nodePath): nodePath is string => typeof nodePath === 'string' && nodePath.length > 0));
   setTracking({
     paths: paths.filter((nodePath): nodePath is string => typeof nodePath === 'string'),
     scope: typeof data['scope'] === 'string' ? data['scope'] : '',

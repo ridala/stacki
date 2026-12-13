@@ -9,6 +9,7 @@ import { assert } from '../../shared/core/assert';
 import { LIMITS } from '../../shared/core/limits';
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, SearchIcon } from './Icons';
 import { useTranslate } from '../lib/i18n/useTranslate';
+import RichPreview, { hasRichMarkup } from './richPreview/RichPreview';
 
 // How far a nested field steps in: the width of a chevron and the gap after
 // it. A nested field with nothing beneath it drops its empty chevron slot, so
@@ -65,6 +66,10 @@ export interface DataTreeRowProps {
   /** After the check, at the very end: a prop's settings. */
   readonly end?: ReactNode;
   readonly rowRef?: Ref<HTMLDivElement> | undefined;
+  /** Extra left padding, in pixels, for a row inside a nested part of its group (DataSection `nested`). */
+  readonly inset?: number | undefined;
+  /** The row's id, for the search's `aria-activedescendant` when Enter there picks it. */
+  readonly id?: string | undefined;
   readonly onToggle: () => void;
   readonly onPick: () => void;
 }
@@ -78,9 +83,10 @@ export function DataTreeRow(props: DataTreeRowProps) {
   return (
     <div
       ref={props.rowRef}
+      id={props.id}
       className={`dp-row ${props.selected ? 'selected' : ''} ${toneClass}`}
-      style={{ paddingInlineStart: dataRowIndentPx(depth) }}
-      title={props.title}
+      style={{ paddingInlineStart: dataRowIndentPx(depth) + (props.inset ?? 0) }}
+      data-tooltip={props.title}
       aria-selected={props.selected}
       aria-disabled={tone === 'disabled' ? true : undefined}
       // Pressing a row keeps the caret where it was, so a picker opened from a field stays on it.
@@ -89,7 +95,8 @@ export function DataTreeRow(props: DataTreeRowProps) {
     >
       <span
         className={`dp-twist ${expandable ? '' : depth > 0 ? 'absent' : 'hidden'} ${open ? 'open' : ''}`}
-        title={expandable ? translate(open ? 'ui.close' : 'ui.open') : undefined}
+        data-tooltip={expandable ? translate(open ? 'ui.close' : 'ui.open') : undefined}
+        aria-label={expandable ? translate(open ? 'ui.close' : 'ui.open') : undefined}
         onClick={
           expandable
             ? (event) => {
@@ -127,10 +134,13 @@ export function DataTreeRow(props: DataTreeRowProps) {
 export function ItemNavigation({
   path,
   nav,
+  label,
   onStepItem,
 }: {
   readonly path: string;
   readonly nav: ItemPosition;
+  /** The words that name the item shown ("Dogs"), beside its number: the item's own row is not drawn. */
+  readonly label?: string | undefined;
   /** `index` is the item shown now, which the step starts from. */
   readonly onStepItem: (path: string, step: -1 | 1, count: number, index: number) => void;
 }) {
@@ -142,7 +152,8 @@ export function ItemNavigation({
       <button
         type="button"
         className="dp-step"
-        title={translate('ui.dataTree.previousItem')}
+        data-tooltip={translate('ui.dataTree.previousItem')}
+        aria-label={translate('ui.dataTree.previousItem')}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => onStepItem(path, -1, nav.count, nav.index)}
       >
@@ -151,10 +162,16 @@ export function ItemNavigation({
       <span className="dp-item-count">
         {nav.index + 1}/{nav.count}
       </span>
+      {label !== undefined && (
+        <span className="dp-item-label" data-tooltip={label}>
+          {label}
+        </span>
+      )}
       <button
         type="button"
         className="dp-step"
-        title={translate('ui.dataTree.nextItem')}
+        data-tooltip={translate('ui.dataTree.nextItem')}
+        aria-label={translate('ui.dataTree.nextItem')}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => onStepItem(path, 1, nav.count, nav.index)}
       >
@@ -168,12 +185,20 @@ export function DataSearch({
   value,
   label,
   inputRef,
+  activeId,
+  onEnter,
   onChange,
+  end,
 }: {
   readonly value: string;
   readonly label: string;
   readonly inputRef?: Ref<HTMLInputElement> | undefined;
+  /** The row Enter acts on, announced as the search's active option while the focus stays in the search. */
+  readonly activeId?: string | undefined;
+  readonly onEnter?: (() => void) | undefined;
   readonly onChange: (value: string) => void;
+  /** A control at the end of the search row, about what the list shows (the picker's Only matching). */
+  readonly end?: ReactNode;
 }) {
   const translate = useTranslate();
   return (
@@ -186,8 +211,16 @@ export function DataSearch({
         aria-label={label}
         spellCheck={false}
         autoFocus
+        aria-activedescendant={activeId}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && onEnter !== undefined) {
+            event.preventDefault();
+            onEnter();
+          }
+        }}
         onChange={(event) => onChange(event.target.value)}
       />
+      {end}
     </div>
   );
 }
@@ -210,8 +243,17 @@ export function DataSection({
   icon,
   action,
   collapse,
+  nested,
+  count,
+  title,
 }: {
   readonly heading: string;
+  /** A part of the group above it (Imports under Frontmatter): indented, in sentence case, with its own fold. */
+  readonly nested?: boolean;
+  /** How many roots the group holds, as a badge after its name. */
+  readonly count?: number | undefined;
+  /** What the heading says when the pointer rests on it, in place of "Open"/"Close". */
+  readonly title?: string | undefined;
   readonly tone: DataSectionTone;
   readonly icon?: ReactNode;
   readonly action?: { readonly label: string; readonly onClick: () => void } | undefined;
@@ -220,7 +262,8 @@ export function DataSection({
   const translate = useTranslate();
   assert(heading.length > 0, 'DataSection: a heading has words');
   assert(heading.length <= LIMITS.attrCharsMax, 'DataSection: heading limit exceeded');
-  const className = `${tone === 'component' ? 'dp-section component' : 'dp-section'}${collapse === undefined ? '' : ' collapsible'}`;
+  const className = `${tone === 'component' ? 'dp-section component' : 'dp-section'}${collapse === undefined ? '' : ' collapsible'}${nested === true ? ' nested' : ''}`;
+  const badge = count === undefined ? undefined : <span className="dp-section-count">{count}</span>;
   if (collapse !== undefined) {
     return (
       <div
@@ -228,7 +271,7 @@ export function DataSection({
         role="button"
         tabIndex={0}
         aria-expanded={collapse.open}
-        title={translate(collapse.open ? 'ui.close' : 'ui.open')}
+        data-tooltip={title ?? translate(collapse.open ? 'ui.close' : 'ui.open')}
         // Pressing it keeps the caret in the search, as pressing a row does.
         onMouseDown={(event) => event.preventDefault()}
         onClick={collapse.onToggle}
@@ -244,13 +287,15 @@ export function DataSection({
         </span>
         {icon}
         <span className="dp-section-heading">{heading}</span>
+        {badge}
       </div>
     );
   }
   return (
-    <div className={className}>
+    <div className={className} data-tooltip={title}>
       {icon}
       <span className="dp-section-heading">{heading}</span>
+      {badge}
       {action !== undefined && (
         <button
           type="button"
@@ -279,7 +324,7 @@ export function DataSubsection({ heading }: { readonly heading: string }) {
 export function PreviewValue(props: { readonly preview: string; readonly kind: string; readonly image: string | undefined }) {
   if (props.image) {
     return (
-      <span className="dp-val" title={props.image}>
+      <span className="dp-val" data-tooltip={props.image}>
         <img className="dp-thumb" src={props.image} alt="" loading="lazy" />
       </span>
     );
@@ -288,10 +333,19 @@ export function PreviewValue(props: { readonly preview: string; readonly kind: s
     return <span className="dp-val kind">{props.kind}</span>;
   }
   const words = unquoted(props.preview);
-  return words === undefined ? (
-    <span className="dp-val">{props.preview}</span>
-  ) : (
-    <span className="dp-val text" title={words}>
+  if (words === undefined) {
+    return <span className="dp-val">{props.preview}</span>;
+  }
+  if (hasRichMarkup(words)) {
+    // Rich text reads as it does on the page; the preview carries the plain words as its tooltip.
+    return (
+      <span className="dp-val text">
+        <RichPreview source={words} />
+      </span>
+    );
+  }
+  return (
+    <span className="dp-val text" data-tooltip={words}>
       {words.replace(/^https?:\/\//, '')}
     </span>
   );

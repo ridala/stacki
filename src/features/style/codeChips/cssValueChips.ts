@@ -3,10 +3,14 @@ import { isEasing } from '../model/transition';
 import { gradientFitsEditor, parseGradient } from '../model/gradient';
 import { CSS_COLOR_NAMES } from './cssColorNames';
 import { isKeywordOf, isKeywordProperty, type KeywordPropertyName } from './keywordOptions';
+import { markupCssRegions } from './markupCssRegions';
+
+// Where markup's CSS is: re-exported, so the scanner stays the one place callers read regions from.
+export { markupCssRegions, styleBlocks } from './markupCssRegions';
 
 // Where CSS code holds a value the Style panel has a control for, so a code editor can draw a chip
 // there (codeChipsExtension.ts): each `var(--…)` reference, each easing, each clip-path, each box- or
-// text-shadow layer, each gradient the gradient editor can show, each colour, each keyword the panel
+// text-shadow layer, each gradient the gradient editor can show, each color, each keyword the panel
 // offers as buttons or a list (display, position, text-align… keywordOptions.tsx), and, in front of a
 // layered property (transition, transform, filters, shadows, background images), one chip for its
 // whole list.
@@ -18,13 +22,13 @@ import { isKeywordOf, isKeywordProperty, type KeywordPropertyName } from './keyw
 //
 // The scan reads the text as it is and never changes it. It is a bounded character scan rather than
 // the editor's syntax tree because the same answer is needed for a stylesheet, for the `<style>`
-// blocks inside markup (an Astro file, the style tag setting), and in a test with no editor at all;
+// blocks and `style` attributes inside markup (an Astro file, the style tag setting; markupCssRegions.ts), and in a test with no editor at all;
 // the tree for markup is a mixed parse that is only complete for the part on screen.
 //
 // A chip covers text the value already has: a variable chip is drawn over its reference, and every
 // other chip sits in front of the value it opens. Writing a value back replaces exactly that range.
 
-/** What the text is: a stylesheet (a CSS file, a rule), or markup whose `<style>` blocks hold CSS. */
+/** What the text is: a stylesheet (a CSS file, a rule), or markup whose `<style>` blocks and `style` attributes hold CSS. */
 export type CssChipText = 'stylesheet' | 'markup';
 
 /** A range of the text, `from` inclusive and `to` exclusive. */
@@ -58,23 +62,12 @@ export type CssValueChip =
   | (CssChipRange & {
       readonly kind: 'color';
       readonly value: string;
-      /** The custom property whose whole value this colour is, for its swatch (`:root`'s colour); else undefined. */
+      /** The custom property whose whole value this color is, for its swatch (`:root`'s color); else undefined. */
       readonly variable: string | undefined;
     })
   | (CssChipRange & { readonly kind: 'keyword'; readonly value: string; readonly property: KeywordPropertyName })
   | (CssChipRange & { readonly kind: 'layers'; readonly value: string; readonly property: LayeredProperty });
 
-export type CssValueChipKind = CssValueChip['kind'];
-
-/**
- * Text longer than this has no chips: the scan runs on every edit, and a stylesheet this size is
- * generated or minified rather than written by hand, where chips help nobody.
- */
-export const CHIP_TEXT_CHARS_MAX = 400_000;
-/** The most chips one text gets; past it the rest of the text is shown as written. */
-export const CHIPS_MAX = 4_000;
-/** The most `<style>` blocks read in one markup text. */
-export const STYLE_BLOCKS_MAX = 256;
 /** How far ahead a line is read to see whether it starts a declaration of its own. */
 const DECLARATION_START_CHARS_MAX = 128;
 
@@ -100,7 +93,7 @@ const CLIP_PATH_PROPERTIES = new Set(['clip-path']);
 // `background-image` is layered (its create chip opens the layer list); the shorthand is offered a gradient.
 const GRADIENT_CREATE_PROPERTIES = new Set(['background']);
 const LAYERED: ReadonlySet<string> = new Set(LAYERED_PROPERTIES);
-// Properties whose whole value is one colour: an empty one gets a colour create chip.
+// Properties whose whole value is one color: an empty one gets a color create chip.
 const COLOR_PROPERTIES = new Set([
   'color',
   'background-color',
@@ -128,8 +121,8 @@ const COLOR_PROPERTIES = new Set([
   'flood-color',
   'lighting-color',
 ]);
-// Shorthands that hold a colour among other words: their colours get chips, but an empty one is not
-// offered a colour, because a colour alone is rarely what the shorthand is for.
+// Shorthands that hold a color among other words: their colors get chips, but an empty one is not
+// offered a color, because a color alone is rarely what the shorthand is for.
 const COLOR_SHORTHANDS = new Set([
   'background',
   'border',
@@ -156,27 +149,22 @@ const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const COLOR_FUNCTION = /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i;
 // A word being typed that is not a value yet: letters, digits, `#` and dashes, nothing else.
 const UNFINISHED_WORD = /^#?[a-z0-9-]+$/i;
-// Words that are finished values in a colour property even though no picker can start from them.
+// Words that are finished values in a color property even though no picker can start from them.
 const COLOR_KEYWORDS = new Set(['currentcolor', 'none', 'auto', ...WIDE_KEYWORDS]);
 
 /** Every chip in `text` read as `kind`, in document order, none overlapping another's start. */
 export function cssValueChips(text: string, kind: CssChipText): readonly CssValueChip[] {
-  if (text.length > CHIP_TEXT_CHARS_MAX) {
-    return [];
-  }
   const chips: CssValueChip[] = [];
-  const regions = kind === 'stylesheet' ? [{ from: 0, to: text.length }] : styleBlocks(text);
+  const regions = kind === 'stylesheet' ? [{ from: 0, to: text.length }] : markupCssRegions(text);
   for (const region of regions) {
+    // Text of any size has chips: the scan is linear and only the chips near the viewport are drawn.
     scanDeclarations(text, region, (declaration) => declarationChips(text, declaration, chips));
-    if (chips.length >= CHIPS_MAX) {
-      break;
-    }
   }
   // A stable sort: chips at one offset keep the order they were found in, so a layered property's
   // whole-list chip stays in front of its first layer's.
   // A reference that holds a `${…}` hole is the template's to draw, never one chip over both.
   const own = chips.filter((chip) => chip.kind !== 'variable' || !chip.value.includes('${'));
-  const kept = own.slice(0, CHIPS_MAX).sort((left, right) => left.from - right.from);
+  const kept = own.sort((left, right) => left.from - right.from);
   for (const chip of kept) {
     assert(chip.from <= chip.to, 'cssValueChips: a chip keeps its order');
     assert(text.slice(chip.from, chip.to) === chip.value, 'cssValueChips: a chip is the text it covers');
@@ -185,40 +173,6 @@ export function cssValueChips(text: string, kind: CssChipText): readonly CssValu
     }
   }
   return kept;
-}
-
-/** The CSS inside each `<style>` block of markup: between the opening tag's `>` and `</style`. */
-export function styleBlocks(text: string): readonly CssChipRange[] {
-  const blocks: CssChipRange[] = [];
-  const lower = text.toLowerCase();
-  let cursor = 0;
-  for (let count = 0; count < STYLE_BLOCKS_MAX; count++) {
-    const open = lower.indexOf('<style', cursor);
-    if (open < 0) {
-      break;
-    }
-    const nameEnd = lower.charAt(open + '<style'.length);
-    // `<styles>` or `<style-guide>` is another element.
-    if (nameEnd !== '>' && nameEnd !== '/' && !/\s/.test(nameEnd)) {
-      cursor = open + 1;
-      continue;
-    }
-    const openEnd = lower.indexOf('>', open);
-    if (openEnd < 0) {
-      break;
-    }
-    const close = lower.indexOf('</style', openEnd);
-    const to = close < 0 ? text.length : close;
-    if (to > openEnd + 1) {
-      blocks.push({ from: openEnd + 1, to });
-    }
-    if (close < 0) {
-      break;
-    }
-    cursor = close + 1;
-  }
-  assert(blocks.length <= STYLE_BLOCKS_MAX, 'styleBlocks: the block count is bounded');
-  return blocks;
 }
 
 /** One declaration as it was found: its property and the range of its value (empty while unwritten). */
@@ -403,7 +357,7 @@ export function unprefixedProperty(property: string): string {
   return property.startsWith('--') ? property : property.replace(VENDOR_PREFIX, '');
 }
 
-// The chips of one declaration, pushed onto `chips` (the caller's one accumulator, bounded there).
+// The chips of one declaration, pushed onto `chips` (the caller's one accumulator).
 function declarationChips(text: string, declaration: CssDeclaration, chips: CssValueChip[]): void {
   const { property, value } = declaration;
   if (value.from === value.to) {
@@ -466,7 +420,7 @@ function declarationChips(text: string, declaration: CssDeclaration, chips: CssV
   }
 }
 
-// A custom property's value has the chips its whole value is: a variable, an easing, a colour, and
+// A custom property's value has the chips its whole value is: a variable, an easing, a color, and
 // the gradients in it.
 function customPropertyChips(text: string, declaration: CssDeclaration, chips: CssValueChip[]): void {
   const { value } = declaration;
@@ -530,14 +484,14 @@ function unfinishedWord(value: string): boolean {
   return UNFINISHED_WORD.test(value);
 }
 
-/** Whether `token` is a colour written out: a hex, a colour function or a named colour. */
+/** Whether `token` is a color written out: a hex, a color function or a named color. */
 export function isColorLiteral(token: string): boolean {
   const trimmed = token.trim();
   if (HEX_COLOR.test(trimmed)) {
     return true;
   }
   if (COLOR_FUNCTION.test(trimmed)) {
-    // A channel held in a variable is a colour only once the variable is read; the variable's own
+    // A channel held in a variable is a color only once the variable is read; the variable's own
     // chip is what edits it.
     return trimmed.endsWith(')') && !/var\(/i.test(trimmed);
   }
@@ -651,7 +605,7 @@ export function valueWords(text: string, range: CssChipRange): Array<CssChipRang
       continue;
     }
     if (character === '"' || character === "'") {
-      // A string is a word of its own that is never a colour; it is skipped whole.
+      // A string is a word of its own that is never a color; it is skipped whole.
       end(index);
       index = quoteEnd(text, index, range.to);
       continue;

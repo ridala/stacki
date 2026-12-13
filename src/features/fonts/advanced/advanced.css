@@ -1,0 +1,320 @@
+/* The Advanced section of a font card (AdvancedSection.tsx), part of the card's one surface: the fallbacks field,
+   then a few flat groups of Props-panel fields (styles.css `.props-field`), set apart by space. No group is a card:
+   no fill, no border, no radius of its own. Muted text uses --text-dim, which keeps AA contrast on the card's fill
+   (test/renderer/fonts/fontCardContrast.test.js); the accent stays the accent on hover. */
+.fonts-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+/* One group: its fields, set apart from the next group by a little more space than fields are from each other; no
+   heading, no divider. */
+.fonts-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The one changed indicator: a dot and its undo, at the end of a header or a field's name line. */
+.fonts-changed {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+.fonts-group-mark {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.fonts-group-mark.is-code {
+  background: #b9a6ff;
+}
+.fonts-group-reset {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+}
+.fonts-group-reset:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+/* One setting: the Props panel's field. Its name line holds the name, the "?", a "Set in code" chip, the changed
+   mark and, for a switch, the switch at its end. The control below takes the card's width. */
+.fonts-settings .props-field {
+  margin: 0;
+}
+.fonts-setting-head {
+  min-width: 0;
+  min-height: 18px;
+}
+.fonts-setting-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fonts-setting.is-switch .fonts-setting-head {
+  margin-bottom: 0;
+}
+.fonts-setting-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+.fonts-setting-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.fonts-provider-call {
+  display: block;
+  margin-top: 6px;
+  overflow: hidden;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fonts-code-chip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(146, 116, 255, 0.2);
+  color: #b9a6ff;
+  font-size: 10px;
+}
+.fonts-setting-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.fonts-setting-input {
+  display: block;
+  min-width: 0;
+}
+.fonts-setting-input input {
+  width: 100%;
+  min-width: 0;
+}
+.fonts-draft-review {
+  align-self: flex-start;
+}
+.fonts-quiet,
+.fonts-helper {
+  color: var(--text-dim);
+  font-size: 10.5px;
+}
+.fonts-icon-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+}
+.fonts-icon-button:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+/* Fallbacks: rows drawn in their own font, dragged by the grip. */
+.fonts-fallbacks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fonts-fallback {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 2px 0 6px;
+  border-radius: 6px;
+  background: var(--bg-input);
+}
+.fonts-fallback.is-dragging {
+  opacity: 0.5;
+}
+.fonts-fallback-grip {
+  display: inline-flex;
+  color: var(--text-dim);
+}
+.fonts-fallback-tools {
+  display: inline-flex;
+  gap: 0;
+}
+.fonts-fallback-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Axes and variations: one row each, the name and tag, then the number fields and the remove. */
+.fonts-axes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+/* In a narrow panel the number fields wrap under the axis name rather than cutting the name short. */
+.fonts-axis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.fonts-axis-name {
+  display: inline-flex;
+  flex: 1 1 7em;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.fonts-axis-label {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+.fonts-axis-tag {
+  font-size: 10px;
+}
+.fonts-axis-values-tip {
+  flex: 0 0 auto;
+}
+.fonts-axis-values {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+/* The Props panel stacks two inputs with a gap above the second; side by side they sit on one line. */
+.fonts-settings .fonts-axis-values input + input {
+  margin-top: 0;
+}
+.fonts-number-input {
+  width: 64px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.fonts-number-input[aria-invalid='true'],
+.fonts-setting-input input[aria-invalid='true'] {
+  background: rgba(255, 69, 58, 0.18);
+}
+
+/* The custom tag button and field (CustomTagAdder.tsx). */
+.fonts-suggestion {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 11px;
+}
+.fonts-suggestion:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.fonts-tag-input {
+  width: 72px;
+  min-width: 0;
+}
+.fonts-custom-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.fonts-custom-tags:empty {
+  display: none;
+}
+.fonts-custom-tag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  .fonts-group-reset,
+  .fonts-icon-button,
+  .fonts-suggestion,
+  .fonts-fallback {
+    min-height: 44px;
+  }
+  .fonts-group-reset,
+  .fonts-icon-button {
+    min-width: 44px;
+  }
+}
+
+/* What the font lacks: a muted line when it could not be checked, and a row per written value it does not support. */
+.fonts-support-unknown {
+  color: var(--text-faint);
+}
+.fonts-unsupported {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fonts-unsupported-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 24px;
+}
+.fonts-unsupported-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: #e6a03c;
+  border-radius: 50%;
+  outline: none;
+}
+.fonts-unsupported-mark:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.fonts-unsupported-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -17,7 +17,7 @@ const { createNodeDocumentActors } = require('#dist/electron/documents/documentA
 const { buildEdit } = require('#dist/electron/documents/editRequests.js');
 const { previewEdits } = require('#dist/electron/documents/editPreview.js');
 const { decodeUtf8 } = require('#dist/shared/core/span.js');
-const { repoPath, stubPanels } = require('./sources.js');
+const { repoPath, stubPanels, stubSources } = require('./sources.js');
 
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
@@ -31,16 +31,31 @@ function parsed(file, text) {
   return parsePage(text, { locs: true });
 }
 
-// A panel that records its props, counts its renders and renders nothing.
+// A panel that records its props, counts its renders and renders nothing. A suite that wants every render's props
+// (which prop changed, panelRedraws.test.js) sets `globalThis.__panelLog`.
 const panelStub = (name) =>
   "export const relativeTime = () => ''; " +
   'export default function Panel(props) { ' +
+  `if (globalThis.__panelLog) { globalThis.__panelLog(${JSON.stringify(name)}, props); } ` +
   `globalThis.__panels[${JSON.stringify(name)}] = props; ` +
   `globalThis.__renders[${JSON.stringify(name)}] = ` +
   `(globalThis.__renders[${JSON.stringify(name)}] || 0) + 1; return null; }`;
 
+// The inspector's hidden tab, rendered on every render as it was before the app held it (src/ui/KeptTabPanel.tsx):
+// the gesture suites read both tabs' captured props (the Settings panel's fields, the Style panel's writers) without
+// switching tabs, which a person would do. The hold itself is the app's, and panelRedraws.test.js mounts it real.
+const KEPT_TAB_PASS_THROUGH =
+  "import { jsx } from 'react/jsx-runtime'; " +
+  "export function KeptTabPanel({ shown, children }) { return jsx('div', { style: { display: shown ? 'contents' : 'none' }, children }); }";
+
+/** The esbuild plugin that puts KEPT_TAB_PASS_THROUGH in place of the app's KeptTabPanel, for harnesses of their own. */
+function keptTabPassThrough() {
+  return stubSources('kept-tab-pass-through', { 'src/ui/KeptTabPanel.tsx': () => ({ contents: KEPT_TAB_PASS_THROUGH, loader: 'jsx' }) });
+}
+
 // `options.bridge` replaces bridge calls (a bench emitting dev-server output);
-// `options.wrap` wraps the app element (a bench's React Profiler).
+// `options.wrap` wraps the app element (a bench's React Profiler);
+// `options.keptTabs: 'held'` keeps the app's own hold on the hidden inspector tab (KEPT_TAB_PASS_THROUGH).
 async function mountApp(root, files, build, options = {}) {
   const directory = path.join(repoPath('node_modules/.stacki-test'), build);
   fs.mkdirSync(directory, { recursive: true });
@@ -61,6 +76,7 @@ async function mountApp(root, files, build, options = {}) {
           loader: 'jsx',
         };
       }),
+      ...(options.keptTabs === 'held' ? [] : [keptTabPassThrough()]),
     ],
   });
   const dom = new JSDOM('<!doctype html><div id="root"></div>', {
@@ -97,6 +113,8 @@ async function mountApp(root, files, build, options = {}) {
       pendingProject: async () => undefined,
       // As main answers a project with no "Move styles" journal (styleMove:pending).
       pendingStyleMove: async () => ({ pending: undefined }),
+      // As main answers a project whose packages are installed (deps:ensure, features/dependencies).
+      ensureDependencies: async () => ({ kind: 'ready' }),
       scanProject: async () => files.scan,
       projectMetadata: async (input) => require('#dist/electron/project/projectMetadata.js').readProjectMetadata(input.projectPath, input.kind),
       writeProjectMetadata: async (input) => require('#dist/electron/project/projectMetadata.js').writeProjectMetadata(input.projectPath, input.write),
@@ -147,6 +165,24 @@ async function mountApp(root, files, build, options = {}) {
       importPathFor: async ({ targetPath }) => ({
         relative: '../' + path.relative(path.join(root, 'src'), targetPath).split(path.sep).join('/'),
         srcRelative: undefined,
+      }),
+      // As main answers a project with no lint tools installed (lintAudits:status): nothing to run, nothing to toast. The
+      // fixture projects are Astro sites, not Vite projects, so main leaves Oxlint out (docs/lint-audits.md, "Oxlint").
+      lintAuditsStatus: async () => ({
+        ok: true,
+        value: {
+          revision: 'a'.repeat(64),
+          tools: ['eslint', 'stylelint', 'lighthouse'].map((name) => ({
+            tool: name,
+            setup: {
+              state: 'not-installed',
+              install: { manager: 'npm', section: 'devDependencies', packages: [{ name, version: '1.0.0' }], command: `npm install --save-dev ${name}@1.0.0` },
+            },
+            audits: [],
+            recommended: [],
+          })),
+          build: { manager: 'npm', gates: { eslint: { state: 'off' }, stylelint: { state: 'off' }, lighthouse: { state: 'off' } } },
+        },
       }),
       onFsChanged: () => () => {},
       gitInfo: async () => ({ isRepo: false }),
@@ -210,4 +246,4 @@ async function undo(app) {
   });
 }
 
-module.exports = { gesture, mountApp, nodeAt, select, sha256, tick, undo };
+module.exports = { gesture, keptTabPassThrough, mountApp, nodeAt, select, sha256, tick, undo };
