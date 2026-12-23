@@ -14,12 +14,16 @@ import {
   DRAFT_RECOVERY_DATABASE,
   DRAFT_RECOVERY_STORE,
   RESTORED_BACKUP_CUSTOM_KEY,
+  asConfirmationBackupEntry,
+  buildDraftRecoveryBackup,
   decideBackupRecovery,
   decideReplacedDraftWithBackup,
+  decideSameEpochRecovery,
   parseDraftRecoveryBackup,
   persistedUpdatesCover,
   stateVectorCovers,
   type DraftRecoveryBackup,
+  type DraftRecoveryBackupEntry,
 } from '../src/features/collaboration/draftRecoveryStorage';
 import { DocumentHost } from '../src/features/collaboration/useDocument';
 import { setEditorRole } from '../src/features/roles/roleStore';
@@ -32,18 +36,31 @@ const WORKSPACE = 'site-alpha';
 const OTHER_WORKSPACE = 'site-beta';
 
 function backupFixture(
-  overrides: { readonly source?: string; readonly workspaceId?: string | undefined; readonly serverSource?: string } = {},
+  overrides: {
+    readonly id?: string;
+    readonly source?: string;
+    readonly workspaceId?: string | undefined;
+    readonly replacedEpoch?: string;
+    readonly serverSource?: string;
+    readonly requireConfirmation?: true;
+    readonly additionalBackups?: readonly DraftRecoveryBackupEntry[];
+  } = {},
 ): DraftRecoveryBackup {
-  return {
+  const base: DraftRecoveryBackupEntry = {
     version: 1,
-    id: 'backup-1',
+    id: overrides.id ?? 'backup-1',
     storageName: documentStorageName('http://localhost:4321', INDEX_FILE, WORKSPACE),
     file: INDEX_FILE,
     workspaceId: 'workspaceId' in overrides ? overrides.workspaceId : WORKSPACE,
     source: overrides.source ?? '<main><h1>Kept draft</h1></main>',
-    replacedEpoch: 'epoch-1',
+    replacedEpoch: overrides.replacedEpoch ?? 'epoch-1',
     serverSourceDigest: sourceDigest(overrides.serverSource ?? '<main><h1>Server copy</h1></main>'),
+    ...(overrides.requireConfirmation === true ? { requireConfirmation: true } : {}),
   };
+  if (overrides.additionalBackups !== undefined && overrides.additionalBackups.length > 0) {
+    return { ...base, additionalBackups: overrides.additionalBackups };
+  }
+  return base;
 }
 
 /** Reconstructs the persisted source text from a page's normal IndexedDB updates store. */
@@ -90,6 +107,13 @@ test('parseDraftRecoveryBackup accepts valid backups of any user content size an
   const scoped = backupFixture({ workspaceId: WORKSPACE });
   assert.deepEqual(parseDraftRecoveryBackup(scoped), scoped);
 
+  const confirmationBackup = backupFixture({ requireConfirmation: true });
+  assert.deepEqual(parseDraftRecoveryBackup(confirmationBackup), confirmationBackup);
+
+  const secondaryEntry = asConfirmationBackupEntry(backupFixture({ id: 'backup-2', source: '<main><h1>Second preserved draft</h1></main>' }));
+  const bundled = buildDraftRecoveryBackup(scoped, [secondaryEntry]);
+  assert.deepEqual(parseDraftRecoveryBackup(bundled), bundled);
+
   for (const malformed of [
     undefined,
     null,
@@ -107,6 +131,13 @@ test('parseDraftRecoveryBackup accepts valid backups of any user content size an
     { ...valid, replacedEpoch: '' },
     { ...valid, replacedEpoch: 'e'.repeat(101) },
     { ...valid, serverSourceDigest: 'not-a-digest' },
+    { ...valid, requireConfirmation: false },
+    { ...valid, requireConfirmation: 'true' },
+    { ...scoped, additionalBackups: 'not-an-array' },
+    { ...scoped, additionalBackups: [{ ...secondaryEntry, file: ABOUT_FILE }] },
+    { ...scoped, additionalBackups: [{ ...secondaryEntry, workspaceId: OTHER_WORKSPACE }] },
+    { ...scoped, additionalBackups: [{ ...secondaryEntry, storageName: documentStorageName('https://other.example', INDEX_FILE, WORKSPACE) }] },
+    { ...scoped, additionalBackups: [{ ...secondaryEntry, additionalBackups: [secondaryEntry] }] },
   ]) {
     assert.equal(parseDraftRecoveryBackup(malformed), undefined);
   }
@@ -135,6 +166,8 @@ test('decideBackupRecovery covers scope isolation, restoration, empty edits, and
     backupId: backup.id,
   });
   assert.deepEqual(decideBackupRecovery(base), { kind: 'restore', backup });
+  const confirmationBackup = backupFixture({ requireConfirmation: true });
+  assert.deepEqual(decideBackupRecovery({ ...base, backup: confirmationBackup }), { kind: 'ask', backup: confirmationBackup });
   assert.deepEqual(decideBackupRecovery({ ...base, localEpoch: '', localSource: backup.source }), { kind: 'keep-waiting' });
   assert.deepEqual(decideBackupRecovery({ ...base, localEpoch: backup.replacedEpoch, localSource: backup.source }), { kind: 'keep-waiting' });
   assert.deepEqual(decideBackupRecovery({ ...base, localEpoch: 'epoch-2', localSource: backup.source }), { kind: 'retire', backupId: backup.id });
@@ -172,103 +205,364 @@ test('decideBackupRecovery covers scope isolation, restoration, empty edits, and
   });
 });
 
-test('decideReplacedDraftWithBackup preserves distinct current local edits, empty edits, and distinct backups on epoch mismatch', () => {
+test('decideReplacedDraftWithBackup preserves distinct current local edits, empty edits, unchanged-baseline backups, and three-way drafts', () => {
   // Without a pending backup, behavior delegates to decideReplacedDraft.
   assert.deepEqual(
-    decideReplacedDraftWithBackup({ localSource: '<h1>A</h1>', backupSource: undefined, serverSource: '<h1>A</h1>', confirmedDigest: undefined }),
+    decideReplacedDraftWithBackup({
+      localSource: '<h1>A</h1>',
+      localEpoch: 'epoch-2',
+      backup: undefined,
+      serverSource: '<h1>A</h1>',
+      confirmedDigest: undefined,
+    }),
     { kind: 'adopt' },
   );
   assert.deepEqual(
     decideReplacedDraftWithBackup({
       localSource: '<h1>Old</h1>',
-      backupSource: undefined,
+      localEpoch: 'epoch-2',
+      backup: undefined,
       serverSource: '<h1>New</h1>',
       confirmedDigest: sourceDigest('<h1>Old</h1>'),
     }),
     { kind: 'adopt' },
   );
   assert.deepEqual(
-    decideReplacedDraftWithBackup({ localSource: '<h1>Mine</h1>', backupSource: undefined, serverSource: '<h1>New</h1>', confirmedDigest: undefined }),
-    { kind: 'ask', localSource: '<h1>Mine</h1>' },
+    decideReplacedDraftWithBackup({
+      localSource: '<h1>Mine</h1>',
+      localEpoch: 'epoch-2',
+      backup: undefined,
+      serverSource: '<h1>New</h1>',
+      confirmedDigest: undefined,
+    }),
+    { kind: 'ask', localSource: '<h1>Mine</h1>', additionalBackups: [] },
   );
+
+  const backupA = backupFixture({ source: '<h1>Backup A</h1>', serverSource: '<h1>Server B</h1>', replacedEpoch: 'epoch-1' });
+  const emptyBackup = backupFixture({ source: '', serverSource: '<h1>Server B</h1>', replacedEpoch: 'epoch-1' });
 
   // Distinct current local edit survives even when the new server epoch matches the stale backup or a confirmed digest.
   assert.deepEqual(
     decideReplacedDraftWithBackup({
-      localSource: '<h1>Offline B</h1>',
-      backupSource: '<h1>Backup A</h1>',
+      localSource: '<h1>Offline B2</h1>',
+      localEpoch: 'epoch-2',
+      backup: backupA,
       serverSource: '<h1>Backup A</h1>',
       confirmedDigest: sourceDigest('<h1>Backup A</h1>'),
     }),
-    { kind: 'ask', localSource: '<h1>Offline B</h1>' },
+    { kind: 'ask', localSource: '<h1>Offline B2</h1>', additionalBackups: [] },
   );
   assert.deepEqual(
     decideReplacedDraftWithBackup({
-      localSource: '<h1>Offline B</h1>',
-      backupSource: '<h1>Backup A</h1>',
+      localSource: '<h1>Offline B2</h1>',
+      localEpoch: 'epoch-2',
+      backup: backupA,
       serverSource: '<h1>Backup A</h1>',
-      confirmedDigest: sourceDigest('<h1>Offline B</h1>'),
+      confirmedDigest: sourceDigest('<h1>Offline B2</h1>'),
     }),
-    { kind: 'ask', localSource: '<h1>Offline B</h1>' },
+    { kind: 'ask', localSource: '<h1>Offline B2</h1>', additionalBackups: [] },
   );
   // Empty current local edit survives against a new epoch matching the stale backup.
   assert.deepEqual(
     decideReplacedDraftWithBackup({
       localSource: '',
-      backupSource: '<h1>Backup A</h1>',
+      localEpoch: 'epoch-2',
+      backup: backupA,
       serverSource: '<h1>Backup A</h1>',
       confirmedDigest: sourceDigest('<h1>Backup A</h1>'),
     }),
-    { kind: 'ask', localSource: '' },
+    { kind: 'ask', localSource: '', additionalBackups: [] },
   );
   // Distinct non-empty local edit survives against a new epoch matching an empty backup.
   assert.deepEqual(
     decideReplacedDraftWithBackup({
-      localSource: '<h1>Offline B</h1>',
-      backupSource: '',
+      localSource: '<h1>Offline B2</h1>',
+      localEpoch: 'epoch-2',
+      backup: emptyBackup,
       serverSource: '',
       confirmedDigest: undefined,
     }),
-    { kind: 'ask', localSource: '<h1>Offline B</h1>' },
+    { kind: 'ask', localSource: '<h1>Offline B2</h1>', additionalBackups: [] },
   );
   // When local already matches the new server copy, a distinct pending backup (including empty) is surfaced rather than discarded.
   assert.deepEqual(
     decideReplacedDraftWithBackup({
-      localSource: '<h1>Server S2</h1>',
-      backupSource: '<h1>Backup A</h1>',
-      serverSource: '<h1>Server S2</h1>',
-      confirmedDigest: sourceDigest('<h1>Server S2</h1>'),
+      localSource: '<h1>Server B</h1>',
+      localEpoch: 'epoch-2',
+      backup: backupA,
+      serverSource: '<h1>Server B</h1>',
+      confirmedDigest: sourceDigest('<h1>Server B</h1>'),
     }),
-    { kind: 'ask', localSource: '<h1>Backup A</h1>' },
+    { kind: 'ask', localSource: '<h1>Backup A</h1>', additionalBackups: [] },
   );
   assert.deepEqual(
     decideReplacedDraftWithBackup({
-      localSource: '<h1>Server S2</h1>',
-      backupSource: '',
-      serverSource: '<h1>Server S2</h1>',
+      localSource: '<h1>Server B</h1>',
+      localEpoch: 'epoch-2',
+      backup: emptyBackup,
+      serverSource: '<h1>Server B</h1>',
       confirmedDigest: undefined,
     }),
-    { kind: 'ask', localSource: '' },
+    { kind: 'ask', localSource: '', additionalBackups: [] },
+  );
+  // Role refusal / unchanged server baseline B on epoch-2 against distinct epoch-3 C favors unrecovered backup A directly.
+  assert.deepEqual(
+    decideReplacedDraftWithBackup({
+      localSource: '<h1>Server B</h1>',
+      localEpoch: 'epoch-2',
+      backup: backupA,
+      serverSource: '<h1>Server C</h1>',
+      confirmedDigest: sourceDigest('<h1>Original</h1>'),
+    }),
+    { kind: 'ask', localSource: '<h1>Backup A</h1>', additionalBackups: [] },
+  );
+  assert.deepEqual(
+    decideReplacedDraftWithBackup({
+      localSource: '',
+      localEpoch: 'epoch-2',
+      backup: backupFixture({ source: '<h1>Backup A</h1>', serverSource: '', replacedEpoch: 'epoch-1' }),
+      serverSource: '<h1>Server C</h1>',
+      confirmedDigest: undefined,
+    }),
+    { kind: 'ask', localSource: '<h1>Backup A</h1>', additionalBackups: [] },
+  );
+  assert.deepEqual(
+    decideReplacedDraftWithBackup({
+      localSource: '<h1>Server B</h1>',
+      localEpoch: 'epoch-2',
+      backup: backupA,
+      serverSource: '<h1>Backup A</h1>',
+      confirmedDigest: sourceDigest('<h1>Original</h1>'),
+    }),
+    { kind: 'adopt' },
+  );
+  // If A was already confirmed before an offline undo back to baseline B, B is preserved rather than treated as unchanged baseline.
+  assert.deepEqual(
+    decideReplacedDraftWithBackup({
+      localSource: '<h1>Server B</h1>',
+      localEpoch: 'epoch-2',
+      backup: backupA,
+      serverSource: '<h1>Backup A</h1>',
+      confirmedDigest: sourceDigest('<h1>Backup A</h1>'),
+    }),
+    { kind: 'ask', localSource: '<h1>Server B</h1>', additionalBackups: [] },
+  );
+  assert.deepEqual(
+    decideReplacedDraftWithBackup({
+      localSource: '<h1>Server B</h1>',
+      localEpoch: 'epoch-2',
+      backup: backupA,
+      serverSource: '<h1>Server C</h1>',
+      confirmedDigest: sourceDigest('<h1>Backup A</h1>'),
+    }),
+    { kind: 'ask', localSource: '<h1>Server B</h1>', additionalBackups: [asConfirmationBackupEntry(backupA)] },
   );
   // Auto-adopt only when local, backup, and server all agree byte-for-byte.
+  const sameBackup = backupFixture({ source: '<h1>Same</h1>', serverSource: '<h1>Other</h1>', replacedEpoch: 'epoch-1' });
   assert.deepEqual(
     decideReplacedDraftWithBackup({
       localSource: '<h1>Same</h1>',
-      backupSource: '<h1>Same</h1>',
+      localEpoch: 'epoch-2',
+      backup: sameBackup,
       serverSource: '<h1>Same</h1>',
       confirmedDigest: undefined,
     }),
     { kind: 'adopt' },
   );
-  // When all three differ, ask with the current local draft rather than silently dropping it.
+  // Genuinely three-way difference preserves the pending backup independently alongside the current local draft.
   assert.deepEqual(
     decideReplacedDraftWithBackup({
-      localSource: '<h1>Local B</h1>',
-      backupSource: '<h1>Backup A</h1>',
+      localSource: '<h1>Local B2</h1>',
+      localEpoch: 'epoch-2',
+      backup: backupA,
       serverSource: '<h1>Server C</h1>',
       confirmedDigest: undefined,
     }),
-    { kind: 'ask', localSource: '<h1>Local B</h1>' },
+    { kind: 'ask', localSource: '<h1>Local B2</h1>', additionalBackups: [asConfirmationBackupEntry(backupA)] },
+  );
+  // Existing additional backups on the pending record are carried forward and deduplicated against local and server.
+  const extraEntry = asConfirmationBackupEntry(backupFixture({ id: 'backup-extra', source: '<h1>Extra D</h1>', serverSource: '<h1>Server B</h1>' }));
+  const bundledBackup = buildDraftRecoveryBackup(backupA, [extraEntry]);
+  assert.deepEqual(
+    decideReplacedDraftWithBackup({
+      localSource: '<h1>Local B2</h1>',
+      localEpoch: 'epoch-2',
+      backup: bundledBackup,
+      serverSource: '<h1>Server C</h1>',
+      confirmedDigest: undefined,
+    }),
+    {
+      kind: 'ask',
+      localSource: '<h1>Local B2</h1>',
+      additionalBackups: [asConfirmationBackupEntry(backupA), extraEntry],
+    },
+  );
+});
+
+test('decideSameEpochRecovery distinguishes server-only state, local unsent edits, and pending backups', () => {
+  const backupA = backupFixture({ source: '<h1>Draft A</h1>', serverSource: '<h1>Baseline B</h1>', replacedEpoch: 'epoch-1' });
+  const confirmationA = backupFixture({
+    source: '<h1>Draft A</h1>',
+    serverSource: '<h1>Baseline B</h1>',
+    replacedEpoch: 'epoch-1',
+    requireConfirmation: true,
+  });
+
+  // Empty normal storage: auto-restore only when server still matches baseline and confirmation is not required.
+  assert.deepEqual(
+    decideSameEpochRecovery({
+      pendingKind: 'restore',
+      backup: backupA,
+      hadLocalEpoch: false,
+      localSource: '',
+      serverSource: '<h1>Baseline B</h1>',
+      serverCoversLocal: true,
+    }),
+    { kind: 'restore', backup: backupA },
+  );
+  assert.deepEqual(
+    decideSameEpochRecovery({
+      pendingKind: 'ask',
+      backup: confirmationA,
+      hadLocalEpoch: false,
+      localSource: '',
+      serverSource: '<h1>Baseline B</h1>',
+      serverCoversLocal: true,
+    }),
+    {
+      kind: 'ask',
+      localSource: '<h1>Draft A</h1>',
+      serverSource: '<h1>Baseline B</h1>',
+      backup: confirmationA,
+      additionalBackups: [],
+      resetStorageOnLatest: false,
+    },
+  );
+  assert.deepEqual(
+    decideSameEpochRecovery({
+      pendingKind: 'restore',
+      backup: backupA,
+      hadLocalEpoch: false,
+      localSource: '',
+      serverSource: '<h1>Collaborator C</h1>',
+      serverCoversLocal: true,
+    }),
+    {
+      kind: 'ask',
+      localSource: '<h1>Draft A</h1>',
+      serverSource: '<h1>Collaborator C</h1>',
+      backup: backupA,
+      additionalBackups: [],
+      resetStorageOnLatest: false,
+    },
+  );
+  assert.deepEqual(
+    decideSameEpochRecovery({
+      pendingKind: 'ask',
+      backup: backupA,
+      hadLocalEpoch: false,
+      localSource: '',
+      serverSource: '<h1>Draft A</h1>',
+      serverCoversLocal: true,
+    }),
+    { kind: 'retire', backup: backupA },
+  );
+
+  // Synced local epoch with no unsent local updates: keep same-epoch storage intact on Load latest.
+  assert.deepEqual(
+    decideSameEpochRecovery({
+      pendingKind: 'ask',
+      backup: backupA,
+      hadLocalEpoch: true,
+      localSource: '<h1>Baseline B</h1>',
+      serverSource: '<h1>Baseline B</h1>',
+      serverCoversLocal: true,
+    }),
+    {
+      kind: 'ask',
+      localSource: '<h1>Draft A</h1>',
+      serverSource: '<h1>Baseline B</h1>',
+      backup: backupA,
+      additionalBackups: [],
+      resetStorageOnLatest: false,
+    },
+  );
+
+  // Offline undo B while server still holds A: offer local B against server-only A and reset storage on Load latest.
+  assert.deepEqual(
+    decideSameEpochRecovery({
+      pendingKind: 'ask',
+      backup: backupA,
+      hadLocalEpoch: true,
+      localSource: '<h1>Baseline B</h1>',
+      serverSource: '<h1>Draft A</h1>',
+      serverCoversLocal: false,
+    }),
+    {
+      kind: 'ask',
+      localSource: '<h1>Baseline B</h1>',
+      serverSource: '<h1>Draft A</h1>',
+      backup: backupA,
+      additionalBackups: [],
+      resetStorageOnLatest: true,
+    },
+  );
+  // Offline undo/edit B while collaborator also changed server to C: offer B vs C and independently preserve A.
+  assert.deepEqual(
+    decideSameEpochRecovery({
+      pendingKind: 'ask',
+      backup: backupA,
+      hadLocalEpoch: true,
+      localSource: '<h1>Baseline B</h1>',
+      serverSource: '<h1>Collaborator C</h1>',
+      serverCoversLocal: false,
+    }),
+    {
+      kind: 'ask',
+      localSource: '<h1>Baseline B</h1>',
+      serverSource: '<h1>Collaborator C</h1>',
+      backup: backupA,
+      additionalBackups: [asConfirmationBackupEntry(backupA)],
+      resetStorageOnLatest: true,
+    },
+  );
+  // Empty offline edit while server still holds A: offer '' against A and reset storage on Load latest.
+  assert.deepEqual(
+    decideSameEpochRecovery({
+      pendingKind: 'ask',
+      backup: backupA,
+      hadLocalEpoch: true,
+      localSource: '',
+      serverSource: '<h1>Draft A</h1>',
+      serverCoversLocal: false,
+    }),
+    {
+      kind: 'ask',
+      localSource: '',
+      serverSource: '<h1>Draft A</h1>',
+      backup: backupA,
+      additionalBackups: [],
+      resetStorageOnLatest: true,
+    },
+  );
+  // Divergent Yjs state whose local text matches server text B still resets storage on Load latest to avoid CRDT replay.
+  assert.deepEqual(
+    decideSameEpochRecovery({
+      pendingKind: 'ask',
+      backup: backupA,
+      hadLocalEpoch: true,
+      localSource: '<h1>Baseline B</h1>',
+      serverSource: '<h1>Baseline B</h1>',
+      serverCoversLocal: false,
+    }),
+    {
+      kind: 'ask',
+      localSource: '<h1>Draft A</h1>',
+      serverSource: '<h1>Baseline B</h1>',
+      backup: backupA,
+      additionalBackups: [],
+      resetStorageOnLatest: true,
+    },
   );
 });
 
@@ -1780,6 +2074,656 @@ test('saving an empty server baseline again after a failed marker write asks on 
         },
         reopenedSubscribe,
         'explicit keep restored A over empty baseline and retired backup',
+      );
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), restoredDraftA);
+    } finally {
+      reopenedHost.close();
+    }
+  } finally {
+    host.close();
+    environment.restore();
+  }
+});
+
+test('role refusal over server B followed by distinct server epoch C offers backup A for Keep, Load latest, Copy, and reload', async () => {
+  for (const choice of ['keep', 'latest'] as const) {
+    const environment = installBrowserEnvironment();
+    const host = new DocumentHost();
+    const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+    const keptDraftA = '<main><h1>Kept draft A</h1></main>';
+    const serverBaselineB = '<main><h1>Server baseline B</h1></main>';
+    const serverEpochC = '<main><h1>Server epoch C</h1></main>';
+    try {
+      const replaced = await triggerReplacedDraft(environment, host, {
+        file: INDEX_FILE,
+        workspaceId: WORKSPACE,
+        keptDraft: keptDraftA,
+        serverDraft: serverBaselineB,
+      });
+
+      // Client role refuses restoring A over server B, leaving unchanged baseline B in normal storage and backup A in recovery storage.
+      setEditorRole('client');
+      replaced.resolveReplacedDraft('keep');
+      await waitForState(
+        () => {
+          const active = host.current(INDEX_FILE, WORKSPACE);
+          return (
+            active !== undefined &&
+            active !== replaced &&
+            active.status === 'Needs attention' &&
+            active.replacement?.localSource === keptDraftA &&
+            reconstructPersistedSource(environment, storageName) === serverBaselineB
+          );
+        },
+        subscribeHostAndServer(host, environment.server, environment.indexedDB),
+        `role refusal retained backup A over baseline B (${choice})`,
+      );
+      host.close();
+
+      // Server moves to epoch-3 with distinct C before admin reopens.
+      setEditorRole('admin');
+      environment.server.setRoom(INDEX_FILE, WORKSPACE, 'epoch-3', serverEpochC);
+
+      // First reopen without deciding: must offer A vs C (never B vs C) and Copy must return A.
+      const firstAdminHost = new DocumentHost();
+      const firstSubscribe = subscribeHostAndServer(firstAdminHost, environment.server, environment.indexedDB);
+      try {
+        firstAdminHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () => {
+            const active = firstAdminHost.current(INDEX_FILE, WORKSPACE);
+            return active !== undefined && active.status === 'Needs attention' && active.replacement !== undefined;
+          },
+          firstSubscribe,
+          `first admin reopen offered A vs C (${choice})`,
+        );
+        const firstPrompt = currentDocument(firstAdminHost, INDEX_FILE, WORKSPACE);
+        assert.deepEqual(firstPrompt.replacement, { localSource: keptDraftA, serverSource: serverEpochC });
+        assert.equal(firstPrompt.draftSource(), keptDraftA);
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), serverEpochC);
+        assert.ok(parseDraftRecoveryBackup(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName)) !== undefined);
+      } finally {
+        firstAdminHost.close();
+      }
+
+      // Reload without deciding: backup A stays intact and the same A vs C prompt returns.
+      const adminHost = new DocumentHost();
+      const adminSubscribe = subscribeHostAndServer(adminHost, environment.server, environment.indexedDB);
+      try {
+        adminHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () => {
+            const active = adminHost.current(INDEX_FILE, WORKSPACE);
+            return active !== undefined && active.status === 'Needs attention' && active.replacement !== undefined;
+          },
+          adminSubscribe,
+          `reloaded admin host offered A vs C (${choice})`,
+        );
+        const prompted = currentDocument(adminHost, INDEX_FILE, WORKSPACE);
+        assert.deepEqual(prompted.replacement, { localSource: keptDraftA, serverSource: serverEpochC });
+        assert.equal(prompted.draftSource(), keptDraftA);
+
+        const expectedFinal = choice === 'keep' ? keptDraftA : serverEpochC;
+        prompted.resolveReplacedDraft(choice);
+        await waitForState(
+          () => {
+            const active = adminHost.current(INDEX_FILE, WORKSPACE);
+            return (
+              active !== undefined &&
+              active !== prompted &&
+              active.status === 'Saved' &&
+              active.text.toString() === expectedFinal &&
+              reconstructPersistedSource(environment, storageName) === expectedFinal &&
+              environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName) === undefined
+            );
+          },
+          adminSubscribe,
+          `choice ${choice} resolved A vs C cleanly and retired backup`,
+        );
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), expectedFinal);
+        assert.equal(reconstructPersistedSource(environment, storageName), expectedFinal);
+      } finally {
+        adminHost.close();
+      }
+
+      // Subsequent reopen stays on the chosen version with no spurious prompt for obsolete baseline B.
+      const verifiedHost = new DocumentHost();
+      const verifiedSubscribe = subscribeHostAndServer(verifiedHost, environment.server, environment.indexedDB);
+      try {
+        const expectedFinal = choice === 'keep' ? keptDraftA : serverEpochC;
+        verifiedHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () => verifiedHost.current(INDEX_FILE, WORKSPACE)?.status === 'Saved',
+          verifiedSubscribe,
+          `subsequent reopen stayed on ${choice} result`,
+        );
+        assert.equal(currentDocument(verifiedHost, INDEX_FILE, WORKSPACE).text.toString(), expectedFinal);
+        assert.equal(currentDocument(verifiedHost, INDEX_FILE, WORKSPACE).replacement, undefined);
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), expectedFinal);
+      } finally {
+        verifiedHost.close();
+      }
+    } finally {
+      setEditorRole('admin');
+      host.close();
+      environment.restore();
+    }
+  }
+});
+
+test('interruption mid-Keep after role refusal and epoch C still preserves backup A across epoch D', async () => {
+  const environment = installBrowserEnvironment();
+  const host = new DocumentHost();
+  const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+  const keptDraftA = '<main><h1>Kept draft A</h1></main>';
+  const serverBaselineB = '<main><h1>Server baseline B</h1></main>';
+  const serverEpochC = '<main><h1>Server epoch C</h1></main>';
+  const serverEpochD = '<main><h1>Server epoch D</h1></main>';
+  try {
+    const replaced = await triggerReplacedDraft(environment, host, {
+      file: INDEX_FILE,
+      workspaceId: WORKSPACE,
+      keptDraft: keptDraftA,
+      serverDraft: serverBaselineB,
+    });
+
+    setEditorRole('client');
+    replaced.resolveReplacedDraft('keep');
+    await waitForState(
+      () => {
+        const active = host.current(INDEX_FILE, WORKSPACE);
+        return (
+          active !== undefined &&
+          active !== replaced &&
+          active.status === 'Needs attention' &&
+          reconstructPersistedSource(environment, storageName) === serverBaselineB
+        );
+      },
+      subscribeHostAndServer(host, environment.server, environment.indexedDB),
+      'role refusal over baseline B',
+    );
+    host.close();
+
+    setEditorRole('admin');
+    environment.server.setRoom(INDEX_FILE, WORKSPACE, 'epoch-3', serverEpochC);
+
+    const adminHost = new DocumentHost();
+    const adminSubscribe = subscribeHostAndServer(adminHost, environment.server, environment.indexedDB);
+    try {
+      adminHost.open(INDEX_FILE, WORKSPACE);
+      await waitForState(() => adminHost.current(INDEX_FILE, WORKSPACE)?.replacement !== undefined, adminSubscribe, 'admin offered A vs C');
+      const prompted = currentDocument(adminHost, INDEX_FILE, WORKSPACE);
+      assert.deepEqual(prompted.replacement, { localSource: keptDraftA, serverSource: serverEpochC });
+      assert.equal(prompted.draftSource(), keptDraftA);
+
+      // Interrupt Keep while offline after local storage resets, then advance the server to epoch-4 D.
+      environment.server.offline = true;
+      prompted.resolveReplacedDraft('keep');
+      await waitForState(
+        () => {
+          const active = adminHost.current(INDEX_FILE, WORKSPACE);
+          return active !== undefined && active !== prompted && active.draftSource() === keptDraftA;
+        },
+        adminSubscribe,
+        'interrupted offline after Keep A on epoch-3',
+      );
+    } finally {
+      adminHost.close();
+    }
+
+    environment.server.offline = false;
+    environment.server.setRoom(INDEX_FILE, WORKSPACE, 'epoch-4', serverEpochD);
+
+    const reopenedHost = new DocumentHost();
+    const reopenedSubscribe = subscribeHostAndServer(reopenedHost, environment.server, environment.indexedDB);
+    try {
+      reopenedHost.open(INDEX_FILE, WORKSPACE);
+      await waitForState(
+        () => reopenedHost.current(INDEX_FILE, WORKSPACE)?.replacement !== undefined,
+        reopenedSubscribe,
+        'reopen after interruption asked A vs D',
+      );
+      const promptedD = currentDocument(reopenedHost, INDEX_FILE, WORKSPACE);
+      assert.deepEqual(promptedD.replacement, { localSource: keptDraftA, serverSource: serverEpochD });
+      assert.equal(promptedD.draftSource(), keptDraftA);
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), serverEpochD);
+
+      promptedD.resolveReplacedDraft('keep');
+      await waitForState(
+        () => {
+          const active = reopenedHost.current(INDEX_FILE, WORKSPACE);
+          return (
+            active !== undefined &&
+            active !== promptedD &&
+            active.status === 'Saved' &&
+            active.text.toString() === keptDraftA &&
+            environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName) === undefined
+          );
+        },
+        reopenedSubscribe,
+        'final Keep restored A onto epoch-4 D and retired backup',
+      );
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), keptDraftA);
+    } finally {
+      reopenedHost.close();
+    }
+  } finally {
+    setEditorRole('admin');
+    host.close();
+    environment.restore();
+  }
+});
+
+test('three-way difference after role refusal and persisted collaborator change preserves every unseen version serially', async () => {
+  for (const firstChoice of ['keep', 'latest'] as const) {
+    const environment = installBrowserEnvironment();
+    const host = new DocumentHost();
+    const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+    const keptDraftA = '<main><h1>Kept draft A</h1></main>';
+    const serverInitialB = '<main><h1>Server initial B</h1></main>';
+    const collaboratorB2 = '<main><h1>Collaborator persisted B2</h1></main>';
+    const serverEpochC = '<main><h1>Server epoch C</h1></main>';
+    try {
+      const replaced = await triggerReplacedDraft(environment, host, {
+        file: INDEX_FILE,
+        workspaceId: WORKSPACE,
+        keptDraft: keptDraftA,
+        serverDraft: serverInitialB,
+      });
+
+      // Role refuses A over B, then collaborator changes epoch-2 to B2 and a reopen persists B2 to IndexedDB.
+      setEditorRole('client');
+      replaced.resolveReplacedDraft('keep');
+      await waitForState(
+        () => {
+          const active = host.current(INDEX_FILE, WORKSPACE);
+          return active !== undefined && active !== replaced && active.replacement?.localSource === keptDraftA;
+        },
+        subscribeHostAndServer(host, environment.server, environment.indexedDB),
+        `role refusal retained A (${firstChoice})`,
+      );
+      host.close();
+
+      environment.server.collaboratorEdit(INDEX_FILE, WORKSPACE, collaboratorB2);
+      const persistHost = new DocumentHost();
+      const persistSubscribe = subscribeHostAndServer(persistHost, environment.server, environment.indexedDB);
+      try {
+        persistHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () =>
+            persistHost.current(INDEX_FILE, WORKSPACE)?.replacement !== undefined &&
+            reconstructPersistedSource(environment, storageName) === collaboratorB2,
+          persistSubscribe,
+          `collaborator B2 persisted on epoch-2 (${firstChoice})`,
+        );
+      } finally {
+        persistHost.close();
+      }
+
+      // Server replaces epoch-2 with distinct epoch-3 C: B2, A, and C are all distinct.
+      setEditorRole('admin');
+      environment.server.setRoom(INDEX_FILE, WORKSPACE, 'epoch-3', serverEpochC);
+
+      const adminHost = new DocumentHost();
+      const adminSubscribe = subscribeHostAndServer(adminHost, environment.server, environment.indexedDB);
+      try {
+        adminHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () => {
+            const active = adminHost.current(INDEX_FILE, WORKSPACE);
+            return active !== undefined && active.status === 'Needs attention' && active.replacement !== undefined;
+          },
+          adminSubscribe,
+          `first prompt presented B2 vs C (${firstChoice})`,
+        );
+        const firstPrompt = currentDocument(adminHost, INDEX_FILE, WORKSPACE);
+        assert.deepEqual(firstPrompt.replacement, { localSource: collaboratorB2, serverSource: serverEpochC });
+        assert.equal(firstPrompt.draftSource(), collaboratorB2);
+
+        const expectedSecondServer = firstChoice === 'keep' ? collaboratorB2 : serverEpochC;
+        firstPrompt.resolveReplacedDraft(firstChoice);
+        await waitForState(
+          () => {
+            const active = adminHost.current(INDEX_FILE, WORKSPACE);
+            return (
+              active !== undefined &&
+              active !== firstPrompt &&
+              active.status === 'Needs attention' &&
+              active.replacement?.localSource === keptDraftA &&
+              active.replacement.serverSource === expectedSecondServer
+            );
+          },
+          adminSubscribe,
+          `second prompt preserved A against ${firstChoice} result`,
+        );
+        const secondPrompt = currentDocument(adminHost, INDEX_FILE, WORKSPACE);
+        assert.equal(secondPrompt.draftSource(), keptDraftA);
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), expectedSecondServer);
+      } finally {
+        adminHost.close();
+      }
+
+      // Reloading before answering the second prompt still preserves A and presents the same A vs server choice.
+      const reloadHost = new DocumentHost();
+      const reloadSubscribe = subscribeHostAndServer(reloadHost, environment.server, environment.indexedDB);
+      try {
+        const expectedSecondServer = firstChoice === 'keep' ? collaboratorB2 : serverEpochC;
+        reloadHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () => {
+            const active = reloadHost.current(INDEX_FILE, WORKSPACE);
+            return active !== undefined && active.status === 'Needs attention' && active.replacement !== undefined;
+          },
+          reloadSubscribe,
+          `reload kept second prompt for A (${firstChoice})`,
+        );
+        const reloadedPrompt = currentDocument(reloadHost, INDEX_FILE, WORKSPACE);
+        assert.deepEqual(reloadedPrompt.replacement, { localSource: keptDraftA, serverSource: expectedSecondServer });
+        assert.equal(reloadedPrompt.draftSource(), keptDraftA);
+
+        // Resolving the second prompt (Keep for latest-first, Latest for keep-first) lands cleanly on the chosen version.
+        const secondChoice = firstChoice === 'keep' ? 'latest' : 'keep';
+        const expectedFinal = secondChoice === 'keep' ? keptDraftA : expectedSecondServer;
+        reloadedPrompt.resolveReplacedDraft(secondChoice);
+        await waitForState(
+          () => {
+            const active = reloadHost.current(INDEX_FILE, WORKSPACE);
+            return (
+              active !== undefined &&
+              active !== reloadedPrompt &&
+              active.status === 'Saved' &&
+              active.text.toString() === expectedFinal &&
+              reconstructPersistedSource(environment, storageName) === expectedFinal &&
+              environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName) === undefined
+            );
+          },
+          reloadSubscribe,
+          `second prompt ${secondChoice} completed and retired all backups`,
+        );
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), expectedFinal);
+        assert.equal(reconstructPersistedSource(environment, storageName), expectedFinal);
+      } finally {
+        reloadHost.close();
+      }
+    } finally {
+      setEditorRole('admin');
+      host.close();
+      environment.restore();
+    }
+  }
+});
+
+test('offline undo back to baseline B after marker failure never uploads B and honors both Load latest and Keep on same epoch', async () => {
+  for (const choice of ['latest', 'keep'] as const) {
+    const environment = installBrowserEnvironment();
+    const host = new DocumentHost();
+    const subscribe = subscribeHostAndServer(host, environment.server, environment.indexedDB);
+    const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+    const restoredDraftA = '<main><h1>Restored draft A</h1></main>';
+    const serverBaselineB = '<main><h1>Server baseline B</h1></main>';
+    try {
+      const replaced = await triggerReplacedDraft(environment, host, {
+        file: INDEX_FILE,
+        workspaceId: WORKSPACE,
+        keptDraft: restoredDraftA,
+        serverDraft: serverBaselineB,
+      });
+
+      // Restore A over baseline B while custom-store marker writes fail so backup A stays pending without a marker.
+      environment.indexedDB.failStoreWrite(storageName, 'custom', new Error('Custom store unavailable'));
+      replaced.resolveReplacedDraft('keep');
+      await waitForState(
+        () => {
+          const active = host.current(INDEX_FILE, WORKSPACE);
+          return (
+            active !== undefined &&
+            active !== replaced &&
+            active.status === 'Saved' &&
+            active.text.toString() === restoredDraftA &&
+            environment.server.sourceOf(INDEX_FILE, WORKSPACE) === restoredDraftA &&
+            reconstructPersistedSource(environment, storageName) === restoredDraftA
+          );
+        },
+        subscribe,
+        `draft A restored and saved before marker failure (${choice})`,
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.ok(parseDraftRecoveryBackup(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName)) !== undefined);
+      assert.equal(environment.indexedDB.readStoreValue(storageName, 'custom', RESTORED_BACKUP_CUSTOM_KEY), undefined);
+
+      // Go offline and intentionally undo A back to baseline B; server must still hold A.
+      environment.server.dropUpdates = true;
+      await currentDocument(host, INDEX_FILE, WORKSPACE).history.step('undo');
+      await waitForState(
+        () => reconstructPersistedSource(environment, storageName) === serverBaselineB,
+        subscribe,
+        `offline undo B persisted locally (${choice})`,
+      );
+      assert.equal(currentDocument(host, INDEX_FILE, WORKSPACE).text.toString(), serverBaselineB);
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), restoredDraftA);
+
+      // Close host, reconnect network, and restore marker writes before reopening the same epoch.
+      host.close();
+      environment.indexedDB.failStoreWrite(storageName, 'custom', undefined);
+      environment.server.dropUpdates = false;
+      const sentBeforeReopen = environment.server.sentMessages.length;
+
+      // First reopen without deciding: must present offline B against server-only A without uploading B.
+      const firstReopenHost = new DocumentHost();
+      const firstReopenSubscribe = subscribeHostAndServer(firstReopenHost, environment.server, environment.indexedDB);
+      try {
+        firstReopenHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () => {
+            const active = firstReopenHost.current(INDEX_FILE, WORKSPACE);
+            return active !== undefined && active.status === 'Needs attention' && active.replacement !== undefined;
+          },
+          firstReopenSubscribe,
+          `first same-epoch reopen presented offline B vs server A (${choice})`,
+        );
+        const firstPrompt = currentDocument(firstReopenHost, INDEX_FILE, WORKSPACE);
+        assert.deepEqual(firstPrompt.replacement, { localSource: serverBaselineB, serverSource: restoredDraftA });
+        assert.equal(firstPrompt.draftSource(), serverBaselineB);
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), restoredDraftA);
+        assert.deepEqual(
+          environment.server.sentMessages.slice(sentBeforeReopen).filter((entry) => entry.message['type'] === 'update'),
+          [],
+          'Offline undo B must never be uploaded on initial reopen',
+        );
+      } finally {
+        firstReopenHost.close();
+      }
+
+      // Reload without deciding and resolve through actual recovery: still must not upload B before decision.
+      const reopenedHost = new DocumentHost();
+      const reopenedSubscribe = subscribeHostAndServer(reopenedHost, environment.server, environment.indexedDB);
+      try {
+        reopenedHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () => {
+            const active = reopenedHost.current(INDEX_FILE, WORKSPACE);
+            return active !== undefined && active.status === 'Needs attention' && active.replacement !== undefined;
+          },
+          reopenedSubscribe,
+          `same-epoch reopen presented offline B vs server A (${choice})`,
+        );
+        const prompted = currentDocument(reopenedHost, INDEX_FILE, WORKSPACE);
+        assert.deepEqual(prompted.replacement, { localSource: serverBaselineB, serverSource: restoredDraftA });
+        assert.equal(prompted.draftSource(), serverBaselineB);
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), restoredDraftA);
+        assert.deepEqual(
+          environment.server.sentMessages.slice(sentBeforeReopen).filter((entry) => entry.message['type'] === 'update'),
+          [],
+          'Offline undo B must never be uploaded before the user decides',
+        );
+
+        const sentBeforeChoice = environment.server.sentMessages.length;
+        const expectedFinal = choice === 'keep' ? serverBaselineB : restoredDraftA;
+        prompted.resolveReplacedDraft(choice);
+        await waitForState(
+          () => {
+            const active = reopenedHost.current(INDEX_FILE, WORKSPACE);
+            return (
+              active !== undefined &&
+              active !== prompted &&
+              active.status === 'Saved' &&
+              active.text.toString() === expectedFinal &&
+              reconstructPersistedSource(environment, storageName) === expectedFinal &&
+              environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName) === undefined
+            );
+          },
+          reopenedSubscribe,
+          `choice ${choice} completed recovery and cleared backup`,
+        );
+        if (choice === 'latest') {
+          assert.deepEqual(
+            environment.server.sentMessages.slice(sentBeforeChoice).filter((entry) => entry.message['type'] === 'update'),
+            [],
+            'Load latest must reset to fresh server state without ever sending offline undo B',
+          );
+        }
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), expectedFinal);
+        assert.equal(reconstructPersistedSource(environment, storageName), expectedFinal);
+      } finally {
+        reopenedHost.close();
+      }
+
+      // Subsequent reopen stays cleanly on the chosen version with no prompt and no stale replay.
+      const verifiedHost = new DocumentHost();
+      const verifiedSubscribe = subscribeHostAndServer(verifiedHost, environment.server, environment.indexedDB);
+      try {
+        const expectedFinal = choice === 'keep' ? serverBaselineB : restoredDraftA;
+        verifiedHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () => verifiedHost.current(INDEX_FILE, WORKSPACE)?.status === 'Saved',
+          verifiedSubscribe,
+          `subsequent reopen stayed on ${choice} result`,
+        );
+        assert.equal(currentDocument(verifiedHost, INDEX_FILE, WORKSPACE).text.toString(), expectedFinal);
+        assert.equal(currentDocument(verifiedHost, INDEX_FILE, WORKSPACE).replacement, undefined);
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), expectedFinal);
+      } finally {
+        verifiedHost.close();
+      }
+    } finally {
+      host.close();
+      environment.restore();
+    }
+  }
+});
+
+test('same-epoch offline undo plus collaborator edit C never sends B, survives delete failure, and serially offers backup A', async () => {
+  const environment = installBrowserEnvironment();
+  const host = new DocumentHost();
+  const subscribe = subscribeHostAndServer(host, environment.server, environment.indexedDB);
+  const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+  const restoredDraftA = '<main><h1>Restored draft A</h1></main>';
+  const serverBaselineB = '<main><h1>Server baseline B</h1></main>';
+  const collaboratorC = '<main><h1>Collaborator edit C</h1></main>';
+  try {
+    const replaced = await triggerReplacedDraft(environment, host, {
+      file: INDEX_FILE,
+      workspaceId: WORKSPACE,
+      keptDraft: restoredDraftA,
+      serverDraft: serverBaselineB,
+    });
+
+    environment.indexedDB.failStoreWrite(storageName, 'custom', new Error('Custom store unavailable'));
+    replaced.resolveReplacedDraft('keep');
+    await waitForState(
+      () => {
+        const active = host.current(INDEX_FILE, WORKSPACE);
+        return (
+          active !== undefined &&
+          active !== replaced &&
+          active.status === 'Saved' &&
+          active.text.toString() === restoredDraftA &&
+          reconstructPersistedSource(environment, storageName) === restoredDraftA
+        );
+      },
+      subscribe,
+      'draft A restored without marker',
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    // Offline undo to B while a collaborator updates the same epoch on the server to C.
+    environment.server.dropUpdates = true;
+    await currentDocument(host, INDEX_FILE, WORKSPACE).history.step('undo');
+    await waitForState(() => reconstructPersistedSource(environment, storageName) === serverBaselineB, subscribe, 'offline undo B persisted');
+    host.close();
+
+    environment.indexedDB.failStoreWrite(storageName, 'custom', undefined);
+    environment.server.dropUpdates = false;
+    environment.server.collaboratorEdit(INDEX_FILE, WORKSPACE, collaboratorC);
+    const sentBeforeReopen = environment.server.sentMessages.length;
+
+    const reopenedHost = new DocumentHost();
+    const reopenedSubscribe = subscribeHostAndServer(reopenedHost, environment.server, environment.indexedDB);
+    try {
+      reopenedHost.open(INDEX_FILE, WORKSPACE);
+      await waitForState(
+        () => reopenedHost.current(INDEX_FILE, WORKSPACE)?.replacement !== undefined,
+        reopenedSubscribe,
+        'reopen offered offline B against server-only C',
+      );
+      const firstPrompt = currentDocument(reopenedHost, INDEX_FILE, WORKSPACE);
+      assert.deepEqual(firstPrompt.replacement, { localSource: serverBaselineB, serverSource: collaboratorC });
+      assert.equal(firstPrompt.draftSource(), serverBaselineB);
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), collaboratorC);
+      assert.deepEqual(
+        environment.server.sentMessages.slice(sentBeforeReopen).filter((entry) => entry.message['type'] === 'update'),
+        [],
+        'Offline undo B must not be uploaded before decision',
+      );
+
+      // Fail local storage deletion during Load latest: B must stay blocked and never leak on retry.
+      environment.indexedDB.failDelete(storageName, new Error('Delete blocked'));
+      firstPrompt.resolveReplacedDraft('latest');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(environment.indexedDB.hasDatabase(storageName), true);
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), collaboratorC);
+
+      // Clear delete failure and choose Load latest: wipes B without uploading it, then presents preserved backup A vs C.
+      environment.indexedDB.failDelete(storageName, undefined);
+      firstPrompt.resolveReplacedDraft('latest');
+      await waitForState(
+        () => {
+          const active = reopenedHost.current(INDEX_FILE, WORKSPACE);
+          return (
+            active !== undefined &&
+            active !== firstPrompt &&
+            active.status === 'Needs attention' &&
+            active.replacement?.localSource === restoredDraftA &&
+            active.replacement.serverSource === collaboratorC
+          );
+        },
+        reopenedSubscribe,
+        'after discarding offline B, preserved backup A was presented against C',
+      );
+      assert.deepEqual(
+        environment.server.sentMessages.slice(sentBeforeReopen).filter((entry) => entry.message['type'] === 'update'),
+        [],
+        'Discarding offline B must never send B to the server',
+      );
+      const secondPrompt = currentDocument(reopenedHost, INDEX_FILE, WORKSPACE);
+      assert.equal(secondPrompt.draftSource(), restoredDraftA);
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), collaboratorC);
+
+      // Explicitly choosing Keep on the second prompt restores A onto C and retires all backups.
+      secondPrompt.resolveReplacedDraft('keep');
+      await waitForState(
+        () => {
+          const active = reopenedHost.current(INDEX_FILE, WORKSPACE);
+          return (
+            active !== undefined &&
+            active !== secondPrompt &&
+            active.status === 'Saved' &&
+            active.text.toString() === restoredDraftA &&
+            environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName) === undefined
+          );
+        },
+        reopenedSubscribe,
+        'second prompt Keep restored A onto C and retired backup',
       );
       assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), restoredDraftA);
     } finally {

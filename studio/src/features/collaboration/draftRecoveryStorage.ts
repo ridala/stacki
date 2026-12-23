@@ -6,7 +6,7 @@
 import * as Y from 'yjs';
 import { record } from '../../shared/validation';
 import { parseWorkspaceId } from '../../shared/workspaceIdentity';
-import { decideReplacedDraft, parseConfirmedDigest } from './draftReplacement';
+import { decideReplacedDraft, parseConfirmedDigest, sourceDigest } from './draftReplacement';
 
 export const DRAFT_RECOVERY_DATABASE = 'astro-studio:draft-recovery';
 export const DRAFT_RECOVERY_STORE = 'backups';
@@ -17,8 +17,8 @@ const STORAGE_NAME_CHARS_MAX = 1000;
 const FILE_CHARS_MAX = 500;
 const EPOCH_CHARS_MAX = 100;
 
-/** A kept replaced draft persisted outside the page's y-indexeddb database while resetting storage. */
-export interface DraftRecoveryBackup {
+/** A single preserved draft entry stored inside the durable recovery database. */
+export interface DraftRecoveryBackupEntry {
   readonly version: 1;
   readonly id: string;
   readonly storageName: string;
@@ -27,6 +27,13 @@ export interface DraftRecoveryBackup {
   readonly source: string;
   readonly replacedEpoch: string;
   readonly serverSourceDigest: string;
+  readonly requireConfirmation?: true;
+}
+
+/** A kept replaced draft persisted outside the page's y-indexeddb database while resetting storage. */
+export interface DraftRecoveryBackup extends DraftRecoveryBackupEntry {
+  /** Additional independently preserved drafts waiting for explicit resolution after this backup is resolved. */
+  readonly additionalBackups?: readonly DraftRecoveryBackupEntry[];
 }
 
 export interface BackupRecoveryInput {
@@ -50,13 +57,71 @@ export type BackupRecoveryDecision =
 
 export interface ReplacedDraftWithBackupInput {
   readonly localSource: string;
-  readonly backupSource: string | undefined;
+  readonly localEpoch: string;
+  readonly backup: DraftRecoveryBackup | undefined;
   readonly serverSource: string;
   readonly confirmedDigest: string | undefined;
 }
 
 /** What a browser does on an epoch mismatch when a pending recovery backup may also exist. */
-export type ReplacedDraftWithBackupDecision = { readonly kind: 'adopt' } | { readonly kind: 'ask'; readonly localSource: string };
+export type ReplacedDraftWithBackupDecision =
+  | { readonly kind: 'adopt' }
+  | { readonly kind: 'ask'; readonly localSource: string; readonly additionalBackups: readonly DraftRecoveryBackupEntry[] };
+
+export interface SameEpochRecoveryInput {
+  readonly pendingKind: 'restore' | 'ask' | 'keep-waiting';
+  readonly backup: DraftRecoveryBackup;
+  readonly hadLocalEpoch: boolean;
+  readonly localSource: string;
+  readonly serverSource: string;
+  readonly serverCoversLocal: boolean;
+}
+
+/** What a browser does on a same-epoch sync when a durable recovery backup is still pending. */
+export type SameEpochRecoveryDecision =
+  | { readonly kind: 'proceed' }
+  | { readonly kind: 'restore'; readonly backup: DraftRecoveryBackup }
+  | { readonly kind: 'retire'; readonly backup: DraftRecoveryBackup }
+  | {
+      readonly kind: 'ask';
+      readonly localSource: string;
+      readonly serverSource: string;
+      readonly backup: DraftRecoveryBackup;
+      readonly additionalBackups: readonly DraftRecoveryBackupEntry[];
+      /** True when normal storage holds unsent local Yjs changes that "Load the latest" must wipe rather than keep. */
+      readonly resetStorageOnLatest: boolean;
+    };
+
+/** Returns a flat leaf backup entry marked for explicit confirmation before it can ever overwrite server text. */
+export function asConfirmationBackupEntry(entry: DraftRecoveryBackupEntry): DraftRecoveryBackupEntry {
+  return {
+    version: 1,
+    id: entry.id,
+    storageName: entry.storageName,
+    file: entry.file,
+    workspaceId: entry.workspaceId,
+    source: entry.source,
+    replacedEpoch: entry.replacedEpoch,
+    serverSourceDigest: entry.serverSourceDigest,
+    requireConfirmation: true,
+  };
+}
+
+/** Builds a backup record carrying deduplicated additional unseen drafts marked for explicit confirmation. */
+export function buildDraftRecoveryBackup(primary: DraftRecoveryBackupEntry, additional: readonly DraftRecoveryBackupEntry[]): DraftRecoveryBackup {
+  const base = stripAdditionalBackups(primary);
+  const filtered = filterBackupEntriesExcluding(additional, [base.source]).map(asConfirmationBackupEntry);
+  if (filtered.length === 0) {
+    return base;
+  }
+  return { ...base, additionalBackups: filtered };
+}
+
+/** Collects every distinct leaf backup entry from `backup` whose source is not listed in `excludedSources`. */
+export function collectDistinctBackupEntries(backup: DraftRecoveryBackup, excludedSources: readonly string[]): readonly DraftRecoveryBackupEntry[] {
+  const allEntries: readonly DraftRecoveryBackupEntry[] = [stripAdditionalBackups(backup), ...(backup.additionalBackups ?? [])];
+  return filterBackupEntriesExcluding(allEntries, excludedSources);
+}
 
 /** Validates a backup record read back from IndexedDB; anything malformed counts as absent. */
 export function parseDraftRecoveryBackup(input: unknown): DraftRecoveryBackup | undefined {
@@ -66,41 +131,41 @@ export function parseDraftRecoveryBackup(input: unknown): DraftRecoveryBackup | 
   } catch {
     return undefined;
   }
-  if (entry['version'] !== 1) {
+  const base = parseDraftRecoveryBackupEntryRecord(entry);
+  if (base === undefined) {
     return undefined;
   }
-  const id = parseBoundedString(entry['id'], BACKUP_ID_CHARS_MAX);
-  const storageName = parseBoundedString(entry['storageName'], STORAGE_NAME_CHARS_MAX);
-  const file = parseBoundedString(entry['file'], FILE_CHARS_MAX);
-  const replacedEpoch = parseBoundedString(entry['replacedEpoch'], EPOCH_CHARS_MAX);
-  const serverSourceDigest = parseConfirmedDigest(entry['serverSourceDigest']);
-  const source = entry['source'];
-  if (
-    id === undefined ||
-    storageName === undefined ||
-    file === undefined ||
-    replacedEpoch === undefined ||
-    serverSourceDigest === undefined ||
-    typeof source !== 'string'
-  ) {
+  const additionalRaw = entry['additionalBackups'];
+  if (additionalRaw === undefined) {
+    return base;
+  }
+  if (!Array.isArray(additionalRaw)) {
     return undefined;
   }
-  let workspaceId: string | undefined;
-  try {
-    workspaceId = parseWorkspaceId(entry['workspaceId']);
-  } catch {
-    return undefined;
+  const additionalBackups: DraftRecoveryBackupEntry[] = [];
+  for (let index = 0; index < additionalRaw.length; index++) {
+    let nestedRecord: Record<string, unknown>;
+    try {
+      nestedRecord = record(additionalRaw[index]);
+    } catch {
+      return undefined;
+    }
+    if (nestedRecord['additionalBackups'] !== undefined) {
+      return undefined;
+    }
+    const parsed = parseDraftRecoveryBackupEntryRecord(nestedRecord);
+    if (parsed === undefined) {
+      return undefined;
+    }
+    if (parsed.storageName !== base.storageName || parsed.file !== base.file || parsed.workspaceId !== base.workspaceId) {
+      return undefined;
+    }
+    additionalBackups.push(parsed);
   }
-  return {
-    version: 1,
-    id,
-    storageName,
-    file,
-    workspaceId,
-    source,
-    replacedEpoch,
-    serverSourceDigest,
-  };
+  if (additionalBackups.length === 0) {
+    return base;
+  }
+  return { ...base, additionalBackups };
 }
 
 /** Validates the restored-backup marker stored in a document's normal IndexedDB custom store. */
@@ -128,7 +193,7 @@ export function decideBackupRecovery(input: BackupRecoveryInput): BackupRecovery
     return { kind: 'retire', backupId: backup.id };
   }
   if (input.localEpoch === '' && input.localSource.length === 0) {
-    return { kind: 'restore', backup };
+    return backup.requireConfirmation === true ? { kind: 'ask', backup } : { kind: 'restore', backup };
   }
   if (input.localSource === backup.source) {
     if (input.localEpoch === '' || input.localEpoch === backup.replacedEpoch) {
@@ -145,11 +210,13 @@ export function decideBackupRecovery(input: BackupRecoveryInput): BackupRecovery
 
 /**
  * Decides whether an epoch-mismatched draft can be adopted automatically or must ask, without letting a stale
- * recovery backup mask a distinct current local edit (including an empty edit) or letting matching local text
- * silently discard a distinct pending backup.
+ * recovery backup mask a distinct current local edit (including an empty edit), without letting an unchanged server
+ * baseline from a refused restoration overwrite the unrecovered backup, and without silently discarding any unseen
+ * version in a three-way difference.
  */
 export function decideReplacedDraftWithBackup(input: ReplacedDraftWithBackupInput): ReplacedDraftWithBackupDecision {
-  if (input.backupSource === undefined) {
+  const { backup } = input;
+  if (backup === undefined) {
     const decision = decideReplacedDraft({
       localSource: input.localSource,
       serverSource: input.serverSource,
@@ -159,20 +226,136 @@ export function decideReplacedDraftWithBackup(input: ReplacedDraftWithBackupInpu
       case 'adopt':
         return { kind: 'adopt' };
       case 'ask':
-        return { kind: 'ask', localSource: input.localSource };
+        return { kind: 'ask', localSource: input.localSource, additionalBackups: [] };
       default: {
         const exhaustive: never = decision;
         return exhaustive;
       }
     }
   }
-  if (input.localSource !== input.serverSource) {
-    return { kind: 'ask', localSource: input.localSource };
+
+  const backupCandidates = collectDistinctBackupEntries(backup, [input.serverSource]);
+  const localMatchesServer = input.localSource === input.serverSource;
+  const localMatchesBackup = backupCandidates.some((entry) => entry.source === input.localSource);
+  // After a refused or unpersisted restoration over server baseline B, normal storage only holds B on the new epoch
+  // while the backup has never been confirmed on that epoch. Favor the unrecovered backup instead of treating B as a
+  // separate local edit, while still preserving B when the backup had already been confirmed (such as an offline undo).
+  const localIsUnchangedBackupBaseline =
+    input.localEpoch.length > 0 &&
+    input.localEpoch !== backup.replacedEpoch &&
+    sourceDigest(input.localSource) === backup.serverSourceDigest &&
+    input.confirmedDigest !== sourceDigest(backup.source);
+
+  if (!localMatchesServer && !localMatchesBackup && !localIsUnchangedBackupBaseline) {
+    return {
+      kind: 'ask',
+      localSource: input.localSource,
+      additionalBackups: backupCandidates.map(asConfirmationBackupEntry),
+    };
   }
-  if (input.backupSource !== input.serverSource) {
-    return { kind: 'ask', localSource: input.backupSource };
+
+  const firstBackup = backupCandidates[0];
+  if (firstBackup !== undefined) {
+    return {
+      kind: 'ask',
+      localSource: firstBackup.source,
+      additionalBackups: backupCandidates.slice(1).map(asConfirmationBackupEntry),
+    };
   }
+
   return { kind: 'adopt' };
+}
+
+/**
+ * Decides how a same-epoch sync reconciles server-only state, the normal local Yjs document, and a pending durable
+ * backup without merging unsent offline changes into "server" state or uploading local edits before the person chooses.
+ */
+export function decideSameEpochRecovery(input: SameEpochRecoveryInput): SameEpochRecoveryDecision {
+  const { backup } = input;
+  const distinctAdditional = filterBackupEntriesExcluding(backup.additionalBackups ?? [], [input.serverSource]);
+
+  if (input.pendingKind === 'keep-waiting') {
+    if (distinctAdditional.length === 0) {
+      return { kind: 'proceed' };
+    }
+    if (input.serverCoversLocal && input.serverSource === backup.source) {
+      return { kind: 'retire', backup };
+    }
+    if (!input.serverCoversLocal && input.localSource !== input.serverSource) {
+      const additionalAfterLocal = filterBackupEntriesExcluding(distinctAdditional, [input.localSource]).map(asConfirmationBackupEntry);
+      return {
+        kind: 'ask',
+        localSource: input.localSource,
+        serverSource: input.serverSource,
+        backup,
+        additionalBackups: additionalAfterLocal,
+        resetStorageOnLatest: true,
+      };
+    }
+    const nextBackup = distinctAdditional[0];
+    if (nextBackup !== undefined) {
+      return {
+        kind: 'ask',
+        localSource: nextBackup.source,
+        serverSource: input.serverSource,
+        backup,
+        additionalBackups: distinctAdditional.slice(1).map(asConfirmationBackupEntry),
+        resetStorageOnLatest: true,
+      };
+    }
+    return { kind: 'proceed' };
+  }
+
+  if (!input.hadLocalEpoch || input.serverCoversLocal) {
+    if (input.serverSource === backup.source) {
+      return { kind: 'retire', backup };
+    }
+    if (
+      !input.hadLocalEpoch &&
+      input.pendingKind === 'restore' &&
+      backup.requireConfirmation !== true &&
+      sourceDigest(input.serverSource) === backup.serverSourceDigest
+    ) {
+      return { kind: 'restore', backup };
+    }
+    return {
+      kind: 'ask',
+      localSource: backup.source,
+      serverSource: input.serverSource,
+      backup,
+      additionalBackups: filterBackupEntriesExcluding(distinctAdditional, [backup.source]).map(asConfirmationBackupEntry),
+      resetStorageOnLatest: false,
+    };
+  }
+
+  // Normal local storage holds unsent offline changes (hadLocalEpoch && !serverCoversLocal).
+  // Distinguish server-only state from local edits and preserve every unseen version until resolved.
+  const backupCandidates = collectDistinctBackupEntries(backup, [input.serverSource]);
+  if (input.localSource !== input.serverSource) {
+    const additionalAfterLocal = filterBackupEntriesExcluding(backupCandidates, [input.localSource]).map(asConfirmationBackupEntry);
+    return {
+      kind: 'ask',
+      localSource: input.localSource,
+      serverSource: input.serverSource,
+      backup,
+      additionalBackups: additionalAfterLocal,
+      resetStorageOnLatest: true,
+    };
+  }
+
+  const firstBackup = backupCandidates[0];
+  if (firstBackup !== undefined) {
+    return {
+      kind: 'ask',
+      localSource: firstBackup.source,
+      serverSource: input.serverSource,
+      backup,
+      additionalBackups: backupCandidates.slice(1).map(asConfirmationBackupEntry),
+      resetStorageOnLatest: true,
+    };
+  }
+
+  return { kind: 'retire', backup };
 }
 
 /** True when every client clock in `required` has been reached in `persisted` (monotonic even after newer edits). */
@@ -243,12 +426,14 @@ export async function readDraftRecoveryBackup(storageName: string): Promise<Draf
 }
 
 /**
- * Deletes the durable backup for `storageName`. When `expectedId` is supplied, deletion occurs only if the stored
- * record still carries that id, so a stale cleanup callback can never erase a newer recovery backup.
+ * Deletes the durable backup for `storageName`. When `expectedId` is supplied, retirement occurs only if the stored
+ * record still carries that id, so a stale cleanup callback can never erase a newer recovery backup. If the retired
+ * record preserved additional unseen drafts, the next draft is promoted atomically in the same transaction and returned.
  */
-export async function deleteDraftRecoveryBackup(storageName: string, expectedId?: string): Promise<void> {
+export async function deleteDraftRecoveryBackup(storageName: string, expectedId?: string): Promise<DraftRecoveryBackup | undefined> {
   const database = await openRecoveryDatabase();
   try {
+    let promoted: DraftRecoveryBackup | undefined;
     await runTransaction(database, DRAFT_RECOVERY_STORE, 'readwrite', (store) => {
       if (expectedId === undefined) {
         store.delete(storageName);
@@ -259,10 +444,16 @@ export async function deleteDraftRecoveryBackup(storageName: string, expectedId?
         const raw: unknown = readRequest.result;
         const existing = parseDraftRecoveryBackup(raw);
         if (existing !== undefined && existing.id === expectedId) {
-          store.delete(storageName);
+          promoted = promoteNextBackup(existing);
+          if (promoted === undefined) {
+            store.delete(storageName);
+          } else {
+            store.put(promoted, storageName);
+          }
         }
       };
     });
+    return promoted;
   } finally {
     database.close();
   }
@@ -324,6 +515,112 @@ export async function writeRestoredBackupId(database: IDBDatabase, backupId: str
   } catch {
     return false;
   }
+}
+
+function parseDraftRecoveryBackupEntryRecord(entry: Readonly<Record<string, unknown>>): DraftRecoveryBackupEntry | undefined {
+  if (entry['version'] !== 1) {
+    return undefined;
+  }
+  const id = parseBoundedString(entry['id'], BACKUP_ID_CHARS_MAX);
+  const storageName = parseBoundedString(entry['storageName'], STORAGE_NAME_CHARS_MAX);
+  const file = parseBoundedString(entry['file'], FILE_CHARS_MAX);
+  const replacedEpoch = parseBoundedString(entry['replacedEpoch'], EPOCH_CHARS_MAX);
+  const serverSourceDigest = parseConfirmedDigest(entry['serverSourceDigest']);
+  const source = entry['source'];
+  const requireConfirmation = entry['requireConfirmation'];
+  if (
+    id === undefined ||
+    storageName === undefined ||
+    file === undefined ||
+    replacedEpoch === undefined ||
+    serverSourceDigest === undefined ||
+    typeof source !== 'string'
+  ) {
+    return undefined;
+  }
+  if (requireConfirmation !== undefined && requireConfirmation !== true) {
+    return undefined;
+  }
+  let workspaceId: string | undefined;
+  try {
+    workspaceId = parseWorkspaceId(entry['workspaceId']);
+  } catch {
+    return undefined;
+  }
+  if (requireConfirmation === true) {
+    return {
+      version: 1,
+      id,
+      storageName,
+      file,
+      workspaceId,
+      source,
+      replacedEpoch,
+      serverSourceDigest,
+      requireConfirmation: true,
+    };
+  }
+  return {
+    version: 1,
+    id,
+    storageName,
+    file,
+    workspaceId,
+    source,
+    replacedEpoch,
+    serverSourceDigest,
+  };
+}
+
+function stripAdditionalBackups(entry: DraftRecoveryBackupEntry): DraftRecoveryBackupEntry {
+  if (entry.requireConfirmation === true) {
+    return {
+      version: 1,
+      id: entry.id,
+      storageName: entry.storageName,
+      file: entry.file,
+      workspaceId: entry.workspaceId,
+      source: entry.source,
+      replacedEpoch: entry.replacedEpoch,
+      serverSourceDigest: entry.serverSourceDigest,
+      requireConfirmation: true,
+    };
+  }
+  return {
+    version: 1,
+    id: entry.id,
+    storageName: entry.storageName,
+    file: entry.file,
+    workspaceId: entry.workspaceId,
+    source: entry.source,
+    replacedEpoch: entry.replacedEpoch,
+    serverSourceDigest: entry.serverSourceDigest,
+  };
+}
+
+function filterBackupEntriesExcluding(entries: readonly DraftRecoveryBackupEntry[], excludedSources: readonly string[]): readonly DraftRecoveryBackupEntry[] {
+  const seen = new Set<string>(excludedSources);
+  const kept: DraftRecoveryBackupEntry[] = [];
+  for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index];
+    if (entry !== undefined && !seen.has(entry.source)) {
+      seen.add(entry.source);
+      kept.push(stripAdditionalBackups(entry));
+    }
+  }
+  return kept;
+}
+
+function promoteNextBackup(backup: DraftRecoveryBackup): DraftRecoveryBackup | undefined {
+  const additional = backup.additionalBackups;
+  if (additional === undefined || additional.length === 0) {
+    return undefined;
+  }
+  const next = additional[0];
+  if (next === undefined) {
+    return undefined;
+  }
+  return buildDraftRecoveryBackup(asConfirmationBackupEntry(next), additional.slice(1));
 }
 
 function parseBoundedString(value: unknown, maximum: number): string | undefined {
