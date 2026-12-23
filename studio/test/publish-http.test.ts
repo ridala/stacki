@@ -1,6 +1,6 @@
 // Goal: publish jobs return promptly, reject duplicate work, and keep Git workspace leases sound across follow checkouts.
 // Method: block the repository boundary and drive real Git workspace fixtures through HTTP without external services.
-import { ok } from '../vendor/stacki/shared/core/result';
+import { err, ok } from '../vendor/stacki/shared/core/result';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -343,7 +343,7 @@ test('review publish through HTTP follows incoming GitHub changes without reject
         return ok({
           sha: 'c'.repeat(40),
           branch: reviewBranch(parent, source.tree),
-          url: 'https://example.test/pull/1',
+          url: 'https://github.com/owner/site/pull/1',
         });
       },
     },
@@ -357,6 +357,7 @@ test('review publish through HTTP follows incoming GitHub changes without reject
   await waitForTerminalPublish(harness.publisher, started.id);
   const final = parsePublishState(await (await fetch(harness.url)).json());
   assert.equal(final.kind, 'review-open');
+  assert.equal(final.url, 'https://github.com/owner/site/pull/1');
   assert.equal(reviews, 1);
   assert.equal(reviewParent, incoming);
   assert.equal(reviewBehind, 'refused');
@@ -444,7 +445,11 @@ test('an unrelated workspace move before review snapshot rejects cleanly without
       async acceptBase() {},
       async review() {
         reviews++;
-        return ok({ sha: 'e'.repeat(40), branch: 'stacki/review-e', url: 'https://example.test/pull/2' });
+        return ok({
+          sha: 'e'.repeat(40),
+          branch: reviewBranch('e'.repeat(40), 'f'.repeat(40)),
+          url: 'https://github.com/owner/site/pull/2',
+        });
       },
     },
     follow: async (runDefault) => {
@@ -474,5 +479,150 @@ test('an unrelated workspace move before review snapshot rejects cleanly without
     assert.equal(reviews, 0);
   } finally {
     releaseAfterMove();
+  }
+});
+
+test('a single HTTP publish job renews its lease again across a github_changed retry', async (context) => {
+  let attempts = 0;
+  let cleanupRuns = 0;
+  const committedParents: string[] = [];
+  const committedPages: Record<string, string>[] = [];
+  let firstFollowIdentity = '';
+  let secondRemote = '';
+  let advanceBetweenAttempts = async (): Promise<void> => {};
+  let runCleanup = async (): Promise<{ readonly warning?: string }> => ({});
+  const harness = await gitPublishHarness(context, {
+    repository: {
+      async commit(source, parent) {
+        attempts++;
+        committedParents.push(parent);
+        const pages: Record<string, string> = {};
+        for (const file of ['src/pages/index.astro', 'src/pages/about.astro', 'src/pages/contact.astro', 'src/pages/faq.astro']) {
+          const entry = source.files.find((item) => item.path === file);
+          if (entry) {
+            pages[file] = published(await publishGit(source.git, ['cat-file', 'blob', `${source.tree}:${file}`]));
+          }
+        }
+        committedPages.push(pages);
+        if (attempts === 1) {
+          await advanceBetweenAttempts();
+          return err({ code: 'github_changed', message: 'GitHub changed during publish' });
+        }
+        return ok({ sha: 'f'.repeat(40), url: 'https://example.test/commit/retry' });
+      },
+      async incoming() {
+        throw new Error('Unexpected sync');
+      },
+      async acceptBase() {},
+    },
+    cleanup: () => runCleanup(),
+  });
+  advanceBetweenAttempts = async () => {
+    firstFollowIdentity = (await readWorkspaceId(harness.setup.root)) ?? '';
+    secondRemote = await harness.push('src/pages/faq.astro', '<h1>FAQ</h1>');
+  };
+  runCleanup = () =>
+    harness.rooms.coordinator.run(async () => {
+      cleanupRuns++;
+      return {};
+    });
+
+  const firstRemote = await harness.push('src/pages/contact.astro', '<h1>Contact</h1>');
+  const initialIdentity = (await readWorkspaceId(harness.setup.root)) ?? '';
+  const startResponse = await fetch(harness.url, {
+    method: 'POST',
+    headers: { 'x-studio-workspace': initialIdentity },
+  });
+  assert.equal(startResponse.status, 202);
+  const started = parsePublishState(await startResponse.json());
+  assert.equal(started.kind, 'building');
+  await waitForTerminalPublish(harness.publisher, started.id);
+  const final = parsePublishState(await (await fetch(harness.url)).json());
+  assert.equal(final.kind, 'committed');
+  assert.equal(final.id, started.id);
+  assert.equal(final.cleanupWarning, undefined);
+  assert.equal(attempts, 2);
+  assert.equal(cleanupRuns, 1);
+  assert.deepEqual(committedParents, [firstRemote, secondRemote]);
+  assert.deepEqual(committedPages[0], {
+    'src/pages/index.astro': '<h1>Changed</h1>',
+    'src/pages/about.astro': '<h1>Draft</h1>',
+    'src/pages/contact.astro': '<h1>Contact</h1>',
+  });
+  assert.deepEqual(committedPages[1], {
+    'src/pages/index.astro': '<h1>Changed</h1>',
+    'src/pages/about.astro': '<h1>Draft</h1>',
+    'src/pages/contact.astro': '<h1>Contact</h1>',
+    'src/pages/faq.astro': '<h1>FAQ</h1>',
+  });
+  const finalIdentity = (await readWorkspaceId(harness.setup.root)) ?? '';
+  assert.match(firstFollowIdentity, /^git-/);
+  assert.match(finalIdentity, /^git-/);
+  assert.notEqual(firstFollowIdentity, initialIdentity);
+  assert.notEqual(finalIdentity, firstFollowIdentity);
+
+  // Both the pre-publish identity and the intermediate follow identity from attempt one are rejected at the HTTP boundary.
+  for (const staleIdentity of [initialIdentity, firstFollowIdentity]) {
+    const staleResponse = await fetch(harness.url, {
+      method: 'POST',
+      headers: { 'x-studio-workspace': staleIdentity },
+    });
+    assert.equal(staleResponse.status, 400);
+  }
+  assert.equal(attempts, 2);
+});
+
+test('an unrelated workspace move before a github_changed retry rejects cleanly', async (context) => {
+  let attempts = 0;
+  let cleanupRuns = 0;
+  let signalCommitWaiting = () => {};
+  const commitWaitingGate = new Promise<void>((resolve) => {
+    signalCommitWaiting = resolve;
+  });
+  let releaseCommit = () => {};
+  const commitReleaseGate = new Promise<void>((resolve) => {
+    releaseCommit = resolve;
+  });
+  const harness = await gitPublishHarness(context, {
+    repository: {
+      async commit() {
+        attempts++;
+        signalCommitWaiting();
+        await commitReleaseGate;
+        return err({ code: 'github_changed', message: 'GitHub changed during publish' });
+      },
+      async incoming() {
+        throw new Error('Unexpected sync');
+      },
+      async acceptBase() {},
+    },
+    cleanup: async () => {
+      cleanupRuns++;
+      return {};
+    },
+  });
+
+  await harness.push('src/pages/contact.astro', '<h1>Contact</h1>');
+  try {
+    const startResponse = await fetch(harness.url, { method: 'POST' });
+    assert.equal(startResponse.status, 202);
+    const started = parsePublishState(await startResponse.json());
+    assert.equal(started.kind, 'building');
+
+    await commitWaitingGate;
+    await harness.push('src/pages/faq.astro', '<h1>FAQ</h1>');
+    await lockedGitWorkspace(harness.setup.root, harness.setup.workspace, harness.rooms, async (state) =>
+      applyGitWorkspaceChange(state, harness.rooms, await switchGitWorkspace(state, { branch: 'other', create: true })),
+    );
+
+    releaseCommit();
+    await waitForTerminalPublish(harness.publisher, started.id);
+    const final = parsePublishState(await (await fetch(harness.url)).json());
+    assert.equal(final.kind, 'failed');
+    assert.equal(final.messageRef?.key, 'git.studio.sharedBranchChangedSave');
+    assert.equal(attempts, 1);
+    assert.equal(cleanupRuns, 0);
+  } finally {
+    releaseCommit();
   }
 });
