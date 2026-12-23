@@ -122,8 +122,11 @@ class FakeKeyCursor {
 
 class FakeObjectStore {
   constructor(
+    private readonly databaseName: string,
+    private readonly storeName: string,
     private readonly stored: StoredObjectStore,
     private readonly transaction: FakeTransaction,
+    private readonly host: FakeIndexedDB,
   ) {}
 
   get(key: IDBValidKey): FakeRequest<unknown> {
@@ -135,30 +138,42 @@ class FakeObjectStore {
 
   put(value: unknown, key?: IDBValidKey): FakeRequest<IDBValidKey> {
     return this.transaction.run(() => {
+      this.host.checkStoreWrite(this.databaseName, this.storeName);
       const targetKey = key === undefined ? this.allocateKey() : key;
+      if (this.host.isStoreWriteDropped(this.databaseName, this.storeName)) {
+        return targetKey;
+      }
       this.stored.entries.set(targetKey, structuredClone(value));
+      this.host.notify();
       return targetKey;
     });
   }
 
   add(value: unknown, key?: IDBValidKey): FakeRequest<IDBValidKey> {
     return this.transaction.run(() => {
+      this.host.checkStoreWrite(this.databaseName, this.storeName);
       const targetKey = key === undefined ? this.allocateKey() : key;
+      if (this.host.isStoreWriteDropped(this.databaseName, this.storeName)) {
+        return targetKey;
+      }
       if (this.stored.entries.has(targetKey)) {
         throw new Error('Key already exists');
       }
       this.stored.entries.set(targetKey, structuredClone(value));
+      this.host.notify();
       return targetKey;
     });
   }
 
   delete(query: IDBValidKey | KeyRangeLike): FakeRequest<undefined> {
     return this.transaction.run(() => {
+      this.host.checkStoreDelete(this.databaseName, this.storeName);
       for (const key of [...this.stored.entries.keys()]) {
         if (keyInRange(key, query)) {
           this.stored.entries.delete(key);
         }
       }
+      this.host.notify();
       return undefined;
     });
   }
@@ -214,14 +229,17 @@ class FakeTransaction {
   private finished = false;
   private completionScheduled = false;
 
-  constructor(private readonly database: StoredDatabase) {}
+  constructor(
+    private readonly database: StoredDatabase,
+    private readonly host: FakeIndexedDB,
+  ) {}
 
   objectStore(name: string): FakeObjectStore {
     const store = this.database.stores.get(name);
     if (store === undefined) {
       throw new Error(`Object store not found: ${name}`);
     }
-    return new FakeObjectStore(store, this);
+    return new FakeObjectStore(this.database.name, name, store, this, this.host);
   }
 
   abort(): void {
@@ -282,7 +300,10 @@ class FakeDatabase {
   onversionchange: (() => void) | null = null;
   private closed = false;
 
-  constructor(private readonly stored: StoredDatabase) {}
+  constructor(
+    private readonly stored: StoredDatabase,
+    private readonly host: FakeIndexedDB,
+  ) {}
 
   get objectStoreNames(): { contains(name: string): boolean } {
     return {
@@ -297,7 +318,7 @@ class FakeDatabase {
       entries: new Map(),
     };
     this.stored.stores.set(name, store);
-    return new FakeObjectStore(store, new FakeTransaction(this.stored));
+    return new FakeObjectStore(this.stored.name, name, store, new FakeTransaction(this.stored, this.host), this.host);
   }
 
   transaction(storeNames: string | readonly string[], _mode?: IDBTransactionMode): FakeTransaction {
@@ -310,7 +331,7 @@ class FakeDatabase {
         throw new Error(`Object store not found: ${name}`);
       }
     }
-    return new FakeTransaction(this.stored);
+    return new FakeTransaction(this.stored, this.host);
   }
 
   close(): void {
@@ -318,12 +339,30 @@ class FakeDatabase {
   }
 }
 
+interface DeleteGate {
+  readonly onStart: () => void;
+  readonly wait: Promise<void>;
+}
+
 export class FakeIndexedDB {
   private readonly databases = new Map<string, StoredDatabase>();
+  private readonly openFailures = new Map<string, Error>();
+  private readonly deleteFailures = new Map<string, Error>();
+  private readonly deleteGates = new Map<string, DeleteGate>();
+  private readonly writeFailures = new Map<string, Error>();
+  private readonly droppedWrites = new Set<string>();
+  private readonly deleteStoreFailures = new Map<string, Error>();
+  private readonly listeners = new Set<() => void>();
 
   open(name: string, version?: number): FakeRequest<FakeDatabase> {
     const request = new FakeRequest<FakeDatabase>();
     queueMicrotask(() => {
+      const failure = this.openFailures.get(name);
+      if (failure !== undefined) {
+        request.error = failure;
+        request.onerror?.({ target: request });
+        return;
+      }
       const existing = this.databases.get(name);
       const needsUpgrade = existing === undefined || (version !== undefined && version > existing.version);
       const stored: StoredDatabase = existing ?? { name, version: version ?? 1, stores: new Map() };
@@ -332,7 +371,7 @@ export class FakeIndexedDB {
       } else if (version !== undefined && version > existing.version) {
         existing.version = version;
       }
-      const connection = new FakeDatabase(stored);
+      const connection = new FakeDatabase(stored, this);
       request.result = connection;
       if (needsUpgrade) {
         request.onupgradeneeded?.({ target: request });
@@ -344,10 +383,28 @@ export class FakeIndexedDB {
 
   deleteDatabase(name: string): FakeRequest<undefined> {
     const request = new FakeRequest<undefined>();
-    queueMicrotask(() => {
+    const finish = () => {
+      const failure = this.deleteFailures.get(name);
+      if (failure !== undefined) {
+        request.error = failure;
+        request.onerror?.({ target: request });
+        this.notify();
+        return;
+      }
       this.databases.delete(name);
       request.result = undefined;
       request.onsuccess?.({ target: request });
+      this.notify();
+    };
+    queueMicrotask(() => {
+      const gate = this.deleteGates.get(name);
+      if (gate !== undefined) {
+        this.deleteGates.delete(name);
+        gate.onStart();
+        void gate.wait.then(finish);
+        return;
+      }
+      finish();
     });
     return request;
   }
@@ -355,6 +412,117 @@ export class FakeIndexedDB {
   hasDatabase(name: string): boolean {
     return this.databases.has(name);
   }
+
+  failOpen(databaseName: string, error: Error | undefined): void {
+    if (error === undefined) {
+      this.openFailures.delete(databaseName);
+    } else {
+      this.openFailures.set(databaseName, error);
+    }
+  }
+
+  failDelete(databaseName: string, error: Error | undefined): void {
+    if (error === undefined) {
+      this.deleteFailures.delete(databaseName);
+    } else {
+      this.deleteFailures.set(databaseName, error);
+    }
+  }
+
+  pauseDelete(databaseName: string): { readonly started: Promise<void>; release(): void } {
+    let onStart = () => {};
+    const started = new Promise<void>((resolve) => {
+      onStart = resolve;
+    });
+    let release = () => {};
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.deleteGates.set(databaseName, { onStart, wait });
+    return { started, release };
+  }
+
+  failStoreWrite(databaseName: string, storeName: string, error: Error | undefined): void {
+    const key = storeFaultKey(databaseName, storeName);
+    if (error === undefined) {
+      this.writeFailures.delete(key);
+    } else {
+      this.writeFailures.set(key, error);
+    }
+  }
+
+  dropStoreWrites(databaseName: string, storeName: string, dropped: boolean): void {
+    const key = storeFaultKey(databaseName, storeName);
+    if (dropped) {
+      this.droppedWrites.add(key);
+    } else {
+      this.droppedWrites.delete(key);
+    }
+  }
+
+  isStoreWriteDropped(databaseName: string, storeName: string): boolean {
+    return this.droppedWrites.has(storeFaultKey(databaseName, storeName));
+  }
+
+  failStoreDelete(databaseName: string, storeName: string, error: Error | undefined): void {
+    const key = storeFaultKey(databaseName, storeName);
+    if (error === undefined) {
+      this.deleteStoreFailures.delete(key);
+    } else {
+      this.deleteStoreFailures.set(key, error);
+    }
+  }
+
+  checkStoreWrite(databaseName: string, storeName: string): void {
+    const failure = this.writeFailures.get(storeFaultKey(databaseName, storeName));
+    if (failure !== undefined) {
+      throw failure;
+    }
+  }
+
+  checkStoreDelete(databaseName: string, storeName: string): void {
+    const failure = this.deleteStoreFailures.get(storeFaultKey(databaseName, storeName));
+    if (failure !== undefined) {
+      throw failure;
+    }
+  }
+
+  readStoreValue(databaseName: string, storeName: string, key: IDBValidKey): unknown {
+    const value = this.databases.get(databaseName)?.stores.get(storeName)?.entries.get(key);
+    return value === undefined ? undefined : structuredClone(value);
+  }
+
+  writeStoreValue(databaseName: string, storeName: string, key: IDBValidKey, value: unknown): void {
+    let database = this.databases.get(databaseName);
+    if (database === undefined) {
+      database = { name: databaseName, version: 1, stores: new Map() };
+      this.databases.set(databaseName, database);
+    }
+    let store = database.stores.get(storeName);
+    if (store === undefined) {
+      store = { autoIncrement: false, nextKey: 1, entries: new Map() };
+      database.stores.set(storeName, store);
+    }
+    store.entries.set(key, structuredClone(value));
+    this.notify();
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  notify(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+}
+
+function storeFaultKey(databaseName: string, storeName: string): string {
+  return `${databaseName}::${storeName}`;
 }
 
 class FakeCloseEvent extends Event {
@@ -565,6 +733,7 @@ export interface BrowserEnvironment {
   readonly localStorage: Storage;
   readonly sessionStorage: Storage;
   readonly origin: string;
+  setOrigin(nextOrigin: string): void;
   restore(): void;
 }
 
@@ -605,7 +774,16 @@ export function installBrowserEnvironment(origin = 'http://localhost:4321'): Bro
     server,
     localStorage,
     sessionStorage,
-    origin: parsed.origin,
+    get origin() {
+      return location.origin;
+    },
+    setOrigin(nextOrigin: string) {
+      const next = new URL(nextOrigin);
+      location.origin = next.origin;
+      location.protocol = next.protocol;
+      location.host = next.host;
+      location.href = next.href;
+    },
     restore() {
       server.destroy();
       for (const [name, descriptor] of saved) {
@@ -658,13 +836,15 @@ export function waitForState(predicate: () => boolean, subscribe: (listener: () 
   });
 }
 
-export function subscribeHostAndServer(host: DocumentHost, server: FakeSyncServer): (listener: () => void) => () => void {
+export function subscribeHostAndServer(host: DocumentHost, server: FakeSyncServer, indexedDB?: FakeIndexedDB): (listener: () => void) => () => void {
   return (listener) => {
     const stopHost = host.subscribe(listener);
     const stopServer = server.subscribe(listener);
+    const stopDatabase = indexedDB?.subscribe(listener);
     return () => {
       stopHost();
       stopServer();
+      stopDatabase?.();
     };
   };
 }
