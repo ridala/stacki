@@ -198,7 +198,7 @@ interface RefusalScenario {
   readonly expectedText: string;
 }
 
-function createTestEnvironment(secret: string | undefined = SECRET): TestWebhookEnvironment {
+function createTestEnvironment(secret: string | undefined): TestWebhookEnvironment {
   const requests: Request[] = [];
   const environment: GitHubWebhookEnvironment = {
     ...(secret === undefined ? {} : { GITHUB_WEBHOOK_SECRET: secret }),
@@ -444,7 +444,7 @@ test('valid smaller chunked delivery preserves exact bytes across split UTF-8 ch
   const bytes = pushBytes({ note: 'café 🚀 update' });
   // Split at 1-byte boundaries so every multi-byte UTF-8 sequence crosses chunk boundaries.
   const source = createChunkStream(splitBytes(bytes, 1));
-  const { environment, forwarded } = createTestEnvironment();
+  const { environment, forwarded } = createTestEnvironment(SECRET);
   const response = await handleGitHubWebhook(
     webhookRequest({
       headers: { 'x-github-event': 'push', 'x-hub-signature-256': signedBytes(bytes) },
@@ -463,7 +463,7 @@ test('valid smaller chunked delivery preserves exact bytes across split UTF-8 ch
 test('exact 1 MiB chunked delivery without Content-Length verifies signature and forwards push', async () => {
   const bytes = exactSizePushBytes(GITHUB_WEBHOOK_LIMITS.bodyBytesMax);
   const source = createChunkStream(splitBytes(bytes, CHUNK_SIZE_BYTES));
-  const { environment, forwarded } = createTestEnvironment();
+  const { environment, forwarded } = createTestEnvironment(SECRET);
   const response = await handleGitHubWebhook(
     webhookRequest({
       headers: { 'x-github-event': 'push', 'x-hub-signature-256': signedBytes(bytes) },
@@ -480,7 +480,7 @@ test('exact 1 MiB chunked delivery without Content-Length verifies signature and
 test('chunked oversize delivery without Content-Length stops and cancels on the first overflowing chunk', async () => {
   // 16 chunks of 64 KiB hit 1 MiB exactly; chunk 17 crosses the limit, leaving 83 chunks unread.
   const source = createRepeatingChunkStream(CHUNK_SIZE_BYTES, 100);
-  const { environment, forwarded } = createTestEnvironment();
+  const { environment, forwarded } = createTestEnvironment(SECRET);
   const response = await handleGitHubWebhook(
     webhookRequest({
       headers: { 'x-github-event': 'push', 'x-hub-signature-256': 'sha256=' + '0'.repeat(64) },
@@ -498,7 +498,7 @@ test('chunked oversize delivery without Content-Length stops and cancels on the 
 
 test('understated Content-Length still enforces the 1 MiB byte limit incrementally and cancels early', async () => {
   const source = createRepeatingChunkStream(CHUNK_SIZE_BYTES, 100);
-  const { environment, forwarded } = createTestEnvironment();
+  const { environment, forwarded } = createTestEnvironment(SECRET);
   const response = await handleGitHubWebhook(
     webhookRequest({
       headers: {
@@ -520,7 +520,7 @@ test('understated Content-Length still enforces the 1 MiB byte limit incremental
 test('declared oversize Content-Length rejects immediately without reading any stream chunks', async () => {
   for (const header of [String(GITHUB_WEBHOOK_LIMITS.bodyBytesMax + 1), '9007199254740993', '99999999999999999999']) {
     const source = createRepeatingChunkStream(CHUNK_SIZE_BYTES, 10);
-    const { environment, forwarded } = createTestEnvironment();
+    const { environment, forwarded } = createTestEnvironment(SECRET);
     const response = await handleGitHubWebhook(
       webhookRequest({
         headers: {
@@ -543,7 +543,7 @@ test('malformed Content-Length falls back to incremental streaming for both vali
   const validBytes = pushBytes();
   for (const header of ['abc', '-5', '10, 10', '']) {
     const validSource = createChunkStream(splitBytes(validBytes, 16));
-    const validEnvironment = createTestEnvironment();
+    const validEnvironment = createTestEnvironment(SECRET);
     const validResponse = await handleGitHubWebhook(
       webhookRequest({
         headers: {
@@ -559,7 +559,7 @@ test('malformed Content-Length falls back to incremental streaming for both vali
     assert.equal(validEnvironment.forwarded().length, 1);
 
     const oversizeSource = createRepeatingChunkStream(CHUNK_SIZE_BYTES, 40);
-    const oversizeEnvironment = createTestEnvironment();
+    const oversizeEnvironment = createTestEnvironment(SECRET);
     const oversizeResponse = await handleGitHubWebhook(
       webhookRequest({
         headers: {
@@ -628,7 +628,7 @@ test('stream errors return 400 without waking the container, including mid-body 
     },
   ];
   for (const scenario of cases) {
-    const { environment, forwarded } = createTestEnvironment();
+    const { environment, forwarded } = createTestEnvironment(SECRET);
     const response = await handleGitHubWebhook(
       webhookRequest({
         headers: { 'x-github-event': 'push', 'x-hub-signature-256': 'sha256=' + '0'.repeat(64) },
@@ -657,7 +657,7 @@ test('excessive empty chunks and locked streams are rejected with 400 without lo
     },
     { highWaterMark: 0 },
   );
-  const emptyEnvironment = createTestEnvironment();
+  const emptyEnvironment = createTestEnvironment(SECRET);
   const emptyResponse = await handleGitHubWebhook(
     webhookRequest({
       headers: { 'x-github-event': 'push', 'x-hub-signature-256': 'sha256=' + '0'.repeat(64) },
@@ -678,7 +678,7 @@ test('excessive empty chunks and locked streams are rejected with 400 without lo
   });
   const activeReader = lockedStream.getReader();
   try {
-    const lockedEnvironment = createTestEnvironment();
+    const lockedEnvironment = createTestEnvironment(SECRET);
     const lockedResponse = await handleGitHubWebhook(
       webhookRequest({
         headers: { 'x-github-event': 'push', 'x-hub-signature-256': 'sha256=' + '0'.repeat(64) },
@@ -696,7 +696,7 @@ test('excessive empty chunks and locked streams are rejected with 400 without lo
 
 test('exact 1 MiB body with bad signature returns 401 and empty null body preserves ping/push behavior', async () => {
   const exactBytes = exactSizePushBytes(GITHUB_WEBHOOK_LIMITS.bodyBytesMax);
-  const badSignatureEnvironment = createTestEnvironment();
+  const badSignatureEnvironment = createTestEnvironment(SECRET);
   const badSignatureResponse = await handleGitHubWebhook(
     webhookRequest({
       headers: { 'x-github-event': 'push', 'x-hub-signature-256': 'sha256=' + '0'.repeat(64) },
@@ -708,7 +708,7 @@ test('exact 1 MiB body with bad signature returns 401 and empty null body preser
   assert.equal(badSignatureEnvironment.forwarded().length, 0);
 
   const emptySignature = signedBytes(new Uint8Array(0));
-  const pingEnvironment = createTestEnvironment();
+  const pingEnvironment = createTestEnvironment(SECRET);
   const pingResponse = await handleGitHubWebhook(
     webhookRequest({
       headers: { 'x-github-event': 'ping', 'x-hub-signature-256': emptySignature },
@@ -719,7 +719,7 @@ test('exact 1 MiB body with bad signature returns 401 and empty null body preser
   assert.equal(pingResponse.status, 204);
   assert.equal(pingEnvironment.forwarded().length, 0);
 
-  const pushEnvironment = createTestEnvironment();
+  const pushEnvironment = createTestEnvironment(SECRET);
   const pushResponse = await handleGitHubWebhook(
     webhookRequest({
       headers: { 'x-github-event': 'push', 'x-hub-signature-256': emptySignature },
@@ -734,7 +734,7 @@ test('exact 1 MiB body with bad signature returns 401 and empty null body preser
 test('many 1-byte chunks across multiple buffer growths preserve exact bytes without retaining chunk arrays', async () => {
   const bytes = exactSizePushBytes(20_000);
   const source = createChunkStream(splitBytes(bytes, 1));
-  const { environment, forwarded } = createTestEnvironment();
+  const { environment, forwarded } = createTestEnvironment(SECRET);
   const response = await handleGitHubWebhook(
     webhookRequest({
       headers: { 'x-github-event': 'push', 'x-hub-signature-256': signedBytes(bytes) },
@@ -752,7 +752,7 @@ test('many 1-byte chunks across multiple buffer growths preserve exact bytes wit
 test('views into a large reused backing buffer are copied immediately instead of pinned or mutated', async () => {
   const bytes = exactSizePushBytes(9_000);
   const source = createReusedBackingStream(bytes, 128, CHUNK_SIZE_BYTES);
-  const { environment, forwarded } = createTestEnvironment();
+  const { environment, forwarded } = createTestEnvironment(SECRET);
   const response = await handleGitHubWebhook(
     webhookRequest({
       headers: { 'x-github-event': 'push', 'x-hub-signature-256': signedBytes(bytes) },
@@ -786,6 +786,8 @@ test('disabled webhook and unsupported method drain small bodies but stop early 
     // Small body with matching Content-Length is drained completely to preserve the Windows refusal workaround.
     const smallSource = createChunkStream(splitBytes(smallBytes, 16));
     const smallEnvironment = createTestEnvironment(scenario.secret);
+    assert.equal('GITHUB_WEBHOOK_SECRET' in smallEnvironment.environment, scenario.secret !== undefined, `${scenario.name}: secret presence`);
+    assert.equal(smallEnvironment.environment.GITHUB_WEBHOOK_SECRET, scenario.secret, `${scenario.name}: secret value`);
     const smallResponse = await handleGitHubWebhook(
       webhookRequest({
         method: scenario.method,
