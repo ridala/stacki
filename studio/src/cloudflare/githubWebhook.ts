@@ -6,15 +6,17 @@ import {
   githubSignatureValid,
   parseGitHubPush,
 } from '../features/history/gitWorkspaceContract';
-import { discardBody } from './requestBody';
+import { REFUSED_BODY_BYTES_MAX } from './requestBody';
 
 export const WEBHOOK_BODY_LIMITS = {
   /** Maximum empty chunks tolerated before treating a stalled stream as unreadable. */
   emptyChunksMax: 1024,
+  /** Starting capacity for the single growing body buffer; avoids allocating 1 MiB for small probes. */
+  initialBufferBytes: 4096,
 } as const satisfies Record<string, number>;
 
 /** Minimum request surface needed to verify and ingest a GitHub webhook delivery. */
-export type GitHubWebhookRequest = Pick<Request, 'method' | 'headers' | 'body' | 'arrayBuffer'>;
+export type GitHubWebhookRequest = Pick<Request, 'method' | 'headers' | 'body'>;
 
 /** Minimum environment surface needed to verify and forward a GitHub push delivery. */
 export interface GitHubWebhookEnvironment {
@@ -36,6 +38,7 @@ export type WebhookBodyResult =
   | { readonly kind: 'unreadable' };
 
 type StreamStep = { readonly kind: 'done' } | { readonly kind: 'chunk'; readonly value: Uint8Array } | { readonly kind: 'error' };
+type StreamConsumeOutcome = 'ok' | 'too-large' | 'unreadable';
 
 // A push to the published branch makes the container take it in at once, so a developer's push never
 // leaves the people editing on an old copy until they publish. GitHub signs each delivery with the hook's
@@ -44,11 +47,11 @@ type StreamStep = { readonly kind: 'done' } | { readonly kind: 'chunk'; readonly
 export async function handleGitHubWebhook(request: GitHubWebhookRequest, environment: GitHubWebhookEnvironment): Promise<Response> {
   const secret = environment.GITHUB_WEBHOOK_SECRET ?? '';
   if (secret.length < GITHUB_WEBHOOK_LIMITS.secretBytesMin) {
-    await discardBody(request);
+    await drainWebhookBody(request, REFUSED_BODY_BYTES_MAX);
     return new Response('Not found', { status: 404 });
   }
   if (request.method !== 'POST') {
-    await discardBody(request);
+    await drainWebhookBody(request, REFUSED_BODY_BYTES_MAX);
     return new Response('Method not allowed', { status: 405 });
   }
   const bodyResult = await readWebhookBody(request, GITHUB_WEBHOOK_LIMITS.bodyBytesMax);
@@ -85,28 +88,62 @@ export async function handleGitHubWebhook(request: GitHubWebhookRequest, environ
 }
 
 /**
- * Reads a webhook body incrementally up to `limitBytes`, cancelling the stream as soon as the byte
- * limit is exceeded so absent or understated `Content-Length` headers cannot buffer unbounded input.
+ * Reads a webhook body incrementally up to `limitBytes` into a single bounded buffer, cancelling the
+ * stream as soon as the byte limit is exceeded so absent or understated `Content-Length` headers
+ * cannot buffer unbounded input and small views cannot pin large backing buffers.
  */
 export async function readWebhookBody(
   request: Pick<Request, 'body' | 'headers'>,
   limitBytes: number = GITHUB_WEBHOOK_LIMITS.bodyBytesMax,
 ): Promise<WebhookBodyResult> {
+  let buffer: Uint8Array<ArrayBuffer> = new Uint8Array(0);
+  let totalBytes = 0;
+  const outcome = await consumeWebhookStream(request, limitBytes, (chunk, offsetBytes, nextTotalBytes) => {
+    if (nextTotalBytes > buffer.byteLength) {
+      buffer = growWebhookBuffer(buffer, offsetBytes, nextTotalBytes, limitBytes);
+    }
+    buffer.set(chunk, offsetBytes);
+    totalBytes = nextTotalBytes;
+  });
+  switch (outcome) {
+    case 'ok': {
+      assert(totalBytes <= limitBytes, 'Buffered webhook body stays within byte limit');
+      assert(totalBytes <= buffer.byteLength, 'Buffered webhook body fits within allocated buffer');
+      const body = totalBytes === buffer.byteLength ? buffer : buffer.subarray(0, totalBytes);
+      return { kind: 'ok', body };
+    }
+    case 'too-large':
+      return { kind: 'too-large' };
+    case 'unreadable':
+      return { kind: 'unreadable' };
+  }
+}
+
+// Refused requests drain small bodies before answering so Windows does not reset the connection on
+// unread bytes (requestBody.ts), while still enforcing the byte bound incrementally without buffering.
+async function drainWebhookBody(request: Pick<Request, 'body' | 'headers'>, limitBytes: number): Promise<void> {
+  await consumeWebhookStream(request, limitBytes);
+}
+
+async function consumeWebhookStream(
+  request: Pick<Request, 'body' | 'headers'>,
+  limitBytes: number,
+  onChunk?: (chunk: Uint8Array, offsetBytes: number, nextTotalBytes: number) => void,
+): Promise<StreamConsumeOutcome> {
   assert(Number.isSafeInteger(limitBytes), 'Webhook body limit must be a safe integer');
   assert(limitBytes >= 0, 'Webhook body limit must be non-negative');
   if (declaredLengthOversized(request.headers.get('content-length'), limitBytes)) {
     await cancelTarget(request.body, 'Payload too large');
-    return { kind: 'too-large' };
+    return 'too-large';
   }
   const stream = request.body;
   if (stream === null) {
-    return { kind: 'ok', body: new Uint8Array(0) };
+    return 'ok';
   }
   if (stream.locked) {
-    return { kind: 'unreadable' };
+    return 'unreadable';
   }
   const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
   let totalBytes = 0;
   let emptyChunks = 0;
   // Every non-empty chunk adds at least one byte and empty chunks are bounded separately, so this cap is unreachable for valid streams.
@@ -116,10 +153,10 @@ export async function readWebhookBody(
       const step = await readNextChunk(reader);
       switch (step.kind) {
         case 'done':
-          return { kind: 'ok', body: concatChunks(chunks, totalBytes) };
+          return 'ok';
         case 'error':
           await cancelTarget(reader, 'Stream read failed');
-          return { kind: 'unreadable' };
+          return 'unreadable';
         case 'chunk':
           break;
       }
@@ -127,22 +164,35 @@ export async function readWebhookBody(
         emptyChunks++;
         if (emptyChunks > WEBHOOK_BODY_LIMITS.emptyChunksMax) {
           await cancelTarget(reader, 'Too many empty chunks');
-          return { kind: 'unreadable' };
+          return 'unreadable';
         }
         continue;
       }
-      totalBytes += step.value.byteLength;
-      if (totalBytes > limitBytes) {
+      const nextTotalBytes = totalBytes + step.value.byteLength;
+      if (nextTotalBytes > limitBytes) {
         await cancelTarget(reader, 'Payload too large');
-        return { kind: 'too-large' };
+        return 'too-large';
       }
-      chunks.push(step.value);
+      onChunk?.(step.value, totalBytes, nextTotalBytes);
+      totalBytes = nextTotalBytes;
     }
     await cancelTarget(reader, 'Read bound exceeded');
-    return { kind: 'unreadable' };
+    return 'unreadable';
   } finally {
     reader.releaseLock();
   }
+}
+
+function growWebhookBuffer(current: Uint8Array<ArrayBuffer>, usedBytes: number, requiredBytes: number, limitBytes: number): Uint8Array<ArrayBuffer> {
+  assert(requiredBytes <= limitBytes, 'Webhook buffer growth stays within byte limit');
+  assert(usedBytes <= current.byteLength, 'Used webhook bytes fit in current buffer');
+  const doubled = current.byteLength === 0 ? WEBHOOK_BODY_LIMITS.initialBufferBytes : current.byteLength * 2;
+  const targetBytes = Math.min(limitBytes, Math.max(doubled, requiredBytes));
+  const next = new Uint8Array(targetBytes);
+  if (usedBytes > 0) {
+    next.set(current.subarray(0, usedBytes), 0);
+  }
+  return next;
 }
 
 function declaredLengthOversized(header: string | null, limitBytes: number): boolean {
@@ -190,15 +240,4 @@ async function cancelTarget(target: { cancel(reason?: string): Promise<void> } |
   } catch {
     // Cancelling an already-errored or closed stream is not a secondary failure.
   }
-}
-
-function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array<ArrayBuffer> {
-  const body = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  assert(offset === totalBytes, 'Copied webhook bytes match measured total');
-  return body;
 }
