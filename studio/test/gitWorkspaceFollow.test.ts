@@ -9,7 +9,16 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createGitWorkspaceFixture } from './gitWorkspaceFixture';
 import { createRooms } from '../src/features/collaboration/rooms';
-import { followGitHub, gitHubAhead, planFollow, type FollowEntry } from '../src/features/history/gitWorkspaceActions';
+import {
+  applyGitWorkspaceChange,
+  followGitHub,
+  gitHubAhead,
+  lockedGitWorkspace,
+  planFollow,
+  pullGitWorkspace,
+  type FollowEntry,
+} from '../src/features/history/gitWorkspaceActions';
+import { switchGitWorkspace } from '../src/features/history/gitWorkspaceSwitch';
 import { readGitWorkspace } from '../src/features/history/gitWorkspaceStorage';
 import { gitWorkspaceBranch } from '../src/features/history/gitWorkspaceContract';
 
@@ -85,6 +94,101 @@ test('a branch with its own commits takes GitHub in through the ordinary merge',
   const manifest = await readGitWorkspace(setup.root);
   assert.ok(manifest);
   assert.notEqual(gitWorkspaceBranch(manifest).head, remote, 'the local commit is kept, merged with GitHub');
+});
+
+async function twoBranchFixture(context: TestContext) {
+  const setup = await fixture(context);
+  const pushOn = async (branch: string, file: string, content: string) => {
+    await setup.git('checkout', '--quiet', branch);
+    await writeFile(path.join(setup.remote, file), content);
+    await setup.git('add', '.');
+    await setup.git('commit', '--quiet', '-m', `Remote ${branch} ${file}`);
+    return setup.git('rev-parse', 'HEAD');
+  };
+  await setup.git('checkout', '--quiet', '-b', 'feature');
+  await writeFile(path.join(setup.remote, 'src/pages/feature.astro'), '<h1>Feature base</h1>');
+  await setup.git('add', '.');
+  await setup.git('commit', '--quiet', '-m', 'Feature base');
+  const featureBase = await setup.git('rev-parse', 'HEAD');
+  await setup.git('checkout', '--quiet', 'main');
+  await lockedGitWorkspace(setup.root, setup.workspace, setup.rooms, async (state) =>
+    applyGitWorkspaceChange(state, setup.rooms, await pullGitWorkspace(state)),
+  );
+  const switchTo = (branch: string) =>
+    lockedGitWorkspace(setup.root, setup.workspace, setup.rooms, async (state) =>
+      applyGitWorkspaceChange(state, setup.rooms, await switchGitWorkspace(state, { branch })),
+    );
+  return { ...setup, featureBase, pushOn, switchTo };
+}
+
+test('following the active branch keeps an inactive branch last integrated head until switched and followed', async (context) => {
+  const setup = await twoBranchFixture(context);
+  const mainNext = await setup.pushOn('main', 'src/pages/contact.astro', '<h1>Contact</h1>');
+  const featureNext = await setup.pushOn('feature', 'src/pages/promo.astro', '<h1>Promo</h1>');
+
+  assert.deepEqual(await setup.follow(), { kind: 'pulled', sha: mainNext });
+  const afterMainFollow = await readGitWorkspace(setup.root);
+  assert.ok(afterMainFollow);
+  assert.equal(afterMainFollow.remote.find((branch) => branch.name === 'main')?.head, mainNext);
+  assert.equal(afterMainFollow.remote.find((branch) => branch.name === 'feature')?.head, setup.featureBase);
+  assert.equal(afterMainFollow.branches.find((branch) => branch.name === 'feature')?.head, setup.featureBase);
+  assert.equal(await gitHubAhead(setup.workspace), undefined);
+
+  await setup.switchTo('feature');
+  assert.deepEqual(JSON.parse(await readFile(path.join(setup.root, '.stacki/studio/state/github-base.json'), 'utf8')), { sha: setup.featureBase });
+  assert.equal(await gitHubAhead(setup.workspace), featureNext, 'inactive branch still reports its pending GitHub commit after switching');
+  assert.deepEqual(await setup.follow(), { kind: 'pulled', sha: featureNext });
+  assert.equal(await setup.page('src/pages/feature.astro'), '<h1>Feature base</h1>');
+  assert.equal(await setup.page('src/pages/promo.astro'), '<h1>Promo</h1>');
+  const afterFeatureFollow = await readGitWorkspace(setup.root);
+  assert.ok(afterFeatureFollow);
+  assert.equal(afterFeatureFollow.remote.find((branch) => branch.name === 'main')?.head, mainNext);
+  assert.equal(afterFeatureFollow.remote.find((branch) => branch.name === 'feature')?.head, featureNext);
+  assert.equal(await gitHubAhead(setup.workspace), undefined);
+  assert.deepEqual(await setup.follow(), { kind: 'current' });
+});
+
+test('merge-following a branch with local commits keeps inactive branch remote heads while adding new remote branches', async (context) => {
+  const setup = await twoBranchFixture(context);
+  await setup.workspace.commit(await setup.workspace.load(), 'Local heading', ['src/pages/index.astro']);
+  const mainNext = await setup.pushOn('main', 'src/pages/contact.astro', '<h1>Contact</h1>');
+  const featureNext = await setup.pushOn('feature', 'src/pages/promo.astro', '<h1>Promo</h1>');
+  await setup.git('checkout', '--quiet', '-b', 'release', 'main');
+  await writeFile(path.join(setup.remote, 'src/pages/release.astro'), '<h1>Release</h1>');
+  await setup.git('add', '.');
+  await setup.git('commit', '--quiet', '-m', 'Release branch');
+  const releaseBase = await setup.git('rev-parse', 'HEAD');
+
+  assert.deepEqual(await setup.follow(), { kind: 'pulled', sha: mainNext });
+  const afterMainMerge = await readGitWorkspace(setup.root);
+  assert.ok(afterMainMerge);
+  assert.equal(afterMainMerge.remote.find((branch) => branch.name === 'main')?.head, mainNext);
+  assert.equal(afterMainMerge.remote.find((branch) => branch.name === 'feature')?.head, setup.featureBase);
+  assert.equal(afterMainMerge.remote.find((branch) => branch.name === 'release')?.head, releaseBase);
+  assert.equal(afterMainMerge.branches.find((branch) => branch.name === 'release')?.head, releaseBase);
+
+  await setup.switchTo('feature');
+  assert.equal(await gitHubAhead(setup.workspace), featureNext);
+  assert.deepEqual(await setup.follow(), { kind: 'pulled', sha: featureNext });
+  assert.equal(await setup.page('src/pages/promo.astro'), '<h1>Promo</h1>');
+  assert.equal(await gitHubAhead(setup.workspace), undefined);
+});
+
+test('a conflicted pull review preserves inactive branches last integrated remote heads', async (context) => {
+  const setup = await twoBranchFixture(context);
+  await setup.workspace.commit(await setup.workspace.load(), 'Local index', ['src/pages/index.astro']);
+  const mainConflict = await setup.pushOn('main', 'src/pages/index.astro', '<h1>Remote index</h1>');
+  const featureNext = await setup.pushOn('feature', 'src/pages/promo.astro', '<h1>Promo</h1>');
+
+  const pulled = await pullGitWorkspace(await setup.workspace.load());
+  assert.equal(pulled.result.ok, false);
+  if (!('review' in pulled)) {
+    assert.fail('Expected pull conflict review');
+  }
+  assert.equal(pulled.review.target, mainConflict);
+  assert.equal(pulled.review.remote.find((branch) => branch.name === 'main')?.head, mainConflict);
+  assert.equal(pulled.review.remote.find((branch) => branch.name === 'feature')?.head, setup.featureBase);
+  assert.notEqual(pulled.review.remote.find((branch) => branch.name === 'feature')?.head, featureNext);
 });
 
 const entry = (sha: string): FollowEntry => ({ mode: '100644', sha: sha.repeat(40) });

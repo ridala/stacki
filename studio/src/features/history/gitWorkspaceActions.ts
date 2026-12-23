@@ -25,21 +25,23 @@ export async function pullGitWorkspace(state: GitWorkspaceState) {
     throw new ReferencedError('git.studio.notPushed');
   }
   const result = await mergeGitWorkspace(state, 'refs/remotes/origin/' + state.manifest.branch, target.head);
-  return result.manifest
-    ? {
-        ...result,
-        manifest: {
-          ...result.manifest,
-          remote,
-          branches: [
-            ...result.manifest.branches,
-            ...remote
-              .filter((entry) => !result.manifest.branches.some((local) => local.name === entry.name))
-              .map((entry) => ({ ...entry, workspace: randomUUID() })),
-          ],
-        },
-      }
-    : { ...result, review: { target: target.head, remote } };
+  const branchRemote = updateRemoteHead(state.manifest.remote, state.manifest.branch, target.head);
+  const merged = result.manifest;
+  if (!merged) {
+    return { ...result, review: { target: target.head, remote: branchRemote } };
+  }
+  // Only the active branch merged GitHub; inactive local branches keep their last integrated remote heads,
+  // while branches newly discovered on GitHub start at the head just added to `branches`.
+  const added = remote.filter((entry) => !merged.branches.some((local) => local.name === entry.name));
+  const addedNames = new Set(added.map((entry) => entry.name));
+  return {
+    ...result,
+    manifest: {
+      ...merged,
+      remote: [...branchRemote.filter((entry) => !addedNames.has(entry.name)), ...added],
+      branches: [...merged.branches, ...added.map((entry) => ({ ...entry, workspace: randomUUID() }))],
+    },
+  };
 }
 export async function parkGitWorkspace(state: GitWorkspaceState) {
   const { git, manifest } = state;
@@ -235,7 +237,7 @@ export async function followGitHub(root: string, workspace: GitWorkspace, rooms:
     }
     const branch = gitWorkspaceBranch(state.manifest);
     if (known !== undefined && known.head === branch.head) {
-      return overlayGitHub(state, rooms, run, remote, gitRevision(target.head));
+      return overlayGitHub(state, rooms, run, gitRevision(target.head));
     }
     return mergeGitHub(state, rooms, run, gitRevision(target.head));
   });
@@ -282,13 +284,7 @@ function sameEntry(left: FollowEntry | undefined, right: FollowEntry | undefined
   return left.mode === right.mode && left.sha === right.sha;
 }
 
-async function overlayGitHub(
-  state: GitWorkspaceState,
-  rooms: ReturnType<typeof createRooms>,
-  run: GitWorkspaceRun,
-  remote: GitWorkspaceManifest['remote'],
-  target: string,
-): Promise<GitHubFollow> {
+async function overlayGitHub(state: GitWorkspaceState, rooms: ReturnType<typeof createRooms>, run: GitWorkspaceRun, target: string): Promise<GitHubFollow> {
   const head = gitWorkspaceBranch(state.manifest).head;
   const draft = await snapshotGitWorkspace(state.git, head);
   const plan = planFollow({
@@ -310,11 +306,19 @@ async function overlayGitHub(
   const manifest: GitWorkspaceManifest = {
     ...state.manifest,
     draft: snapshot,
-    remote,
+    // Keep every inactive branch's last integrated remote head so switching to it still detects incoming GitHub commits.
+    remote: updateRemoteHead(state.manifest.remote, state.manifest.branch, target),
     branches: state.manifest.branches.map((entry) => (entry.name === state.manifest.branch ? { ...entry, head: target } : entry)),
   };
   await applyGitWorkspaceChange(state, rooms, { result: undefined, manifest, target: snapshot });
   return { kind: 'pulled', sha: target };
+}
+
+/** Record the remote head just integrated for `branch`, leaving every other branch's last integrated head untouched. */
+function updateRemoteHead(remote: GitWorkspaceManifest['remote'], branch: string, head: string): GitWorkspaceManifest['remote'] {
+  return remote.some((entry) => entry.name === branch)
+    ? remote.map((entry) => (entry.name === branch ? { name: branch, head } : entry))
+    : [...remote, { name: branch, head }];
 }
 
 async function mergeGitHub(state: GitWorkspaceState, rooms: ReturnType<typeof createRooms>, run: GitWorkspaceRun, target: string): Promise<GitHubFollow> {
