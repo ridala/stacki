@@ -11,7 +11,7 @@ function TestEditor() {
   const [error, setError] = useState('');
   useEffect(() => {
     const file = new URL(location.href).searchParams.get('file') ?? 'src/pages/index.astro';
-    const shared = new SharedDocument(file);
+    const shared = new SharedDocument(file, undefined, { restore: undefined, restart: () => location.reload() });
     const unsubscribe = shared.subscribe(() => {
       setSource(shared.text.toString());
       setReady(shared.ready);
@@ -29,7 +29,7 @@ function TestEditor() {
       <span data-testid="ready">{ready ? 'Ready' : 'Connecting'}</span>
       <pre data-testid="source">{source}</pre>
       <span data-testid="revision">{revision}</span>
-      <PublishButton report={(error) => setError(String(error))} />
+      <PublishButton report={(error) => setError(String(error))} action="publish" />
       <p role="alert">{error}</p>
     </main>
   );

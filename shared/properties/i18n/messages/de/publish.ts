@@ -358,6 +358,8 @@ export const messages = {
   'publish.repositories.title': 'GitHub-Repository',
   'publish.repositories.visibility': 'Sichtbarkeit',
   'publish.repositories.visibilityLabel': 'Sichtbarkeit des Repositorys',
+  'publish.review.busy': 'Wird gesendet…',
+  'publish.review.label': 'Zur Prüfung senden',
   'publish.review.error.closed':
     'Für diesen Snapshot gibt es bereits eine geschlossene Prüfung. Synchronisiere den Basis-Branch oder nimm eine neue Änderung vor, bevor du einreichst.',
   'publish.review.error.differentRepository': 'GitHub hat eine Prüfung eines anderen Repositorys zurückgegeben.',
@@ -410,6 +412,7 @@ export const messages = {
   'publish.status.hostingDone': 'Hosting-Deployment abgeschlossen',
   'publish.status.keepOpen': 'Lass Stacki geöffnet, bis die Veröffentlichung abgeschlossen ist.',
   'publish.status.openPullRequest': 'Pull Request öffnen',
+  'publish.status.reviewSent': 'Deine Änderungen wurden zur Prüfung gesendet. Die Website ändert sich, sobald sie freigegeben sind.',
   'publish.status.preparing': 'Veröffentlichung wird vorbereitet …',
   'publish.status.preparingProject': 'Dein Projekt wird vorbereitet',
   'publish.status.progress': 'Veröffentlichungsfortschritt',
@@ -452,6 +455,8 @@ export const messages = {
   'publish.studio.error.fileBudget': 'Die Veröffentlichung überschreitet das Limit für Dateien und Verzeichnisse.',
   'publish.studio.error.fileInvalid': 'Ungültige Veröffentlichungsdatei oder Datei größer als 100 MiB.',
   'publish.studio.error.gitBusy': 'Warte, bis der Git-Vorgang abgeschlossen ist, bevor du veröffentlichst.',
+  'publish.studio.error.githubOverlap':
+    'Dieselben Inhalte wurden inzwischen auf GitHub geändert. Deine Änderungen bleiben erhalten. Versuche es erneut oder bitte die Betreuer der Website, beides zusammenzuführen.',
   'publish.studio.error.gitFailed': 'Git {command} ist fehlgeschlagen. Prüfe den Zugriff auf das Repository und versuche es erneut.',
   'publish.studio.error.gitFailedDetail':
     'Git {command} ist fehlgeschlagen. Prüfe den Zugriff auf das Repository und versuche es erneut. Git meldete: {detail}',
@@ -485,6 +490,7 @@ export const messages = {
   'publish.studio.toast.live': 'Veröffentlicht. Deine Änderungen sind live.',
   'publish.studio.toast.notConnected': 'Auf GitHub gespeichert. Das automatische Live-Deployment ist nicht verbunden.',
   'publish.studio.toast.reviewReady': 'Pull Request bereit zur Prüfung.',
+  'publish.studio.toast.reviewSent': 'Zur Prüfung gesendet. Es geht live, sobald es freigegeben ist.',
   'publish.studio.toast.started': 'Veröffentlichung gestartet',
   'publish.studio.toast.unconfirmed': 'Auf GitHub gespeichert. Das Live-Deployment ist noch nicht bestätigt; prüfe deinen Hosting-Anbieter.',
   'publish.upToDate': 'Alle Änderungen sind auf dem neuesten Stand',

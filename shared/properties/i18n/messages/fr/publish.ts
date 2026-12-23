@@ -346,6 +346,8 @@ export const messages = {
   'publish.repositories.title': 'Dépôt GitHub',
   'publish.repositories.visibility': 'Visibilité',
   'publish.repositories.visibilityLabel': 'Visibilité du dépôt',
+  'publish.review.busy': 'Envoi…',
+  'publish.review.label': 'Envoyer pour relecture',
   'publish.review.error.closed':
     'Cet instantané a déjà une revue fermée. Synchronisez la branche de base ou faites une nouvelle modification avant de soumettre.',
   'publish.review.error.differentRepository': 'GitHub a renvoyé une revue d’un autre dépôt.',
@@ -396,6 +398,7 @@ export const messages = {
   'publish.status.hostingDone': 'Déploiement sur l’hébergement terminé',
   'publish.status.keepOpen': 'Gardez Stacki ouvert jusqu’à la fin de la publication.',
   'publish.status.openPullRequest': 'Ouvrir la pull request',
+  'publish.status.reviewSent': 'Vos modifications ont été envoyées pour relecture. Le site en ligne changera une fois qu’elles seront approuvées.',
   'publish.status.preparing': 'Préparation de la publication…',
   'publish.status.preparingProject': 'Préparation de votre projet',
   'publish.status.progress': 'Progression de la publication',
@@ -438,6 +441,8 @@ export const messages = {
   'publish.studio.error.fileBudget': 'La publication dépasse la limite de fichiers et de dossiers.',
   'publish.studio.error.fileInvalid': 'Fichier de publication non valide ou dépassant 100 Mio.',
   'publish.studio.error.gitBusy': 'Attendez la fin de l’opération Git avant de publier.',
+  'publish.studio.error.githubOverlap':
+    'Le même contenu a été modifié sur GitHub entre-temps. Vos modifications sont conservées. Réessayez ou demandez à la personne qui maintient le site de réunir les deux.',
   'publish.studio.error.gitFailed': 'Échec de git {command}. Vérifiez l’accès au dépôt et réessayez.',
   'publish.studio.error.gitFailedDetail': 'Échec de git {command}. Vérifiez l’accès au dépôt et réessayez. Git a indiqué : {detail}',
   'publish.studio.error.gitOutputLimit': 'Git a dépassé la limite de sortie de 1 Mio.',
@@ -471,6 +476,7 @@ export const messages = {
   'publish.studio.toast.live': 'Publié. Vos modifications sont en ligne.',
   'publish.studio.toast.notConnected': 'Enregistré sur GitHub. Le déploiement automatique en ligne n’est pas connecté.',
   'publish.studio.toast.reviewReady': 'Pull request prête pour relecture.',
+  'publish.studio.toast.reviewSent': 'Envoyé pour relecture. Il sera mis en ligne une fois approuvé.',
   'publish.studio.toast.started': 'Publication démarrée',
   'publish.studio.toast.unconfirmed': 'Enregistré sur GitHub. Le déploiement en ligne n’est toujours pas confirmé ; vérifiez votre hébergeur.',
   'publish.upToDate': 'Toutes les modifications sont à jour',

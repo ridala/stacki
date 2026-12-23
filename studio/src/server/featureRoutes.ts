@@ -1,5 +1,9 @@
+import { GITHUB_PUSH_PATH } from '../features/history/gitWorkspaceContract';
 import { pageRenameRoute } from '../features/pages/pageRenameServer';
-import { gitWorkspaceRoutes } from '../features/history/gitWorkspaceRoutes';
+import { gitWorkspaceRoutes, studioGitWorkspace } from '../features/history/gitWorkspaceRoutes';
+import { followGitHub, gitHubAhead, type GitHubFollow } from '../features/history/gitWorkspaceActions';
+import type { GitWorkspace } from '../features/history/gitWorkspace';
+import { readGitWorkspace } from '../features/history/gitWorkspaceStorage';
 import { availabilityRoutes } from '../features/publishing/availabilityRoutes';
 import { siteRoute } from '../features/publishing/siteRoutes';
 import { historyRoutes } from '../features/history/historyRoutes';
@@ -45,8 +49,8 @@ export function featureRoutes(root: string, rooms: ReturnType<typeof createRooms
   const variables = variableRoutes(root, rooms);
   const searchFiles = seoRoutes(root, rooms);
   const properties = propertyRoutes(root, rooms);
-  const { cleanup, publisher, synchronization, proposals } = featureServices(root, rooms);
-  const git = gitWorkspaceRoutes(root, repository, rooms, () => publisher.state.kind === 'building');
+  const { cleanup, publisher, synchronization, proposals, workspace, follow } = featureServices(root, rooms);
+  const git = gitWorkspaceRoutes(root, workspace, rooms, () => publisher.state.kind === 'building');
   return async (request: IncomingMessage, response: ServerResponse, pathname: string, readBody: () => Promise<string>): Promise<boolean> => {
     if (
       (await git(request, response, pathname, readBody)) ||
@@ -83,10 +87,14 @@ export function featureRoutes(root: string, rooms: ReturnType<typeof createRooms
       respond(response, await saveSource(request, rooms, readBody));
       return true;
     }
-    if (await synchronizationRoute(request, response, pathname, readBody, publisher, synchronization)) {
+    if (await synchronizationRoute(request, response, pathname, readBody, { publisher, synchronization, workspace, follow })) {
       return true;
     }
-    if (publishRoute(publisher, request, response, pathname)) {
+    if (pathname === GITHUB_PUSH_PATH && request.method === 'POST') {
+      respond(response, await followPush(publisher, follow));
+      return true;
+    }
+    if (await publishRoute(publisher, request, response, pathname)) {
       return true;
     }
     if (await aiRoute(proposals, request, response, pathname, readBody)) {
@@ -104,7 +112,9 @@ function featureServices(root: string, rooms: ReturnType<typeof createRooms>) {
   const cleanup = new StorageCleanup(root, rooms.coordinator);
   const repository = githubFromEnvironment(root);
   const synchronization = new RepositorySync(root, repository, rooms);
-  const publisher = publisherFor(root, rooms, cleanup, synchronization);
+  const workspace = studioGitWorkspace(root, repository);
+  const follow = followFor(root, workspace, rooms, repository !== undefined);
+  const publisher = publisherFor(root, rooms, cleanup, synchronization, follow);
   const automatic = automaticSync(synchronization, () => !!repository && rooms.hasClients() && publisher.state.kind !== 'building');
   // The poller lives as long as the process, so syncing continues after a dev server restart. Its timer
   // never keeps Node running, and it only asks GitHub while an editor is connected.
@@ -114,6 +124,36 @@ function featureServices(root: string, rooms: ReturnType<typeof createRooms>) {
     synchronization,
     automatic,
     proposals: new ProposalStore(root, rooms),
+    workspace,
+    follow,
+  };
+}
+
+/**
+ * The Durable Object's word that GitHub's published branch moved (cloudflare/worker.ts): the same follow as before a
+ * publish. It only ever takes commits in that touch no unsaved change, so it needs no role. A running publish follows
+ * GitHub itself, so a push during one is left to it.
+ */
+async function followPush(publisher: Publisher, follow: () => Promise<GitHubFollow>): Promise<GitHubFollow | { readonly kind: 'publishing' }> {
+  if (publisher.state.kind === 'building') {
+    return { kind: 'publishing' };
+  }
+  return follow();
+}
+
+/**
+ * Following GitHub applies only to a project that already has a Git workspace: loading one would otherwise create it,
+ * which is the Git panel's decision. Without one, RepositorySync keeps the draft level as before.
+ */
+function followFor(root: string, workspace: GitWorkspace, rooms: ReturnType<typeof createRooms>, connected: boolean): () => Promise<GitHubFollow> {
+  return async () => {
+    if (!connected) {
+      return { kind: 'current' };
+    }
+    if ((await readGitWorkspace(root)) === undefined) {
+      return { kind: 'current' };
+    }
+    return followGitHub(root, workspace, rooms);
   };
 }
 
@@ -130,7 +170,13 @@ async function storageRoute(cleanup: StorageCleanup, request: IncomingMessage, r
   return false;
 }
 
-function publisherFor(root: string, rooms: ReturnType<typeof createRooms>, cleanup: StorageCleanup, synchronization: RepositorySync) {
+function publisherFor(
+  root: string,
+  rooms: ReturnType<typeof createRooms>,
+  cleanup: StorageCleanup,
+  synchronization: RepositorySync,
+  follow: () => Promise<GitHubFollow>,
+) {
   const publisher = new Publisher(
     root,
     synchronization.repository,
@@ -140,12 +186,22 @@ function publisherFor(root: string, rooms: ReturnType<typeof createRooms>, clean
     undefined,
     () => synchronization.latest(),
     rooms.persist,
+    undefined,
+    follow,
   );
   publisher.subscribe(rooms.publishing);
   return publisher;
 }
 
-async function syncProject(publisher: Publisher, synchronization: RepositorySync, body: string) {
+interface SyncServices {
+  readonly publisher: Publisher;
+  readonly synchronization: RepositorySync;
+  readonly workspace: GitWorkspace;
+  readonly follow: () => Promise<GitHubFollow>;
+}
+
+async function syncProject(services: SyncServices, root: string, body: string) {
+  const { publisher, synchronization } = services;
   if (publisher.state.kind === 'building') {
     return {
       kind: 'failed',
@@ -153,8 +209,37 @@ async function syncProject(publisher: Publisher, synchronization: RepositorySync
     };
   }
   const input = body ? record(JSON.parse(body)) : {};
+  if (synchronization.repository !== undefined && (await readGitWorkspace(root)) !== undefined) {
+    return followProject(services, input['follow'] === true);
+  }
   const side = input['side'];
   return synchronization.sync(side === 'draft' || side === 'github' ? { side, sha: string(input['sha'], 64) } : undefined);
+}
+
+/**
+ * The Git workspace's answer to the sync poll. A poll only asks whether GitHub is ahead (`behind`): taking commits in
+ * resets every open canvas, so it happens only when someone asks for it (`follow`) or before a publish or review.
+ */
+async function followProject(services: SyncServices, follow: boolean) {
+  if (!follow) {
+    const ahead = await gitHubAhead(services.workspace);
+    return ahead === undefined ? { kind: 'idle' } : { kind: 'behind', sha: ahead };
+  }
+  const followed = await services.follow();
+  switch (followed.kind) {
+    case 'current':
+      return { kind: 'idle' };
+    case 'pulled':
+      return { kind: 'synced', sha: followed.sha };
+    case 'overlap':
+      return { kind: 'overlap', files: followed.files };
+    case 'refused':
+      return { kind: 'failed', ...described('git.sync.followRefused') };
+    default: {
+      const unknown: never = followed;
+      return unknown;
+    }
+  }
 }
 import { defaultsCanvasRoute } from '../features/settings/defaultsCanvasServer';
 
@@ -163,9 +248,9 @@ async function synchronizationRoute(
   response: ServerResponse,
   pathname: string,
   readBody: () => Promise<string>,
-  publisher: Publisher,
-  synchronization: RepositorySync,
+  services: SyncServices,
 ) {
+  const { publisher, synchronization } = services;
   if (pathname === '/studio/api/status') {
     respond(response, {
       publishing: publisher.state,
@@ -176,7 +261,7 @@ async function synchronizationRoute(
     return true;
   }
   if (pathname === '/studio/api/sync' && request.method === 'POST') {
-    respond(response, await syncProject(publisher, synchronization, await readBody()));
+    respond(response, await syncProject(services, synchronization.root, await readBody()));
     return true;
   }
   return false;

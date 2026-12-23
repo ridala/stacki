@@ -1,6 +1,7 @@
 // i18n-ignore-file: HTTP API fallback text on the Studio server: it has no language, and the editor shows its own sentence for a failed request.
 import { PREVIEW_ERROR_BEACON } from '../features/preview/previewHandshake';
 import { withGitWorkspaceLease, isGitWorkspaceRead } from '../features/history/gitWorkspaceLease';
+import { GITHUB_PUSH_PATH } from '../features/history/gitWorkspaceContract';
 import { createAstroNotifications } from '../features/notifications/astroNotificationServer';
 import { readPackagePreviews } from '../../vendor/stacki/electron/lib/componentSources';
 import { METADATA_FILES } from '../../vendor/stacki/shared/properties/projectMetadata';
@@ -30,7 +31,7 @@ import { prepareStudioLocal } from '../../vendor/stacki/electron/previewServer/s
 import { STUDIO_STATE_DIRECTORY } from '../../vendor/stacki/shared/properties/studioLocal';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { markSourceFile } from '../../vendor/stacki/electron/previewServer/previewMarkers';
+import { markSourceFile, sectionGuardPlugin } from '../../vendor/stacki/electron/previewServer/previewMarkers';
 import { componentPreviewPlugin, previewSupportFiles, renderComponentPreviewPage } from '../../vendor/stacki/electron/previewServer/componentPreview';
 import { CANVAS_ROUTE_FILE, CANVAS_ROUTE_PATTERN } from '../../vendor/stacki/electron/previewServer/canvasRoute';
 import { astroConfigFile, configImportFiles } from '../../vendor/stacki/electron/preview/configImports';
@@ -142,6 +143,8 @@ function studioIntegration(options: Options): AstroIntegration {
               sourceWatch(),
               componentPreviewPlugin([options.root], readPackagePreviews),
               previewPlugin({ ...options, trailingSlash: config.trailingSlash }, features, rooms),
+              // One component that throws renders as a placeholder; the rest of the page renders (sectionGuard.ts).
+              sectionGuardPlugin(),
             ],
           },
         });
@@ -243,7 +246,9 @@ async function handleRequest(
     return;
   }
   const work = () => handleRequestInWorkspace(request, response, options, features, rooms, catalogs);
-  if (request.method === 'GET' || request.method === 'HEAD' || isGitWorkspaceRead(new URL(request.url ?? '/', 'http://studio').pathname)) {
+  const pathname = new URL(request.url ?? '/', 'http://studio').pathname;
+  // A GitHub push is followed without a lease; the follow locks the workspace itself.
+  if (request.method === 'GET' || request.method === 'HEAD' || isGitWorkspaceRead(pathname) || pathname === GITHUB_PUSH_PATH) {
     return work();
   }
   const expected = request.headers['x-studio-workspace'];
