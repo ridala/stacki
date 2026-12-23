@@ -22,6 +22,7 @@ import {
   parseDraftRecoveryBackup,
   persistedUpdatesCover,
   stateVectorCovers,
+  writeDraftRecoveryBackup,
   type DraftRecoveryBackup,
   type DraftRecoveryBackupEntry,
 } from '../src/features/collaboration/draftRecoveryStorage';
@@ -114,6 +115,11 @@ test('parseDraftRecoveryBackup accepts valid backups of any user content size an
   const bundled = buildDraftRecoveryBackup(scoped, [secondaryEntry]);
   assert.deepEqual(parseDraftRecoveryBackup(bundled), bundled);
 
+  const refused = { ...bundled, resolution: { kind: 'refused', epoch: 'epoch-2' } } as const;
+  const dismissed = { ...confirmationBackup, resolution: { kind: 'dismissed' } } as const;
+  assert.deepEqual(parseDraftRecoveryBackup(refused), refused);
+  assert.deepEqual(parseDraftRecoveryBackup(dismissed), dismissed);
+
   for (const malformed of [
     undefined,
     null,
@@ -130,7 +136,15 @@ test('parseDraftRecoveryBackup accepts valid backups of any user content size an
     { ...valid, source: 123 },
     { ...valid, replacedEpoch: '' },
     { ...valid, replacedEpoch: 'e'.repeat(101) },
-    { ...valid, serverSourceDigest: 'not-a-digest' },
+    { ...valid, serverSourceDigest: 'invalid!digest' },
+    { ...scoped, resolution: null },
+    { ...scoped, resolution: 'dismissed' },
+    { ...scoped, resolution: { kind: 'unknown' } },
+    { ...scoped, resolution: { kind: 'refused' } },
+    { ...scoped, resolution: { kind: 'refused', epoch: '' } },
+    { ...scoped, resolution: { kind: 'refused', epoch: 'e'.repeat(101) } },
+    { ...bundled, resolution: dismissed.resolution },
+    { ...scoped, additionalBackups: [dismissed] },
     { ...valid, requireConfirmation: false },
     { ...valid, requireConfirmation: 'true' },
     { ...scoped, additionalBackups: 'not-an-array' },
@@ -140,6 +154,27 @@ test('parseDraftRecoveryBackup accepts valid backups of any user content size an
     { ...scoped, additionalBackups: [{ ...secondaryEntry, additionalBackups: [secondaryEntry] }] },
   ]) {
     assert.equal(parseDraftRecoveryBackup(malformed), undefined);
+  }
+});
+
+test('a late refusal cannot recreate a deleted backup or overwrite a newer decision', async () => {
+  const environment = installBrowserEnvironment();
+  const backup = backupFixture();
+  const refused = { ...backup, resolution: { kind: 'refused', epoch: 'epoch-2' } } as const;
+  const read = () => environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, backup.storageName);
+  try {
+    await writeDraftRecoveryBackup(refused);
+    assert.equal(read(), undefined);
+    const newer = backupFixture({ id: 'newer', source: 'Newer choice' });
+    await writeDraftRecoveryBackup(newer);
+    await writeDraftRecoveryBackup(refused);
+    assert.deepEqual(read(), newer);
+    const dismissed = { ...backup, requireConfirmation: true, resolution: { kind: 'dismissed' } } as const;
+    await writeDraftRecoveryBackup(dismissed);
+    await writeDraftRecoveryBackup(refused);
+    assert.deepEqual(read(), dismissed);
+  } finally {
+    environment.restore();
   }
 });
 
@@ -166,6 +201,12 @@ test('decideBackupRecovery covers scope isolation, restoration, empty edits, and
     backupId: backup.id,
   });
   assert.deepEqual(decideBackupRecovery(base), { kind: 'restore', backup });
+  const dismissed = { ...backup, requireConfirmation: true, resolution: { kind: 'dismissed' } } as const;
+  assert.deepEqual(decideBackupRecovery({ ...base, backup: dismissed }), { kind: 'retire', backupId: backup.id });
+  assert.deepEqual(decideBackupRecovery({ ...base, backup: dismissed, localPersistenceSynced: false }), { kind: 'ask', backup: dismissed });
+  for (const localSource of [backup.source, 'New edit', '']) {
+    assert.deepEqual(decideBackupRecovery({ ...base, backup: dismissed, localEpoch: 'epoch-2', localSource }), { kind: 'ask', backup: dismissed });
+  }
   const confirmationBackup = backupFixture({ requireConfirmation: true });
   assert.deepEqual(decideBackupRecovery({ ...base, backup: confirmationBackup }), { kind: 'ask', backup: confirmationBackup });
   assert.deepEqual(decideBackupRecovery({ ...base, localEpoch: '', localSource: backup.source }), { kind: 'keep-waiting' });
@@ -306,11 +347,12 @@ test('decideReplacedDraftWithBackup preserves distinct current local edits, empt
     { kind: 'ask', localSource: '', additionalBackups: [] },
   );
   // Role refusal / unchanged server baseline B on epoch-2 against distinct epoch-3 C favors unrecovered backup A directly.
+  const refusal = { kind: 'refused', epoch: 'epoch-2' } as const;
   assert.deepEqual(
     decideReplacedDraftWithBackup({
       localSource: '<h1>Server B</h1>',
       localEpoch: 'epoch-2',
-      backup: backupA,
+      backup: { ...backupA, resolution: refusal },
       serverSource: '<h1>Server C</h1>',
       confirmedDigest: sourceDigest('<h1>Original</h1>'),
     }),
@@ -320,7 +362,7 @@ test('decideReplacedDraftWithBackup preserves distinct current local edits, empt
     decideReplacedDraftWithBackup({
       localSource: '',
       localEpoch: 'epoch-2',
-      backup: backupFixture({ source: '<h1>Backup A</h1>', serverSource: '', replacedEpoch: 'epoch-1' }),
+      backup: { ...backupFixture({ source: '<h1>Backup A</h1>', serverSource: '', replacedEpoch: 'epoch-1' }), resolution: refusal },
       serverSource: '<h1>Server C</h1>',
       confirmedDigest: undefined,
     }),
@@ -330,12 +372,25 @@ test('decideReplacedDraftWithBackup preserves distinct current local edits, empt
     decideReplacedDraftWithBackup({
       localSource: '<h1>Server B</h1>',
       localEpoch: 'epoch-2',
-      backup: backupA,
+      backup: { ...backupA, resolution: refusal },
       serverSource: '<h1>Backup A</h1>',
       confirmedDigest: sourceDigest('<h1>Original</h1>'),
     }),
     { kind: 'adopt' },
   );
+  // A refusal on another epoch or a missing refusal record cannot rule out a local undo, even when A is now on the server.
+  for (const backup of [backupA, { ...backupA, resolution: { kind: 'refused', epoch: 'epoch-other' } }] as const) {
+    assert.deepEqual(
+      decideReplacedDraftWithBackup({
+        localSource: '<h1>Server B</h1>',
+        localEpoch: 'epoch-2',
+        backup,
+        serverSource: backupA.source,
+        confirmedDigest: undefined,
+      }),
+      { kind: 'ask', localSource: '<h1>Server B</h1>', additionalBackups: [] },
+    );
+  }
   // If A was already confirmed before an offline undo back to baseline B, B is preserved rather than treated as unchanged baseline.
   assert.deepEqual(
     decideReplacedDraftWithBackup({
@@ -698,6 +753,41 @@ test('IndexedDB deletion failure retains the durable backup and recovers cleanly
     } finally {
       restartedHost.close();
     }
+  } finally {
+    host.close();
+    environment.restore();
+  }
+});
+
+test('changing Keep to Load the latest after deletion fails dismisses the already written backup', async () => {
+  const environment = installBrowserEnvironment();
+  const host = new DocumentHost();
+  const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+  const serverDraft = '<h1>Latest</h1>';
+  try {
+    const conflict = await triggerReplacedDraft(environment, host, {
+      file: INDEX_FILE,
+      workspaceId: WORKSPACE,
+      keptDraft: '<h1>First choice</h1>',
+      serverDraft,
+    });
+    const blocked = new Error('Delete blocked');
+    environment.indexedDB.failDelete(storageName, blocked);
+    conflict.resolveReplacedDraft('keep');
+    await waitForState(() => environment.indexedDB.lastStorageFailure === blocked, (listener) => host.subscribe(listener), 'deletion failed after Keep');
+    assert.ok(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName));
+    environment.indexedDB.failDelete(storageName, undefined);
+    const sentBeforeRetry = environment.server.sentMessages.length;
+    conflict.resolveReplacedDraft('latest');
+    await waitForState(
+      () => host.current(INDEX_FILE, WORKSPACE)?.status === 'Saved',
+      subscribeHostAndServer(host, environment.server, environment.indexedDB),
+      'retry loaded the latest',
+    );
+    assert.equal(currentDocument(host, INDEX_FILE, WORKSPACE).text.toString(), serverDraft);
+    assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), serverDraft);
+    assert.deepEqual(environment.server.sentMessages.slice(sentBeforeRetry).filter((entry) => entry.message['type'] === 'update'), []);
+    assert.equal(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName), undefined);
   } finally {
     host.close();
     environment.restore();
@@ -1798,7 +1888,7 @@ test('empty offline edit after a failed marker write survives epoch replacement 
   }
 });
 
-test('role refusal followed by a new epoch matching the old server copy still surfaces the pending backup', async () => {
+async function resolveRefusedBackupOnMatchingEpoch(choice: 'keep' | 'latest') {
   const environment = installBrowserEnvironment();
   const host = new DocumentHost();
   const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
@@ -1849,6 +1939,26 @@ test('role refusal followed by a new epoch matching the old server copy still su
       assert.deepEqual(prompted.replacement, { localSource: keptDraftA, serverSource: serverCopy });
       assert.ok(parseDraftRecoveryBackup(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName)) !== undefined);
 
+      if (choice === 'latest') {
+        const gate = environment.indexedDB.pauseDelete(storageName);
+        prompted.resolveReplacedDraft('latest');
+        await gate.started;
+        reopenedHost.close();
+        gate.release();
+        await waitForState(() => !environment.indexedDB.hasDatabase(storageName), reopenedSubscribe, 'interrupted deletion finished');
+
+        const sentBeforeReopen = environment.server.sentMessages.length;
+        reopenedHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(() => reopenedHost.current(INDEX_FILE, WORKSPACE)?.status === 'Saved', reopenedSubscribe, 'dismissed backup stayed dismissed');
+        const active = currentDocument(reopenedHost, INDEX_FILE, WORKSPACE);
+        assert.equal(active.text.toString(), serverCopy);
+        assert.equal(active.replacement, undefined);
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), serverCopy);
+        assert.deepEqual(environment.server.sentMessages.slice(sentBeforeReopen).filter((entry) => entry.message['type'] === 'update'), []);
+        assert.equal(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName), undefined);
+        return;
+      }
+
       prompted.resolveReplacedDraft('keep');
       await waitForState(
         () => {
@@ -1873,6 +1983,14 @@ test('role refusal followed by a new epoch matching the old server copy still su
     host.close();
     environment.restore();
   }
+}
+
+test('role refusal followed by a new epoch matching the old server copy still surfaces the pending backup', async () => {
+  await resolveRefusedBackupOnMatchingEpoch('keep');
+});
+
+test('closing during Load the latest on a matching epoch never uploads the refused draft on reopen', async () => {
+  await resolveRefusedBackupOnMatchingEpoch('latest');
 });
 
 test('undoing back to the server baseline after a failed marker write asks instead of replaying the old backup on reopen', async () => {
@@ -2734,3 +2852,135 @@ test('same-epoch offline undo plus collaborator edit C never sends B, survives d
     environment.restore();
   }
 });
+
+/** Check the prompt before and after a reload so a decision cannot discard an unseen draft or silently upload it. */
+async function verifyPreservedDraft(
+  environment: BrowserEnvironment,
+  host: DocumentHost,
+  expected: { readonly localSource: string; readonly serverSource: string },
+) {
+  const subscribe = subscribeHostAndServer(host, environment.server, environment.indexedDB);
+  const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+  for (const phase of ['after choice', 'after reload'] as const) {
+    const sentBeforeReload = environment.server.sentMessages.length;
+    if (phase === 'after reload') {
+      host.open(INDEX_FILE, WORKSPACE);
+    }
+    await waitForState(
+      () => host.current(INDEX_FILE, WORKSPACE)?.replacement?.localSource === expected.localSource,
+      subscribe,
+      `preserved draft offered ${phase}`,
+    );
+    const active = currentDocument(host, INDEX_FILE, WORKSPACE);
+    assert.deepEqual(active.replacement, expected);
+    assert.equal(active.draftSource(), expected.localSource);
+    assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), expected.serverSource);
+    const backup = parseDraftRecoveryBackup(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName));
+    assert.equal(backup?.source, expected.localSource);
+    assert.equal(backup?.requireConfirmation, true);
+    if (phase === 'after reload') {
+      assert.deepEqual(environment.server.sentMessages.slice(sentBeforeReload).filter((entry) => entry.message['type'] === 'update'), []);
+    }
+  }
+  currentDocument(host, INDEX_FILE, WORKSPACE).resolveReplacedDraft('keep');
+  await waitForState(() => host.current(INDEX_FILE, WORKSPACE)?.status === 'Saved', subscribe, 'preserved version restored after reload');
+  assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), expected.localSource);
+  assert.equal(reconstructPersistedSource(environment, storageName), expected.localSource);
+  assert.equal(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName), undefined);
+}
+
+for (const choice of ['keep', 'latest'] as const) {
+  test(`offline undo before the first save survives ${choice} on a new epoch`, async () => {
+    const environment = installBrowserEnvironment();
+    const host = new DocumentHost();
+    const subscribe = subscribeHostAndServer(host, environment.server, environment.indexedDB);
+    const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+    const draft = '<h1>Draft A</h1>';
+    const baseline = '<h1>Baseline B</h1>';
+    const replacement = '<h1>Replacement C</h1>';
+    try {
+      const conflict = await triggerReplacedDraft(environment, host, { file: INDEX_FILE, workspaceId: WORKSPACE, keptDraft: draft, serverDraft: baseline });
+      const markerFailure = new Error('Marker unavailable');
+      environment.indexedDB.failStoreWrite(storageName, 'custom', markerFailure);
+      environment.server.dropUpdates = true;
+      conflict.resolveReplacedDraft('keep');
+      await waitForState(() => environment.indexedDB.lastStorageFailure === markerFailure, subscribe, 'marker failed before server confirmation');
+      assert.equal(reconstructPersistedSource(environment, storageName), draft);
+      const restored = currentDocument(host, INDEX_FILE, WORKSPACE);
+      assert.equal(restored.status, 'Saving');
+      await restored.history.step('undo');
+      await waitForState(() => reconstructPersistedSource(environment, storageName) === baseline, subscribe, 'offline undo persisted');
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), baseline);
+      host.close();
+
+      environment.indexedDB.failStoreWrite(storageName, 'custom', undefined);
+      environment.server.dropUpdates = false;
+      environment.server.setRoom(INDEX_FILE, WORKSPACE, 'epoch-3', replacement);
+      const sentBeforeReopen = environment.server.sentMessages.length;
+      const reopened = host.open(INDEX_FILE, WORKSPACE);
+      await waitForState(() => reopened.replacement !== undefined, subscribe, 'unconfirmed draft offered against C');
+      assert.deepEqual(reopened.replacement, { localSource: draft, serverSource: replacement });
+      assert.deepEqual(environment.server.sentMessages.slice(sentBeforeReopen).filter((entry) => entry.message['type'] === 'update'), []);
+      reopened.resolveReplacedDraft(choice);
+      await verifyPreservedDraft(environment, host, { localSource: baseline, serverSource: choice === 'keep' ? draft : replacement });
+    } finally {
+      host.close();
+      environment.restore();
+    }
+  });
+
+  test(`a promoted backup survives ${choice} on reconnect before the server acknowledges the kept edit`, async () => {
+    const environment = installBrowserEnvironment();
+    const host = new DocumentHost();
+    const subscribe = subscribeHostAndServer(host, environment.server, environment.indexedDB);
+    const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+    const draft = '<h1>Draft A</h1>';
+    const local = '<h1>Local B2</h1>';
+    const replacement = '<h1>Replacement C</h1>';
+    const next = '<h1>Replacement D</h1>';
+    try {
+      // Seed the outstanding A alongside a distinct persisted B2. Keep B2 on C, then lose only its acknowledgement.
+      environment.server.setRoom(INDEX_FILE, WORKSPACE, 'epoch-2', '<h1>Baseline B</h1>');
+      const initial = host.open(INDEX_FILE, WORKSPACE);
+      await waitForState(() => initial.status === 'Saved', subscribe, 'baseline saved');
+      environment.server.dropUpdates = true;
+      initial.replaceSource(local);
+      await waitForState(() => reconstructPersistedSource(environment, storageName) === local, subscribe, 'B2 persisted');
+      host.close();
+      environment.server.dropUpdates = false;
+      environment.indexedDB.writeStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName, backupFixture({ source: draft }));
+      environment.server.setRoom(INDEX_FILE, WORKSPACE, 'epoch-3', replacement);
+      const conflict = host.open(INDEX_FILE, WORKSPACE);
+      await waitForState(() => conflict.replacement !== undefined, subscribe, 'B2 offered against C');
+      assert.deepEqual(conflict.replacement, { localSource: local, serverSource: replacement });
+      environment.server.dropSaveAcknowledgements = true;
+      conflict.resolveReplacedDraft('keep');
+      await waitForState(
+        () => {
+          const backup = parseDraftRecoveryBackup(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName));
+          return backup?.source === draft && backup.requireConfirmation === true;
+        },
+        // The store emits during the write. Wait for the document to observe the committed promotion.
+        (listener) => host.subscribe(listener),
+        'A promoted while B2 awaits acknowledgement',
+      );
+      const active = currentDocument(host, INDEX_FILE, WORKSPACE);
+      assert.equal(active.status, 'Saving');
+      assert.equal(active.replacement, undefined);
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), local);
+
+      environment.server.dropSaveAcknowledgements = false;
+      environment.server.setRoom(INDEX_FILE, WORKSPACE, 'epoch-4', next);
+      const sentBeforeReconnect = environment.server.sentMessages.length;
+      active.retrySave();
+      await waitForState(() => active.replacement !== undefined, subscribe, 'B2 offered against D without reopening');
+      assert.deepEqual(active.replacement, { localSource: local, serverSource: next });
+      assert.deepEqual(environment.server.sentMessages.slice(sentBeforeReconnect).filter((entry) => entry.message['type'] === 'update'), []);
+      active.resolveReplacedDraft(choice);
+      await verifyPreservedDraft(environment, host, { localSource: draft, serverSource: choice === 'keep' ? local : next });
+    } finally {
+      host.close();
+      environment.restore();
+    }
+  });
+}

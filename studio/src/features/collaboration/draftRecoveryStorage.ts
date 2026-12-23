@@ -34,6 +34,8 @@ export interface DraftRecoveryBackupEntry {
 export interface DraftRecoveryBackup extends DraftRecoveryBackupEntry {
   /** Additional independently preserved drafts waiting for explicit resolution after this backup is resolved. */
   readonly additionalBackups?: readonly DraftRecoveryBackupEntry[];
+  /** Only the primary draft can have a recorded outcome. Promoting a different draft starts a new decision. */
+  readonly resolution?: { readonly kind: 'refused'; readonly epoch: string } | { readonly kind: 'dismissed' };
 }
 
 export interface BackupRecoveryInput {
@@ -135,7 +137,27 @@ export function parseDraftRecoveryBackup(input: unknown): DraftRecoveryBackup | 
   if (base === undefined) {
     return undefined;
   }
-  const additionalRaw = entry['additionalBackups'];
+  const resolution = entry['resolution'];
+  if (resolution === undefined) {
+    return parseBackupChain(base, entry['additionalBackups']);
+  }
+  if (typeof resolution !== 'object' || resolution === null || !('kind' in resolution)) {
+    return undefined;
+  }
+  if (resolution.kind === 'dismissed') {
+    return entry['additionalBackups'] === undefined ? { ...base, resolution: { kind: 'dismissed' } } : undefined;
+  }
+  if (resolution.kind !== 'refused' || !('epoch' in resolution)) {
+    return undefined;
+  }
+  const epoch = parseBoundedString(resolution.epoch, EPOCH_CHARS_MAX);
+  if (epoch === undefined) {
+    return undefined;
+  }
+  return parseBackupChain({ ...base, resolution: { kind: 'refused', epoch } }, entry['additionalBackups']);
+}
+
+function parseBackupChain(base: DraftRecoveryBackup, additionalRaw: unknown): DraftRecoveryBackup | undefined {
   if (additionalRaw === undefined) {
     return base;
   }
@@ -150,7 +172,7 @@ export function parseDraftRecoveryBackup(input: unknown): DraftRecoveryBackup | 
     } catch {
       return undefined;
     }
-    if (nestedRecord['additionalBackups'] !== undefined) {
+    if (nestedRecord['additionalBackups'] !== undefined || nestedRecord['resolution'] !== undefined) {
       return undefined;
     }
     const parsed = parseDraftRecoveryBackupEntryRecord(nestedRecord);
@@ -192,7 +214,12 @@ export function decideBackupRecovery(input: BackupRecoveryInput): BackupRecovery
   if (input.restoredBackupId === backup.id) {
     return { kind: 'retire', backupId: backup.id };
   }
-  if (input.localEpoch === '' && input.localSource.length === 0) {
+  const emptyStorage = input.localEpoch === '' && input.localSource.length === 0;
+  if (backup.resolution?.kind === 'dismissed') {
+    // A completed reset leaves empty storage. If deletion failed, never replay surviving edits without asking.
+    return emptyStorage ? { kind: 'retire', backupId: backup.id } : { kind: 'ask', backup };
+  }
+  if (emptyStorage) {
     return backup.requireConfirmation === true ? { kind: 'ask', backup } : { kind: 'restore', backup };
   }
   if (input.localSource === backup.source) {
@@ -237,25 +264,13 @@ export function decideReplacedDraftWithBackup(input: ReplacedDraftWithBackupInpu
   const backupCandidates = collectDistinctBackupEntries(backup, [input.serverSource]);
   const localMatchesServer = input.localSource === input.serverSource;
   const localMatchesBackup = backupCandidates.some((entry) => entry.source === input.localSource);
-  // After a refused or unpersisted restoration over server baseline B, normal storage only holds B on the new epoch
-  // while the backup has never been confirmed on that epoch. Favor the unrecovered backup instead of treating B as a
-  // separate local edit, while still preserving B when the backup had already been confirmed (such as an offline undo).
-  const localIsUnchangedBackupBaseline =
-    input.localEpoch.length > 0 &&
-    input.localEpoch !== backup.replacedEpoch &&
-    sourceDigest(input.localSource) === backup.serverSourceDigest &&
-    input.confirmedDigest !== sourceDigest(backup.source);
-
-  if (!localMatchesServer && !localMatchesBackup && !localIsUnchangedBackupBaseline) {
-    return {
-      kind: 'ask',
-      localSource: input.localSource,
-      additionalBackups: backupCandidates.map(asConfirmationBackupEntry),
-    };
-  }
-
-  const firstBackup = backupCandidates[0];
-  if (firstBackup !== undefined) {
+  const matchesBaseline = sourceDigest(input.localSource) === backup.serverSourceDigest;
+  const refusedHere = backup.resolution?.kind === 'refused' && backup.resolution.epoch === input.localEpoch;
+  if (localMatchesServer || localMatchesBackup || (matchesBaseline && refusedHere)) {
+    const firstBackup = backupCandidates[0];
+    if (firstBackup === undefined) {
+      return { kind: 'adopt' };
+    }
     return {
       kind: 'ask',
       localSource: firstBackup.source,
@@ -263,7 +278,25 @@ export function decideReplacedDraftWithBackup(input: ReplacedDraftWithBackupInpu
     };
   }
 
-  return { kind: 'adopt' };
+  // An offline undo can match the baseline even if the server never saw the restoration. Keep the original
+  // prompt order and give the undo its own identity so either choice leaves it available for review.
+  const possibleUndo = matchesBaseline && input.localEpoch.length > 0 && input.localEpoch !== backup.replacedEpoch;
+  if (possibleUndo && backup.source !== input.serverSource && input.confirmedDigest !== sourceDigest(backup.source)) {
+    const baseline = asConfirmationBackupEntry({
+      ...backup,
+      id: crypto.randomUUID(),
+      source: input.localSource,
+      replacedEpoch: input.localEpoch,
+      serverSourceDigest: sourceDigest(input.serverSource),
+    });
+    return {
+      kind: 'ask',
+      localSource: backup.source,
+      additionalBackups: [baseline, ...backupCandidates.slice(1).map(asConfirmationBackupEntry)],
+    };
+  }
+
+  return { kind: 'ask', localSource: input.localSource, additionalBackups: backupCandidates.map(asConfirmationBackupEntry) };
 }
 
 /**
@@ -398,6 +431,14 @@ export async function writeDraftRecoveryBackup(backup: DraftRecoveryBackup): Pro
   if (parseDraftRecoveryBackup(backup) === undefined) {
     throw new Error('Assertion failed: draft recovery backup is valid before write');
   }
+  const resolution = backup.resolution;
+  if (resolution?.kind === 'refused') {
+    // A late refusal must never recreate a discarded draft or overwrite a newer choice.
+    await updateCurrentBackup(backup.storageName, backup.id, (current) => {
+      return current.resolution?.kind === 'dismissed' ? current : { ...current, resolution };
+    });
+    return;
+  }
   const database = await openRecoveryDatabase();
   try {
     await runTransaction(database, DRAFT_RECOVERY_STORE, 'readwrite', (store) => {
@@ -425,35 +466,35 @@ export async function readDraftRecoveryBackup(storageName: string): Promise<Draf
   }
 }
 
-/**
- * Deletes the durable backup for `storageName`. When `expectedId` is supplied, retirement occurs only if the stored
- * record still carries that id, so a stale cleanup callback can never erase a newer recovery backup. If the retired
- * record preserved additional unseen drafts, the next draft is promoted atomically in the same transaction and returned.
- */
-export async function deleteDraftRecoveryBackup(storageName: string, expectedId?: string): Promise<DraftRecoveryBackup | undefined> {
+/** Retiring a draft promotes the next unseen draft in the same transaction. */
+export function deleteDraftRecoveryBackup(storageName: string, expectedId: string): Promise<DraftRecoveryBackup | undefined> {
+  return updateCurrentBackup(storageName, expectedId, promoteNextBackup);
+}
+
+async function updateCurrentBackup(
+  storageName: string,
+  expectedId: string,
+  update: (current: DraftRecoveryBackup) => DraftRecoveryBackup | undefined,
+): Promise<DraftRecoveryBackup | undefined> {
   const database = await openRecoveryDatabase();
   try {
-    let promoted: DraftRecoveryBackup | undefined;
+    let next: DraftRecoveryBackup | undefined;
     await runTransaction(database, DRAFT_RECOVERY_STORE, 'readwrite', (store) => {
-      if (expectedId === undefined) {
-        store.delete(storageName);
-        return;
-      }
-      const readRequest = store.get(storageName);
-      readRequest.onsuccess = () => {
-        const raw: unknown = readRequest.result;
-        const existing = parseDraftRecoveryBackup(raw);
-        if (existing !== undefined && existing.id === expectedId) {
-          promoted = promoteNextBackup(existing);
-          if (promoted === undefined) {
-            store.delete(storageName);
-          } else {
-            store.put(promoted, storageName);
-          }
+      const request = store.get(storageName);
+      request.onsuccess = () => {
+        const current = parseDraftRecoveryBackup(request.result);
+        if (current?.id !== expectedId) {
+          return;
+        }
+        next = update(current);
+        if (next === undefined) {
+          store.delete(storageName);
+        } else if (next !== current) {
+          store.put(next, storageName);
         }
       };
     });
-    return promoted;
+    return next;
   } finally {
     database.close();
   }

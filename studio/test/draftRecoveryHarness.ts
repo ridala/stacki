@@ -342,6 +342,7 @@ interface DeleteGate {
 }
 
 export class FakeIndexedDB {
+  lastStorageFailure: Error | undefined;
   private readonly databases = new Map<string, StoredDatabase>();
   private readonly openFailures = new Map<string, Error>();
   private readonly deleteFailures = new Map<string, Error>();
@@ -384,6 +385,7 @@ export class FakeIndexedDB {
     const finish = () => {
       const failure = this.deleteFailures.get(name);
       if (failure !== undefined) {
+        this.lastStorageFailure = failure;
         request.error = failure;
         request.onerror?.({ target: request });
         this.notify();
@@ -488,6 +490,8 @@ export class FakeIndexedDB {
   checkStoreWrite(databaseName: string, storeName: string): void {
     const failure = this.writeFailures.get(storeFaultKey(databaseName, storeName));
     if (failure !== undefined) {
+      this.lastStorageFailure = failure;
+      this.notify();
       throw failure;
     }
   }
@@ -559,6 +563,7 @@ interface RoomState {
 
 export class FakeSyncServer {
   dropUpdates = false;
+  dropSaveAcknowledgements = false;
   offline = false;
   readonly sentMessages: Array<{ readonly file: string; readonly workspaceId: string | undefined; readonly message: Record<string, unknown> }> = [];
   private readonly rooms = new Map<string, RoomState>();
@@ -661,6 +666,10 @@ export class FakeSyncServer {
       }
       const encoded = string(message['update'], 12_000_000);
       Y.applyUpdate(room.doc, new Uint8Array(Buffer.from(encoded, 'base64')));
+      if (this.dropSaveAcknowledgements) {
+        this.notify();
+        return;
+      }
       const save = message['save'];
       queueMicrotask(() => {
         if (socket.readyState === FakeWebSocket.OPEN) {

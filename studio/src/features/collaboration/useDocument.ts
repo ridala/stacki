@@ -55,10 +55,13 @@ export interface SharedDocumentOptions {
   /** Replaces this document with a fresh one over empty browser storage, carrying `restore` into it. */
   readonly restart: (restore: string | undefined, backup?: DraftRecoveryBackup | undefined) => void;
 }
-type PendingBackupRecovery =
+type RecoveryState =
   | { readonly kind: 'restore'; readonly backup: DraftRecoveryBackup }
   | { readonly kind: 'ask'; readonly backup: DraftRecoveryBackup }
-  | { readonly kind: 'keep-waiting'; readonly backup: DraftRecoveryBackup };
+  | { readonly kind: 'keep-waiting'; readonly backup: DraftRecoveryBackup }
+  | { readonly kind: 'retiring'; readonly backup: DraftRecoveryBackup }
+  | { readonly kind: 'retained'; readonly backup: DraftRecoveryBackup }
+  | { readonly kind: 'promoted'; readonly backup: DraftRecoveryBackup };
 type ReplacementResolution =
   | { readonly kind: 'epoch-mismatch'; readonly additionalBackups: readonly DraftRecoveryBackupEntry[] }
   | {
@@ -138,8 +141,7 @@ export class SharedDocument {
   private persistenceSynced = false;
   private readonly storageName: string;
   private restore: string | undefined;
-  private pendingRecovery: PendingBackupRecovery | undefined;
-  private promotedBackup: DraftRecoveryBackup | undefined;
+  private recoveryState: RecoveryState | undefined;
   private replacementResolution: ReplacementResolution | undefined;
   private restarting = false;
   private readonly stamp: SourceStamp;
@@ -152,7 +154,7 @@ export class SharedDocument {
     this.stamp = new SourceStamp(file);
     this.restore = options.restore;
     if (options.restore !== undefined && options.restoreBackup !== undefined) {
-      this.pendingRecovery = { kind: 'restore', backup: options.restoreBackup };
+      this.recoveryState = { kind: 'restore', backup: options.restoreBackup };
     }
     this.storageName = documentStorageName(location.origin, file, workspaceId);
     this.persistence = new IndexeddbPersistence(this.storageName, this.doc);
@@ -221,21 +223,21 @@ export class SharedDocument {
         case 'none':
           return;
         case 'keep-waiting':
-          this.pendingRecovery = { kind: 'keep-waiting', backup };
+          this.recoveryState = { kind: 'keep-waiting', backup };
           return;
         case 'restore':
-          this.pendingRecovery = { kind: 'restore', backup: decision.backup };
+          this.recoveryState = { kind: 'restore', backup: decision.backup };
           this.restore = decision.backup.source;
           this.emit();
           return;
         case 'ask':
           this.restore = undefined;
-          this.pendingRecovery = { kind: 'ask', backup: decision.backup };
+          this.recoveryState = { kind: 'ask', backup: decision.backup };
           this.emit();
           return;
         case 'retire': {
           this.restore = undefined;
-          this.pendingRecovery = undefined;
+          this.recoveryState = undefined;
           if (database !== null && restoredBackupId !== decision.backupId) {
             const marked = await writeRestoredBackupId(database, decision.backupId);
             if (marked) {
@@ -362,7 +364,7 @@ export class SharedDocument {
           this.epoch = epoch;
           this.selfId = string(message['self'] ?? '', 100);
           this.peers = [];
-          if (this.pendingRecovery !== undefined && this.reconcileSameEpochRecovery(message, hadLocalEpoch)) {
+          if (this.reconcileSameEpochRecovery(message, hadLocalEpoch)) {
             this.emit();
             return;
           }
@@ -377,7 +379,8 @@ export class SharedDocument {
           this.synchronized = true;
           this.ready = true;
           this.attention = [];
-          this.status = shouldReplay ? 'Saving' : 'Saved';
+          // Selection and edit listeners can observe this status before restoreKeptDraft starts its IndexedDB check.
+          this.status = shouldReplay || this.recoveryState?.kind === 'restore' ? 'Saving' : 'Saved';
           if (shouldReplay) {
             this.send({
               type: 'update',
@@ -471,14 +474,33 @@ export class SharedDocument {
     if (!this.saves.saved(sequence)) {
       return;
     }
-    this.status = this.saves.pending ? 'Saving' : 'Saved';
-    if (!this.saves.pending) {
-      this.saveRecoveries = 0;
-      this.error = '';
-      this.attention = [];
-      this.noteConfirmedSource();
-      this.maybeActivatePromotedBackup();
+    if (this.saves.pending) {
+      this.status = 'Saving';
+      return;
     }
+    this.saveRecoveries = 0;
+    this.error = '';
+    this.attention = [];
+    this.completeSave();
+  }
+  /** The server acknowledgement and the local recovery transaction can finish in either order. */
+  private completeSave(): void {
+    if (!this.synchronized || this.saves.pending || this.recoveryState?.kind === 'retiring') {
+      return;
+    }
+    if (this.recoveryState?.kind === 'promoted') {
+      const promoted = this.recoveryState.backup;
+      const currentSource = this.text.toString();
+      if (promoted.source === currentSource) {
+        this.retireRestoredBackup(promoted);
+        return;
+      }
+      const additional = collectDistinctBackupEntries(promoted, [promoted.source, currentSource]).map(asConfirmationBackupEntry);
+      this.pauseForBackupChoice(promoted, promoted.source, currentSource, additional, { resetStorageOnLatest: false });
+      return;
+    }
+    this.status = 'Saved';
+    this.noteConfirmedSource();
   }
   /**
    * The server's copy has a new identity and this browser holds a draft of the old one. A different identity cannot converge by
@@ -496,7 +518,7 @@ export class SharedDocument {
     } finally {
       probe.destroy();
     }
-    const pendingBackup = this.pendingRecovery?.backup;
+    const pendingBackup = this.recoveryState?.backup;
     const decision = decideReplacedDraftWithBackup({
       localSource: this.text.toString(),
       localEpoch: this.epoch,
@@ -504,6 +526,11 @@ export class SharedDocument {
       serverSource,
       confirmedDigest: readConfirmedDigest(localStorage, this.storageName),
     });
+    // A late persistence callback must not replace this decision or discard its waiting drafts.
+    this.restore = undefined;
+    if (pendingBackup !== undefined) {
+      this.recoveryState = { kind: 'ask', backup: pendingBackup };
+    }
     switch (decision.kind) {
       case 'adopt':
         this.status = 'Connecting';
@@ -560,14 +587,16 @@ export class SharedDocument {
   }
   /** The text a "Copy my draft" copies: the kept draft while a conflict waits, else the page as it is. */
   draftSource(): string {
-    return this.replacement?.localSource ?? this.restore ?? this.pendingRecovery?.backup.source ?? this.text.toString();
+    const state = this.recoveryState;
+    const waiting = state?.kind === 'ask' || state?.kind === 'keep-waiting' ? state.backup.source : undefined;
+    return this.replacement?.localSource ?? this.restore ?? waiting ?? this.text.toString();
   }
   /**
    * Deletes this draft's browser storage and asks the owner for a fresh document over the server's copy. When keeping
    * local changes, a separate durable backup (including any additional preserved unseen drafts) is committed first so
    * navigation, tab close, disconnect, or deletion failure cannot lose kept text. When loading the latest without
-   * remaining backups, normal storage is deleted before clearing the backup so an interrupted delete cannot replay
-   * unsent offline changes to the server.
+   * remaining backups, any existing backup is durably marked dismissed before deleting normal storage so an
+   * interrupted deletion can neither replay unsent offline changes nor auto-restore the rejected draft on reopen.
    */
   private async startOver(
     restore: string | undefined,
@@ -580,12 +609,45 @@ export class SharedDocument {
     }
     this.restarting = true;
     this.disconnectConnection();
+    const backup = this.backupForRestart(restore, serverSource, replacedEpoch, additionalBackups);
+    if (backup !== undefined) {
+      try {
+        await writeDraftRecoveryBackup(backup);
+      } catch (error: unknown) {
+        this.restarting = false;
+        if (!this.closed) {
+          reportActionToast(studioTranslate('studio.draftReplaced.failed', { message: String(error) }), 'error', []);
+        }
+        return;
+      }
+      if (this.closed) {
+        return;
+      }
+      // If deletion fails, a different answer on retry must supersede the backup we just committed.
+      this.recoveryState = { kind: 'ask', backup };
+    }
+    if (!(await this.deleteLocalStorageForRestart())) {
+      return;
+    }
+    if (backup?.resolution?.kind === 'dismissed') {
+      // An interrupted cleanup is safe. The next open retires the dismissal over empty storage.
+      await deleteDraftRecoveryBackup(this.storageName, backup.id).catch(() => undefined);
+    }
+    if (!this.closed) {
+      this.options.restart(restore, backup);
+    }
+  }
+  private backupForRestart(
+    restore: string | undefined,
+    serverSource: string,
+    replacedEpoch: string,
+    additionalBackups: readonly DraftRecoveryBackupEntry[],
+  ): DraftRecoveryBackup | undefined {
     if (restore !== undefined) {
       if (replacedEpoch.length === 0) {
-        this.restarting = false;
         throw new Error('Assertion failed: replaced draft backup has an epoch');
       }
-      const backup = buildDraftRecoveryBackup(
+      return buildDraftRecoveryBackup(
         {
           version: 1,
           id: crypto.randomUUID(),
@@ -598,66 +660,16 @@ export class SharedDocument {
         },
         additionalBackups,
       );
-      try {
-        await writeDraftRecoveryBackup(backup);
-      } catch (error: unknown) {
-        this.restarting = false;
-        if (!this.closed) {
-          reportActionToast(studioTranslate('studio.draftReplaced.failed', { message: String(error) }), 'error', []);
-        }
-        return;
-      }
-      this.pendingRecovery = { kind: 'restore', backup };
-      if (this.closed) {
-        return;
-      }
-      if (!(await this.deleteLocalStorageForRestart())) {
-        return;
-      }
-      this.options.restart(restore, backup);
-      return;
     }
-
-    const nextPreserved = additionalBackups[0];
-    if (nextPreserved !== undefined) {
-      const promoted = buildDraftRecoveryBackup(asConfirmationBackupEntry(nextPreserved), additionalBackups.slice(1));
-      try {
-        await writeDraftRecoveryBackup(promoted);
-      } catch (error: unknown) {
-        this.restarting = false;
-        if (!this.closed) {
-          reportActionToast(studioTranslate('studio.draftReplaced.failed', { message: String(error) }), 'error', []);
-        }
-        return;
-      }
-      this.pendingRecovery = { kind: 'ask', backup: promoted };
-      if (this.closed) {
-        return;
-      }
-      if (!(await this.deleteLocalStorageForRestart())) {
-        return;
-      }
-      this.options.restart(undefined);
-      return;
+    const next = additionalBackups[0];
+    if (next !== undefined) {
+      return buildDraftRecoveryBackup(asConfirmationBackupEntry(next), additionalBackups.slice(1));
     }
-
-    if (!(await this.deleteLocalStorageForRestart())) {
-      return;
+    const previous = this.recoveryState?.backup;
+    if (previous === undefined) {
+      return undefined;
     }
-    try {
-      await deleteDraftRecoveryBackup(this.storageName);
-    } catch (error: unknown) {
-      this.restarting = false;
-      if (!this.closed) {
-        reportActionToast(studioTranslate('studio.draftReplaced.failed', { message: String(error) }), 'error', []);
-      }
-      return;
-    }
-    this.pendingRecovery = undefined;
-    if (this.closed) {
-      return;
-    }
-    this.options.restart(undefined);
+    return { ...asConfirmationBackupEntry(previous), resolution: { kind: 'dismissed' } };
   }
   private async deleteLocalStorageForRestart(): Promise<boolean> {
     try {
@@ -705,8 +717,7 @@ export class SharedDocument {
     }
     this.replacement = undefined;
     this.replacementResolution = undefined;
-    this.pendingRecovery = undefined;
-    this.promotedBackup = undefined;
+    this.recoveryState = undefined;
     this.restore = undefined;
     try {
       await this.persistence.destroy();
@@ -723,15 +734,19 @@ export class SharedDocument {
    * Returns true when the document paused for a user choice (Keep my changes / Load the latest).
    */
   private reconcileSameEpochRecovery(message: Record<string, unknown>, hadLocalEpoch: boolean): boolean {
-    const pending = this.pendingRecovery;
-    if (pending === undefined) {
+    const state = this.recoveryState;
+    if (state === undefined) {
+      return false;
+    }
+    if (state.kind === 'retiring' || state.kind === 'retained' || state.kind === 'promoted') {
+      // A live reconnect replays the chosen edit. Its waiting drafts still belong to a replacement on a different epoch.
       return false;
     }
     const updateBytes = decode(string(message['update'], messageCharsMax(this.file)));
     const serverState = inspectServerSyncState(updateBytes, this.doc);
     const decision = decideSameEpochRecovery({
-      pendingKind: pending.kind,
-      backup: pending.backup,
+      pendingKind: state.kind,
+      backup: state.backup,
       hadLocalEpoch,
       localSource: this.text.toString(),
       serverSource: serverState.serverSource,
@@ -739,12 +754,12 @@ export class SharedDocument {
     });
     switch (decision.kind) {
       case 'proceed':
-        this.pendingRecovery = undefined;
+        this.recoveryState = undefined;
         return false;
       case 'restore':
       case 'retire':
         this.restore = decision.backup.source;
-        this.pendingRecovery = { kind: 'restore', backup: decision.backup };
+        this.recoveryState = { kind: 'restore', backup: decision.backup };
         return false;
       case 'ask':
         if (!decision.resetStorageOnLatest) {
@@ -767,7 +782,7 @@ export class SharedDocument {
     if (restore === undefined) {
       return;
     }
-    const backup = this.pendingRecovery?.backup;
+    const backup = this.recoveryState?.backup;
     const currentSource = this.text.toString();
     if (currentSource !== restore && backup !== undefined && sourceDigest(currentSource) !== backup.serverSourceDigest) {
       const additionalBackups = collectDistinctBackupEntries(backup, [backup.source, currentSource]).map(asConfirmationBackupEntry);
@@ -791,9 +806,7 @@ export class SharedDocument {
       }
     }
     if (backup !== undefined) {
-      this.pendingRecovery = undefined;
-      const requiredSnapshot = Y.snapshot(this.doc);
-      void this.retireBackupOncePersisted(backup, requiredSnapshot);
+      this.retireRestoredBackup(backup);
     }
   }
   private pauseForBackupChoice(
@@ -806,8 +819,7 @@ export class SharedDocument {
     this.ready = false;
     this.disconnectConnection();
     this.restore = undefined;
-    this.promotedBackup = undefined;
-    this.pendingRecovery = { kind: 'ask', backup };
+    this.recoveryState = { kind: 'ask', backup };
     this.replacement = { localSource, serverSource };
     this.replacementResolution = {
       kind: 'backup-conflict',
@@ -819,63 +831,64 @@ export class SharedDocument {
   }
   private retainFailedRestoration(restore: string, backup: DraftRecoveryBackup | undefined): void {
     const serverSource = this.text.toString();
+    if (backup !== undefined) {
+      const retained = this.recordRefusal(backup, serverSource);
+      const additional = collectDistinctBackupEntries(retained, [restore, serverSource]).map(asConfirmationBackupEntry);
+      this.pauseForBackupChoice(retained, restore, serverSource, additional, { resetStorageOnLatest: false });
+      return;
+    }
     this.ready = false;
     this.disconnectConnection();
-    this.promotedBackup = undefined;
     this.replacement = { localSource: restore, serverSource };
-    const additionalBackups = backup !== undefined ? collectDistinctBackupEntries(backup, [restore, serverSource]).map(asConfirmationBackupEntry) : [];
-    this.replacementResolution =
-      backup !== undefined
-        ? { kind: 'backup-conflict', backup, additionalBackups, resetStorageOnLatest: false }
-        : { kind: 'epoch-mismatch', additionalBackups: [] };
-    this.pendingRecovery = backup !== undefined ? { kind: 'ask', backup } : undefined;
+    this.replacementResolution = { kind: 'epoch-mismatch', additionalBackups: [] };
     this.needAttention({ kind: 'draft-replaced' });
   }
-  /** Retires the recovery backup only once normal IndexedDB persistence has committed the full restored snapshot. */
-  private async retireBackupOncePersisted(backup: DraftRecoveryBackup, requiredSnapshot: Y.Snapshot): Promise<void> {
-    if (this.closed || !this.persistenceSynced) {
-      return;
+  private recordRefusal(backup: DraftRecoveryBackup, serverSource: string): DraftRecoveryBackup {
+    if (this.epoch.length === 0 || sourceDigest(serverSource) !== backup.serverSourceDigest) {
+      return backup;
     }
+    const refused: DraftRecoveryBackup = { ...backup, resolution: { kind: 'refused', epoch: this.epoch } };
+    void writeDraftRecoveryBackup(refused).catch(() => {
+      // If the refusal cannot be recorded, the next open preserves both versions.
+    });
+    return refused;
+  }
+  private retireRestoredBackup(backup: DraftRecoveryBackup): void {
+    const retirement = { kind: 'retiring', backup } as const;
+    this.recoveryState = retirement;
+    this.status = 'Saving';
+    void this.retireBackupOncePersisted(backup, Y.snapshot(this.doc)).then((next) => {
+      if (this.closed || this.recoveryState !== retirement) {
+        return;
+      }
+      this.recoveryState = next;
+      if (this.status === 'Saving') {
+        this.completeSave();
+      }
+      this.emit();
+    });
+  }
+  /** Retire only after checking both insertions and deletions. A failed write leaves the backup available on reconnect. */
+  private async retireBackupOncePersisted(backup: DraftRecoveryBackup, requiredSnapshot: Y.Snapshot): Promise<RecoveryState | undefined> {
+    const retained = { kind: 'retained', backup } as const;
     const database = this.persistence.db;
-    if (database === null) {
-      return;
+    if (!this.persistenceSynced || database === null) {
+      return retained;
     }
     const persisted = await verifyNormalPersistence(database, requiredSnapshot);
-    if (!persisted || this.closed) {
-      return;
+    if (!persisted || this.closed || this.recoveryState?.kind !== 'retiring') {
+      return retained;
     }
     const marked = await writeRestoredBackupId(database, backup.id);
-    if (!marked || this.closed) {
-      return;
+    if (!marked || this.closed || this.recoveryState?.kind !== 'retiring') {
+      return retained;
     }
-    let promoted: DraftRecoveryBackup | undefined;
     try {
-      promoted = await deleteDraftRecoveryBackup(this.storageName, backup.id);
+      const promoted = await deleteDraftRecoveryBackup(this.storageName, backup.id);
+      return promoted === undefined ? undefined : { kind: 'promoted', backup: promoted };
     } catch {
-      return;
+      return retained;
     }
-    if (this.closed || promoted === undefined) {
-      return;
-    }
-    this.promotedBackup = promoted;
-    this.maybeActivatePromotedBackup();
-  }
-  /** Presents the next independently preserved backup once the just-restored version is confirmed saved on the server. */
-  private maybeActivatePromotedBackup(): void {
-    const promoted = this.promotedBackup;
-    if (promoted === undefined || this.closed || !this.synchronized || this.saves.pending || this.status !== 'Saved') {
-      return;
-    }
-    this.promotedBackup = undefined;
-    const currentSource = this.text.toString();
-    if (promoted.source === currentSource) {
-      const requiredSnapshot = Y.snapshot(this.doc);
-      void this.retireBackupOncePersisted(promoted, requiredSnapshot);
-      return;
-    }
-    const additionalBackups = collectDistinctBackupEntries(promoted, [promoted.source, currentSource]).map(asConfirmationBackupEntry);
-    this.pauseForBackupChoice(promoted, promoted.source, currentSource, additionalBackups, { resetStorageOnLatest: false });
-    this.emit();
   }
   /** Records what the server has confirmed, so a later replaced draft that still reads this way can be dropped without asking. */
   private noteConfirmedSource() {
@@ -885,7 +898,10 @@ export class SharedDocument {
     if (this.saves.pending) {
       return;
     }
-    if (this.restore !== undefined || this.pendingRecovery !== undefined || this.replacement !== undefined) {
+    if (this.restore !== undefined || this.replacement !== undefined) {
+      return;
+    }
+    if (this.recoveryState !== undefined && this.recoveryState.kind !== 'retained') {
       return;
     }
     if (this.status === 'Saved') {
