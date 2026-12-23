@@ -174,7 +174,7 @@ test('merge-following a branch with local commits keeps inactive branch remote h
   assert.equal(await gitHubAhead(setup.workspace), undefined);
 });
 
-test('a conflicted pull review preserves inactive branches last integrated remote heads', async (context) => {
+test('a conflicted pull review records only the active branch target without snapshotting other remote heads', async (context) => {
   const setup = await twoBranchFixture(context);
   await setup.workspace.commit(await setup.workspace.load(), 'Local index', ['src/pages/index.astro']);
   const mainConflict = await setup.pushOn('main', 'src/pages/index.astro', '<h1>Remote index</h1>');
@@ -185,10 +185,11 @@ test('a conflicted pull review preserves inactive branches last integrated remot
   if (!('review' in pulled)) {
     assert.fail('Expected pull conflict review');
   }
-  assert.equal(pulled.review.target, mainConflict);
-  assert.equal(pulled.review.remote.find((branch) => branch.name === 'main')?.head, mainConflict);
-  assert.equal(pulled.review.remote.find((branch) => branch.name === 'feature')?.head, setup.featureBase);
-  assert.notEqual(pulled.review.remote.find((branch) => branch.name === 'feature')?.head, featureNext);
+  assert.deepEqual(pulled.review, { target: mainConflict });
+  const manifest = await readGitWorkspace(setup.root);
+  assert.ok(manifest);
+  assert.equal(manifest.remote.find((branch) => branch.name === 'feature')?.head, setup.featureBase);
+  assert.notEqual(manifest.remote.find((branch) => branch.name === 'feature')?.head, featureNext);
 });
 
 const entry = (sha: string): FollowEntry => ({ mode: '100644', sha: sha.repeat(40) });

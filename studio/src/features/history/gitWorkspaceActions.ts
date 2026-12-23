@@ -25,11 +25,13 @@ export async function pullGitWorkspace(state: GitWorkspaceState) {
     throw new ReferencedError('git.studio.notPushed');
   }
   const result = await mergeGitWorkspace(state, 'refs/remotes/origin/' + state.manifest.branch, target.head);
-  const branchRemote = updateRemoteHead(state.manifest.remote, state.manifest.branch, target.head);
   const merged = result.manifest;
   if (!merged) {
-    return { ...result, review: { target: target.head, remote: branchRemote } };
+    // Store only the witnessed remote target so resolution updates the active branch in the current manifest
+    // without overwriting other branches that advanced while the conflict waited for review.
+    return { ...result, review: { target: target.head } };
   }
+  const branchRemote = updateRemoteHead(merged.remote, merged.branch, target.head);
   // Only the active branch merged GitHub; inactive local branches keep their last integrated remote heads,
   // while branches newly discovered on GitHub start at the head just added to `branches`.
   const added = remote.filter((entry) => !merged.branches.some((local) => local.name === entry.name));
@@ -315,7 +317,7 @@ async function overlayGitHub(state: GitWorkspaceState, rooms: ReturnType<typeof 
 }
 
 /** Record the remote head just integrated for `branch`, leaving every other branch's last integrated head untouched. */
-function updateRemoteHead(remote: GitWorkspaceManifest['remote'], branch: string, head: string): GitWorkspaceManifest['remote'] {
+export function updateRemoteHead(remote: GitWorkspaceManifest['remote'], branch: string, head: string): GitWorkspaceManifest['remote'] {
   return remote.some((entry) => entry.name === branch)
     ? remote.map((entry) => (entry.name === branch ? { name: branch, head } : entry))
     : [...remote, { name: branch, head }];

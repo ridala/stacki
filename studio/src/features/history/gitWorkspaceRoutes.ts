@@ -14,6 +14,7 @@ import {
   parkGitWorkspace,
   pullGitWorkspace,
   unparkGitWorkspace,
+  updateRemoteHead,
 } from './gitWorkspaceActions';
 import type { RoleView } from '../../../vendor/stacki/shared/properties/projectRoles';
 import { requestRole } from '../roles/serverAccess';
@@ -103,7 +104,16 @@ async function runGitWorkspaceCommand(
           ...pulled.review,
         };
       }
-      return applyGitWorkspaceChange(state, rooms, pulled);
+      const outcome = await applyGitWorkspaceChange(state, rooms, pulled);
+      if (
+        'manifest' in pulled &&
+        pulled.manifest !== undefined &&
+        workspace.review.kind === 'pending' &&
+        workspace.review.branch === 'refs/remotes/origin/' + state.manifest.branch
+      ) {
+        workspace.review = { kind: 'none' };
+      }
+      return outcome;
     }
     case 'restoreFile': {
       const input = parseIpcPayload('git:restoreFile', data);
@@ -116,8 +126,14 @@ async function runGitWorkspaceCommand(
     case 'deleteBranch':
       return deleteGitWorkspaceBranch(state, parseIpcPayload('git:deleteBranch', data));
     case 'merge':
-    case 'resolveMerge':
-      return applyGitWorkspaceChange(state, rooms, await resolveGitWorkspaceCommand(workspace, state, rooms, command, data, role));
+    case 'resolveMerge': {
+      const resolved = await resolveGitWorkspaceCommand(workspace, state, rooms, command, data, role);
+      const outcome = await applyGitWorkspaceChange(state, rooms, resolved.change);
+      if (resolved.change.manifest !== undefined && resolved.remoteReview) {
+        workspace.review = { kind: 'none' };
+      }
+      return outcome;
+    }
     default:
       throw new Error('Unsupported Git command.');
   }
@@ -133,7 +149,11 @@ async function resolveGitWorkspaceCommand(
   const branch = gitBranchName(data['branch']);
   const review = workspace.review;
   const remoteReview = branch.startsWith('refs/remotes/origin/');
-  if (remoteReview && (review.kind !== 'pending' || review.branch !== branch || review.head !== gitWorkspaceBranch(state.manifest).head)) {
+  const expectedRemoteBranch = 'refs/remotes/origin/' + state.manifest.branch;
+  if (
+    remoteReview &&
+    (review.kind !== 'pending' || review.branch !== branch || branch !== expectedRemoteBranch || review.head !== gitWorkspaceBranch(state.manifest).head)
+  ) {
     throw new ReferencedError('git.studio.pullReviewChanged');
   }
   const target = remoteReview && review.kind === 'pending' ? review.target : state.manifest.branches.find((entry) => entry.name === branch)?.head;
@@ -149,7 +169,17 @@ async function resolveGitWorkspaceCommand(
   await assertMergeResolutions(role, choices, sides, rooms.guard);
   const merged = await mergeGitWorkspace(state, branch, target, choices);
   if (merged.manifest && remoteReview && review.kind === 'pending') {
-    return { ...merged, manifest: { ...merged.manifest, remote: review.remote } };
+    return {
+      remoteReview,
+      // Update only the active branch's remote head in the current manifest so other branches keep advances made during review.
+      change: {
+        ...merged,
+        manifest: {
+          ...merged.manifest,
+          remote: updateRemoteHead(merged.manifest.remote, merged.manifest.branch, review.target),
+        },
+      },
+    };
   }
-  return merged;
+  return { remoteReview, change: merged };
 }
