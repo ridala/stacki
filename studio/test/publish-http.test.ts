@@ -152,20 +152,94 @@ async function leasedPublishServer(root: string, publisher: Publisher) {
   return { server, url };
 }
 
+const PUBLISH_WAIT_TIMEOUT_MS = 30_000;
+
+function isTerminalPublishState(state: PublishState, id: string): boolean {
+  return state.kind !== 'idle' && state.kind !== 'building' && state.id === id;
+}
+
+function describePublishState(state: PublishState): string {
+  return JSON.stringify(state);
+}
+
 function waitForTerminalPublish(publisher: Publisher, id: string): Promise<PublishState> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let stop: (() => void) | undefined;
     let settled = false;
+    const finish = (outcome: { readonly ok: true; readonly state: PublishState } | { readonly ok: false; readonly error: Error }) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      stop?.();
+      if (outcome.ok) {
+        resolve(outcome.state);
+      } else {
+        reject(outcome.error);
+      }
+    };
+    const timer = setTimeout(() => {
+      const detail = describePublishState(publisher.state);
+      const error = new Error(`Timed out waiting ${PUBLISH_WAIT_TIMEOUT_MS} ms for publish ${id} to finish: ${detail}`);
+      finish({ ok: false, error });
+    }, PUBLISH_WAIT_TIMEOUT_MS);
+    timer.unref();
     stop = publisher.subscribe((state) => {
-      if (state.kind !== 'idle' && state.kind !== 'building' && state.id === id) {
-        settled = true;
-        stop?.();
-        resolve(state);
+      if (isTerminalPublishState(state, id)) {
+        finish({ ok: true, state });
+      } else if (state.kind === 'idle' || state.id !== id) {
+        const error = new Error(`Publish ${id} was replaced before finishing: ${describePublishState(state)}`);
+        finish({ ok: false, error });
       }
     });
     if (settled) {
       stop();
     }
+  });
+}
+
+// Wait for a test synchronization gate while failing immediately if the publish finishes or fails first.
+function waitForPublishCheckpoint(publisher: Publisher, id: string, checkpoint: Promise<void>, label: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let stop: (() => void) | undefined;
+    let settled = false;
+    const finish = (outcome: { readonly ok: true } | { readonly ok: false; readonly error: unknown }) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      stop?.();
+      if (outcome.ok) {
+        resolve();
+      } else {
+        reject(outcome.error);
+      }
+    };
+    const timer = setTimeout(() => {
+      const detail = describePublishState(publisher.state);
+      const error = new Error(`Timed out waiting ${PUBLISH_WAIT_TIMEOUT_MS} ms for publish ${id} to reach ${label}: ${detail}`);
+      finish({ ok: false, error });
+    }, PUBLISH_WAIT_TIMEOUT_MS);
+    timer.unref();
+    stop = publisher.subscribe((state) => {
+      if (isTerminalPublishState(state, id)) {
+        const error = new Error(`Publish ${id} reached terminal state "${state.kind}" before ${label}: ${describePublishState(state)}`);
+        finish({ ok: false, error });
+      } else if (state.kind === 'idle' || state.id !== id) {
+        const error = new Error(`Publish ${id} was replaced before ${label}: ${describePublishState(state)}`);
+        finish({ ok: false, error });
+      }
+    });
+    if (settled) {
+      stop();
+      return;
+    }
+    void checkpoint.then(
+      () => finish({ ok: true }),
+      (error: unknown) => finish({ ok: false, error }),
+    );
   });
 }
 
@@ -403,7 +477,7 @@ test('an unrelated workspace move after follow still rejects the publish snapsho
     assert.equal(started.kind, 'building');
 
     // Wait until this publish's own follow finishes, then move the workspace from an unrelated context before snapshot capture.
-    await followedGate;
+    await waitForPublishCheckpoint(harness.publisher, started.id, followedGate, 'follow completion');
     const followIdentity = (await readWorkspaceId(harness.setup.root)) ?? '';
     assert.match(followIdentity, /^git-/);
     await lockedGitWorkspace(harness.setup.root, harness.setup.workspace, harness.rooms, async (state) =>
@@ -466,7 +540,7 @@ test('an unrelated workspace move before review snapshot rejects cleanly without
     const started = parsePublishState(await startResponse.json());
     assert.equal(started.kind, 'building');
 
-    await followedGate;
+    await waitForPublishCheckpoint(harness.publisher, started.id, followedGate, 'review follow completion');
     await lockedGitWorkspace(harness.setup.root, harness.setup.workspace, harness.rooms, async (state) =>
       applyGitWorkspaceChange(state, harness.rooms, await switchGitWorkspace(state, { branch: 'other', create: true })),
     );
@@ -609,7 +683,7 @@ test('an unrelated workspace move before a github_changed retry rejects cleanly'
     const started = parsePublishState(await startResponse.json());
     assert.equal(started.kind, 'building');
 
-    await commitWaitingGate;
+    await waitForPublishCheckpoint(harness.publisher, started.id, commitWaitingGate, 'first commit attempt');
     await harness.push('src/pages/faq.astro', '<h1>FAQ</h1>');
     await lockedGitWorkspace(harness.setup.root, harness.setup.workspace, harness.rooms, async (state) =>
       applyGitWorkspaceChange(state, harness.rooms, await switchGitWorkspace(state, { branch: 'other', create: true })),
