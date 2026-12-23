@@ -716,29 +716,88 @@ interface DocumentRestart {
   readonly workspaceId: string | undefined;
   readonly restore: string | undefined;
 }
-export function useDocument(file: string, active = true, workspaceId?: string) {
-  const [document, setDocument] = useState<SharedDocument>();
-  const [, refresh] = useState(0);
-  const [restart, setRestart] = useState<DocumentRestart | undefined>(undefined);
-  useEffect(() => {
-    const restore = restoreFor(restart, file, workspaceId);
+/**
+ * Owns the active document for a mounted editor session so a one-shot draft recovery is consumed exactly once.
+ * Why: keeping the restart request in React state left the old `restore` text alive after `restoreKeptDraft` cleared
+ * the document's copy; editing again, switching files, and returning would hand that stale text to a fresh document.
+ */
+export class DocumentHost {
+  private document: SharedDocument | undefined;
+  private unsubscribeDocument: (() => void) | undefined;
+  private pendingRestart: DocumentRestart | undefined;
+  private suspended = false;
+  private readonly listeners = new Set<() => void>();
+  current(file: string, workspaceId: string | undefined): SharedDocument | undefined {
+    return this.document?.file === file && this.document.workspaceId === workspaceId ? this.document : undefined;
+  }
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  open(file: string, workspaceId: string | undefined): SharedDocument {
+    this.closeCurrent();
+    const restore = consumeDocumentRestart(this.pendingRestart, file, workspaceId);
+    this.pendingRestart = undefined;
+    let active = true;
     const document = new SharedDocument(file, workspaceId, {
       restore,
-      restart: (next) => setRestart({ file, workspaceId, restore: next }),
+      restart: (next) => {
+        if (!active) {
+          return;
+        }
+        this.pendingRestart = { file, workspaceId, restore: next };
+        this.open(file, workspaceId);
+      },
     });
-    setDocument(document);
-    const unsubscribe = document.subscribe(() => refresh((value) => value + 1));
-    return () => {
+    this.document = document;
+    document.suspend(this.suspended);
+    const unsubscribe = document.subscribe(() => this.emit());
+    this.unsubscribeDocument = () => {
+      active = false;
       unsubscribe();
-      document.close();
     };
-  }, [file, workspaceId, restart]);
+    this.emit();
+    return document;
+  }
+  suspend(suspended: boolean): void {
+    this.suspended = suspended;
+    this.document?.suspend(suspended);
+  }
+  close(): void {
+    this.pendingRestart = undefined;
+    this.closeCurrent();
+  }
+  private closeCurrent(): void {
+    this.unsubscribeDocument?.();
+    this.unsubscribeDocument = undefined;
+    const previous = this.document;
+    this.document = undefined;
+    previous?.close();
+  }
+  private emit(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+}
+export function useDocument(file: string, active = true, workspaceId?: string) {
+  const [host] = useState(() => new DocumentHost());
+  const [, refresh] = useState(0);
+  useEffect(() => host.subscribe(() => refresh((value) => value + 1)), [host]);
   useEffect(() => {
-    document?.suspend(!active);
-  }, [document, active]);
+    host.suspend(!active);
+  }, [host, active]);
+  useEffect(() => {
+    host.open(file, workspaceId);
+    return () => {
+      host.close();
+    };
+  }, [host, file, workspaceId]);
   // File sessions can change while the editor and preview stay mounted.
   // Never pair the previous document's source/actions with the new filename.
-  return document?.file === file && document.workspaceId === workspaceId ? document : undefined;
+  return host.current(file, workspaceId);
 }
 function encode(bytes: Uint8Array) {
   let result = '';
@@ -754,7 +813,7 @@ function notifySourceUpdated(message: Readonly<Record<string, unknown>>): void {
     }),
   );
 }
-function restoreFor(restart: DocumentRestart | undefined, file: string, workspaceId: string | undefined): string | undefined {
+function consumeDocumentRestart(restart: DocumentRestart | undefined, file: string, workspaceId: string | undefined): string | undefined {
   if (restart === undefined) {
     return undefined;
   }
