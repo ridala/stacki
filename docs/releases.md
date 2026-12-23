@@ -52,8 +52,6 @@ include later changes.
   - assets: yield while joining paths; isolate test build caches
   - recording: start only once the region selector is off screen
   - ai: keep large model catalogs and group More models by provider
-- **CI and build**
-  - suite: rerun nights lost to runners; report real failures only
 
 ## 1.4.33
 
