@@ -6,13 +6,14 @@ import type { MenuEntry } from '../../../vendor/stacki/src/ui/menuModel';
 import type { Translator } from '../../../vendor/stacki/shared/properties/i18n/messageRef';
 
 /** The most causes held at once: one per kind, so this is also the number of kinds. */
-export const ATTENTION_CAUSES_MAX = 5;
-/** The longest server detail shown in the menu; a longer message is cut so one error cannot fill the screen. */
+export const ATTENTION_CAUSES_MAX = 6;
+/** The longest error detail shown in the menu; a longer message is cut so one error cannot fill the screen. */
 export const ATTENTION_DETAIL_CHARS_MAX = 240;
 
 export type AttentionCause =
   | { readonly kind: 'save-unconfirmed' }
   | { readonly kind: 'draft-failed' }
+  | { readonly kind: 'recovery-failed'; readonly detail: string }
   | { readonly kind: 'draft-replaced' }
   | { readonly kind: 'file-removed' }
   | { readonly kind: 'edit-failed'; readonly detail: string };
@@ -61,6 +62,7 @@ export function causeActions(cause: AttentionCause): readonly AttentionAction[] 
   switch (cause.kind) {
     case 'save-unconfirmed':
     case 'draft-failed':
+    case 'recovery-failed':
     case 'edit-failed':
       return ['retry'];
     case 'draft-replaced':
@@ -124,6 +126,8 @@ function causeTitle(cause: AttentionCause, translate: Translator): string {
       return translate('studio.attention.saveUnconfirmed.title');
     case 'draft-failed':
       return translate('studio.attention.draftFailed.title');
+    case 'recovery-failed':
+      return translate('studio.status.needsAttention');
     case 'draft-replaced':
       return translate('studio.attention.draftReplaced.title');
     case 'file-removed':
@@ -143,6 +147,8 @@ function causeText(cause: AttentionCause, translate: Translator): string {
       return translate('studio.attention.saveUnconfirmed.text');
     case 'draft-failed':
       return translate('studio.attention.draftFailed.text');
+    case 'recovery-failed':
+      return translate('studio.collab.offlineStorage', { message: cause.detail });
     case 'draft-replaced':
       return translate('studio.attention.draftReplaced.text');
     case 'file-removed':
@@ -175,6 +181,8 @@ function actionLabel(cause: AttentionCause, action: AttentionAction, translate: 
       return translate('studio.attention.saveUnconfirmed.action');
     case 'draft-failed':
       return translate('studio.attention.draftFailed.action');
+    case 'recovery-failed':
+      return translate('ui.retry');
     case 'draft-replaced':
       return translate('studio.attention.draftReplaced.action');
     case 'edit-failed':

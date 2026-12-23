@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as Y from 'yjs';
+import { attentionEntries, causeActions } from '../src/features/collaboration/attention';
 import { sourceDigest } from '../src/features/collaboration/draftReplacement';
 import {
   DRAFT_RECOVERY_DATABASE,
@@ -28,6 +29,7 @@ import {
 } from '../src/features/collaboration/draftRecoveryStorage';
 import { DocumentHost } from '../src/features/collaboration/useDocument';
 import { setEditorRole } from '../src/features/roles/roleStore';
+import { studioTranslate } from '../src/shared/studioTranslate';
 import { documentStorageName } from '../src/shared/workspaceIdentity';
 import { currentDocument, installBrowserEnvironment, subscribeHostAndServer, waitForState, type BrowserEnvironment } from './draftRecoveryHarness';
 
@@ -2984,3 +2986,118 @@ for (const choice of ['keep', 'latest'] as const) {
     }
   });
 }
+
+function assertRecoveryRetry(host: DocumentHost) {
+  const active = currentDocument(host, INDEX_FILE, WORKSPACE);
+  assert.equal(active.status, 'Needs attention');
+  assert.equal(active.ready, false);
+  assert.equal(active.replacement, undefined);
+  assert.deepEqual(active.attention.flatMap(causeActions), ['retry']);
+  const unexpectedChoice = () => assert.fail('Recovery cannot offer draft choices before checking storage');
+  const entries = attentionEntries(active.attention, studioTranslate, {
+    retry: () => active.retrySave(),
+    keepDraft: unexpectedChoice,
+    loadLatest: unexpectedChoice,
+    copyDraft: unexpectedChoice,
+  });
+  const retry = entries.find((entry) => entry.kind === 'item');
+  assert.ok(retry);
+  assert.equal(retry.label, studioTranslate('ui.retry'));
+  return retry.onSelect;
+}
+
+for (const failure of ['read', 'promotion'] as const) {
+  test(`a failed recovery ${failure} pauses replay and preserves A when keeping offline B2 on epoch D`, async () => {
+    const environment = installBrowserEnvironment();
+    const host = new DocumentHost();
+    const { indexedDB, server } = environment;
+    const subscribe = subscribeHostAndServer(host, server, indexedDB);
+    const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+    const draft = backupFixture({ source: '<h1>Draft A</h1>' });
+    const local = '<h1>Offline B2</h1>';
+    const replacement = '<h1>Replacement D</h1>';
+    try {
+      server.setRoom(INDEX_FILE, WORKSPACE, 'epoch-2', '<h1>Baseline B</h1>');
+      const initial = host.open(INDEX_FILE, WORKSPACE);
+      await waitForState(() => initial.status === 'Saved', subscribe, 'baseline saved');
+      server.dropUpdates = true;
+      initial.replaceSource(local);
+      await waitForState(() => reconstructPersistedSource(environment, storageName) === local, subscribe, 'offline B2 persisted');
+      host.close();
+      server.dropUpdates = false;
+
+      // A completed B2 restoration can still have A waiting behind it until the promotion commits.
+      const stored = failure === 'read' ? draft : buildDraftRecoveryBackup(backupFixture({ id: 'restored', source: local }), [draft]);
+      await writeDraftRecoveryBackup(stored);
+      if (failure === 'read') {
+        indexedDB.failOpen(DRAFT_RECOVERY_DATABASE, new Error('Recovery database unavailable'));
+      } else {
+        indexedDB.failStoreWrite(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, new Error('Promotion failed'));
+      }
+      server.setRoom(INDEX_FILE, WORKSPACE, 'epoch-4', replacement);
+      const sentBeforeOpen = server.sentMessages.length;
+      const reopened = host.open(INDEX_FILE, WORKSPACE);
+      await waitForState(() => reopened.status === 'Needs attention', subscribe, 'recovery paused');
+      const retry = assertRecoveryRetry(host);
+      assert.equal(reopened.draftSource(), local);
+      assert.deepEqual(indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName), stored);
+      assert.equal(reconstructPersistedSource(environment, storageName), local);
+
+      indexedDB.failOpen(DRAFT_RECOVERY_DATABASE, undefined);
+      indexedDB.failStoreWrite(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, undefined);
+      retry();
+      await waitForState(() => host.current(INDEX_FILE, WORKSPACE)?.replacement !== undefined, subscribe, 'retry offered B2 against D');
+      const conflict = currentDocument(host, INDEX_FILE, WORKSPACE);
+      assert.deepEqual(conflict.replacement, { localSource: local, serverSource: replacement });
+      assert.deepEqual(server.sentMessages.slice(sentBeforeOpen).filter((entry) => entry.message['type'] === 'update'), []);
+      conflict.resolveReplacedDraft('keep');
+      await verifyPreservedDraft(environment, host, { localSource: draft.source, serverSource: local });
+    } finally {
+      host.close();
+      environment.restore();
+    }
+  });
+}
+
+test('a failed dismissal during automatic adoption of a refused draft offers retry without replaying the old baseline', async () => {
+  const environment = installBrowserEnvironment();
+  const host = new DocumentHost();
+  const { indexedDB, server } = environment;
+  const subscribe = subscribeHostAndServer(host, server, indexedDB);
+  const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+  const draft = '<main><h1>Draft A</h1></main>';
+  const baseline = '<main><h1>Baseline B</h1></main>';
+  const readBackup = () => parseDraftRecoveryBackup(indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName));
+  try {
+    const conflict = await triggerReplacedDraft(environment, host, { file: INDEX_FILE, workspaceId: WORKSPACE, keptDraft: draft, serverDraft: baseline });
+    setEditorRole('client');
+    conflict.resolveReplacedDraft('keep');
+    await waitForState(() => readBackup()?.resolution?.kind === 'refused', subscribe, 'client refusal recorded');
+    assert.equal(reconstructPersistedSource(environment, storageName), baseline);
+    host.close();
+    setEditorRole('admin');
+
+    server.setRoom(INDEX_FILE, WORKSPACE, 'epoch-3', draft);
+    const failure = new Error('Dismissal failed');
+    indexedDB.failStoreWrite(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, failure);
+    const sentBeforeOpen = server.sentMessages.length;
+    const reopened = host.open(INDEX_FILE, WORKSPACE);
+    await waitForState(() => indexedDB.lastStorageFailure === failure, subscribe, 'automatic dismissal failed');
+    await waitForState(() => reopened.status === 'Needs attention', subscribe, 'retry available after failed dismissal');
+    const retry = assertRecoveryRetry(host);
+    assert.equal(readBackup()?.resolution?.kind, 'refused');
+    assert.equal(reconstructPersistedSource(environment, storageName), baseline);
+
+    indexedDB.failStoreWrite(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, undefined);
+    retry();
+    await waitForState(() => host.current(INDEX_FILE, WORKSPACE)?.status === 'Saved', subscribe, 'retry adopted the matching draft');
+    assert.equal(currentDocument(host, INDEX_FILE, WORKSPACE).text.toString(), draft);
+    assert.equal(server.sourceOf(INDEX_FILE, WORKSPACE), draft);
+    assert.equal(readBackup(), undefined);
+    assert.deepEqual(server.sentMessages.slice(sentBeforeOpen).filter((entry) => entry.message['type'] === 'update'), []);
+  } finally {
+    setEditorRole('admin');
+    host.close();
+    environment.restore();
+  }
+});

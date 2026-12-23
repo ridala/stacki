@@ -5,7 +5,7 @@ import { SelectionIntent } from './selectionIntent';
 import { watchConnection } from './connectionWatch';
 import { SaveWatch } from './saveWatch';
 import { parseSaveSequence } from './saveProtocol';
-import { addCause, causeFromServerError, type AttentionCause } from './attention';
+import { ATTENTION_DETAIL_CHARS_MAX, addCause, causeFromServerError, type AttentionCause } from './attention';
 import { readConfirmedDigest, sourceDigest, writeConfirmedDigest, type ReplacedDraft, type ReplacedDraftChoice } from './draftReplacement';
 import {
   asConfirmationBackupEntry,
@@ -52,7 +52,7 @@ const STRUCTURE = Symbol('structure');
 export interface SharedDocumentOptions {
   readonly restore: string | undefined;
   readonly restoreBackup?: DraftRecoveryBackup | undefined;
-  /** Replaces this document with a fresh one over empty browser storage, carrying `restore` into it. */
+  /** Reopens this document over the current browser storage, carrying a pending restore across the restart. */
   readonly restart: (restore: string | undefined, backup?: DraftRecoveryBackup | undefined) => void;
 }
 type RecoveryState =
@@ -139,6 +139,8 @@ export class SharedDocument {
   private epoch = '';
   private readonly persistence: IndexeddbPersistence;
   private persistenceSynced = false;
+  // Resuming a suspended tab must pass the same recovery check as the first connection.
+  private storageState: 'opening' | 'blocked' | 'ready' = 'opening';
   private readonly storageName: string;
   private restore: string | undefined;
   private recoveryState: RecoveryState | undefined;
@@ -186,17 +188,20 @@ export class SharedDocument {
       return;
     }
     await this.reconcileRecoveryBackup();
-    if (this.closed) {
+    if (this.closed || this.storageState === 'blocked') {
       return;
     }
+    this.storageState = 'ready';
     this.connect();
   }
   private async reconcileRecoveryBackup(): Promise<void> {
     let backup: DraftRecoveryBackup | undefined;
     try {
       backup = await readDraftRecoveryBackup(this.storageName);
-    } catch {
-      backup = undefined;
+    } catch (error: unknown) {
+      // An unread backup may contain a different draft. Even offering Keep now could overwrite it.
+      this.pauseForStorageRetry(error);
+      return;
     }
     if (this.closed || backup === undefined) {
       return;
@@ -237,7 +242,6 @@ export class SharedDocument {
           return;
         case 'retire': {
           this.restore = undefined;
-          this.recoveryState = undefined;
           if (database !== null && restoredBackupId !== decision.backupId) {
             const marked = await writeRestoredBackupId(database, decision.backupId);
             if (marked) {
@@ -247,7 +251,18 @@ export class SharedDocument {
           if (this.closed) {
             return;
           }
-          backup = await deleteDraftRecoveryBackup(this.storageName, decision.backupId).catch(() => undefined);
+          const waitingDrafts = backup.additionalBackups;
+          try {
+            backup = await deleteDraftRecoveryBackup(this.storageName, decision.backupId);
+          } catch (error: unknown) {
+            // A lone resolved record can wait for cleanup. A failed promotion leaves the entire chain in IndexedDB.
+            if (waitingDrafts !== undefined) {
+              this.pauseForStorageRetry(error);
+              return;
+            }
+            backup = undefined;
+          }
+          this.recoveryState = undefined;
           if (this.closed) {
             return;
           }
@@ -272,6 +287,9 @@ export class SharedDocument {
     }
   }
   private connect() {
+    if (this.storageState !== 'ready' || this.restarting) {
+      return;
+    }
     if (this.closed || this.suspended) {
       return;
     }
@@ -614,10 +632,7 @@ export class SharedDocument {
       try {
         await writeDraftRecoveryBackup(backup);
       } catch (error: unknown) {
-        this.restarting = false;
-        if (!this.closed) {
-          reportActionToast(studioTranslate('studio.draftReplaced.failed', { message: String(error) }), 'error', []);
-        }
+        this.restartFailed(error);
         return;
       }
       if (this.closed) {
@@ -671,15 +686,34 @@ export class SharedDocument {
     }
     return { ...asConfirmationBackupEntry(previous), resolution: { kind: 'dismissed' } };
   }
+  private restartFailed(error: unknown): void {
+    this.restarting = false;
+    if (this.closed) {
+      return;
+    }
+    // An explicit choice already has retry actions. Automatic adoption disconnected without a prompt.
+    if (this.replacement === undefined) {
+      this.pauseForStorageRetry(error);
+      return;
+    }
+    reportActionToast(studioTranslate('studio.draftReplaced.failed', { message: String(error) }), 'error', []);
+  }
+  private pauseForStorageRetry(error: unknown): void {
+    if (this.closed) {
+      return;
+    }
+    this.storageState = 'blocked';
+    const detail = String(error).slice(0, ATTENTION_DETAIL_CHARS_MAX);
+    this.error = studioTranslate('studio.collab.offlineStorage', { message: detail });
+    this.needAttention({ kind: 'recovery-failed', detail });
+    this.emit();
+  }
   private async deleteLocalStorageForRestart(): Promise<boolean> {
     try {
       await this.persistence.destroy();
       await deleteDraftStorage(this.storageName, () => reportActionToast(studioTranslate('studio.draftReplaced.otherTabs'), 'warning', []));
     } catch (error: unknown) {
-      this.restarting = false;
-      if (!this.closed) {
-        reportActionToast(studioTranslate('studio.draftReplaced.failed', { message: String(error) }), 'error', []);
-      }
+      this.restartFailed(error);
       return false;
     }
     return !this.closed;
@@ -922,6 +956,11 @@ export class SharedDocument {
    */
   retrySave() {
     if (this.closed || this.suspended) {
+      return;
+    }
+    if (this.storageState === 'blocked') {
+      // Reopen both stores before replay. A failed reset may already have closed the normal database.
+      this.options.restart(this.restore, this.recoveryState?.backup);
       return;
     }
     this.saveRecoveries = 0;
