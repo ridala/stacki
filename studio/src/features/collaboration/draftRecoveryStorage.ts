@@ -6,7 +6,7 @@
 import * as Y from 'yjs';
 import { record } from '../../shared/validation';
 import { parseWorkspaceId } from '../../shared/workspaceIdentity';
-import { parseConfirmedDigest, sourceDigest } from './draftReplacement';
+import { decideReplacedDraft, parseConfirmedDigest } from './draftReplacement';
 
 export const DRAFT_RECOVERY_DATABASE = 'astro-studio:draft-recovery';
 export const DRAFT_RECOVERY_STORE = 'backups';
@@ -37,6 +37,7 @@ export interface BackupRecoveryInput {
   readonly localEpoch: string;
   readonly localSource: string;
   readonly restoredBackupId: string | undefined;
+  readonly localPersistenceSynced: boolean;
 }
 
 /** What a freshly opened document should do with a durable backup found in browser storage. */
@@ -46,6 +47,16 @@ export type BackupRecoveryDecision =
   | { readonly kind: 'ask'; readonly backup: DraftRecoveryBackup }
   | { readonly kind: 'retire'; readonly backupId: string }
   | { readonly kind: 'keep-waiting' };
+
+export interface ReplacedDraftWithBackupInput {
+  readonly localSource: string;
+  readonly backupSource: string | undefined;
+  readonly serverSource: string;
+  readonly confirmedDigest: string | undefined;
+}
+
+/** What a browser does on an epoch mismatch when a pending recovery backup may also exist. */
+export type ReplacedDraftWithBackupDecision = { readonly kind: 'adopt' } | { readonly kind: 'ask'; readonly localSource: string };
 
 /** Validates a backup record read back from IndexedDB; anything malformed counts as absent. */
 export function parseDraftRecoveryBackup(input: unknown): DraftRecoveryBackup | undefined {
@@ -98,8 +109,9 @@ export function parseRestoredBackupId(input: unknown): string | undefined {
 }
 
 /**
- * Decides whether a durable backup should be restored, asked about because normal persistence diverged without a
- * restored marker, retained while the old draft is still present, ignored as out-of-scope, or retired.
+ * Decides whether a durable backup should be restored automatically (only over synced empty normal storage),
+ * asked about because normal persistence holds ambiguous state without a restored marker, retained while the
+ * old draft is still present, ignored as out-of-scope, or retired.
  */
 export function decideBackupRecovery(input: BackupRecoveryInput): BackupRecoveryDecision {
   const { backup } = input;
@@ -108,6 +120,9 @@ export function decideBackupRecovery(input: BackupRecoveryInput): BackupRecovery
   }
   if (backup.storageName !== input.storageName || backup.file !== input.file || backup.workspaceId !== input.workspaceId) {
     return { kind: 'none' };
+  }
+  if (!input.localPersistenceSynced) {
+    return { kind: 'ask', backup };
   }
   if (input.restoredBackupId === backup.id) {
     return { kind: 'retire', backupId: backup.id };
@@ -121,13 +136,43 @@ export function decideBackupRecovery(input: BackupRecoveryInput): BackupRecovery
     }
     return { kind: 'retire', backupId: backup.id };
   }
-  if (input.localEpoch !== '' && input.localEpoch !== backup.replacedEpoch && sourceDigest(input.localSource) === backup.serverSourceDigest) {
-    return { kind: 'restore', backup };
-  }
   // Normal persistence holds content whose relationship to the backup is unknown without a restored marker
-  // (for example, a collaborator's change persisted after a refused restoration, or subsequent edits made after
-  // writing the marker failed). Preserve both versions and ask rather than retiring the backup or overwriting text.
+  // (for example, an intentional undo or save back to the server baseline after a marker write failed, a
+  // collaborator's change, a refused restoration, or subsequent edits including empty edits). Matching the
+  // saved server baseline text does not prove restoration never happened, so preserve both versions and ask.
   return { kind: 'ask', backup };
+}
+
+/**
+ * Decides whether an epoch-mismatched draft can be adopted automatically or must ask, without letting a stale
+ * recovery backup mask a distinct current local edit (including an empty edit) or letting matching local text
+ * silently discard a distinct pending backup.
+ */
+export function decideReplacedDraftWithBackup(input: ReplacedDraftWithBackupInput): ReplacedDraftWithBackupDecision {
+  if (input.backupSource === undefined) {
+    const decision = decideReplacedDraft({
+      localSource: input.localSource,
+      serverSource: input.serverSource,
+      confirmedDigest: input.confirmedDigest,
+    });
+    switch (decision.kind) {
+      case 'adopt':
+        return { kind: 'adopt' };
+      case 'ask':
+        return { kind: 'ask', localSource: input.localSource };
+      default: {
+        const exhaustive: never = decision;
+        return exhaustive;
+      }
+    }
+  }
+  if (input.localSource !== input.serverSource) {
+    return { kind: 'ask', localSource: input.localSource };
+  }
+  if (input.backupSource !== input.serverSource) {
+    return { kind: 'ask', localSource: input.backupSource };
+  }
+  return { kind: 'adopt' };
 }
 
 /** True when every client clock in `required` has been reached in `persisted` (monotonic even after newer edits). */

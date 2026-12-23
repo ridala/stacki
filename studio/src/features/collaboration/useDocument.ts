@@ -6,9 +6,10 @@ import { watchConnection } from './connectionWatch';
 import { SaveWatch } from './saveWatch';
 import { parseSaveSequence } from './saveProtocol';
 import { addCause, causeFromServerError, type AttentionCause } from './attention';
-import { decideReplacedDraft, readConfirmedDigest, sourceDigest, writeConfirmedDigest, type ReplacedDraft, type ReplacedDraftChoice } from './draftReplacement';
+import { readConfirmedDigest, sourceDigest, writeConfirmedDigest, type ReplacedDraft, type ReplacedDraftChoice } from './draftReplacement';
 import {
   decideBackupRecovery,
+  decideReplacedDraftWithBackup,
   deleteDraftRecoveryBackup,
   readDraftRecoveryBackup,
   readRestoredBackupId,
@@ -196,6 +197,7 @@ export class SharedDocument {
       localEpoch: this.epoch,
       localSource: this.text.toString(),
       restoredBackupId,
+      localPersistenceSynced: this.persistenceSynced,
     });
     switch (decision.kind) {
       case 'none':
@@ -330,13 +332,14 @@ export class SharedDocument {
           this.selfId = string(message['self'] ?? '', 100);
           this.peers = [];
         }
-        const shouldReplay = this.ready || this.doc.getMap('metadata').has('epoch');
+        const hadLocalEpoch = this.doc.getMap('metadata').has('epoch');
+        const shouldReplay = this.ready || hadLocalEpoch;
         if (message['ownAction'] === true) {
           this.actionSave = undefined;
         }
         this.applyServerUpdate(message);
         if (message['type'] === 'sync') {
-          if (this.shouldPauseBeforeSyncingRecovery()) {
+          if (this.shouldPauseBeforeSyncingRecovery({ hadLocalEpoch })) {
             this.emit();
             return;
           }
@@ -464,17 +467,20 @@ export class SharedDocument {
       probe.destroy();
     }
     const pendingBackup = this.pendingRecovery?.backup;
-    const localSource = pendingBackup !== undefined ? pendingBackup.source : this.text.toString();
-    const confirmedDigest = pendingBackup !== undefined ? undefined : readConfirmedDigest(localStorage, this.storageName);
-    const decision = decideReplacedDraft({ localSource, serverSource, confirmedDigest });
+    const decision = decideReplacedDraftWithBackup({
+      localSource: this.text.toString(),
+      backupSource: pendingBackup?.source,
+      serverSource,
+      confirmedDigest: readConfirmedDigest(localStorage, this.storageName),
+    });
     switch (decision.kind) {
       case 'adopt':
         this.status = 'Connecting';
         this.emit();
-        void this.startOver(undefined, serverSource);
+        void this.startOver(undefined, serverSource, this.epoch);
         return;
       case 'ask':
-        this.replacement = { localSource, serverSource };
+        this.replacement = { localSource: decision.localSource, serverSource };
         this.replacementResolution = { kind: 'epoch-mismatch' };
         this.needAttention({ kind: 'draft-replaced' });
         this.emit();
@@ -493,16 +499,18 @@ export class SharedDocument {
       return;
     }
     switch (choice) {
-      case 'keep':
-        void this.startOver(replacement.localSource, replacement.serverSource);
+      case 'keep': {
+        const replacedEpoch = resolution.kind === 'backup-conflict' ? resolution.backup.replacedEpoch : this.epoch;
+        void this.startOver(replacement.localSource, replacement.serverSource, replacedEpoch);
         return;
+      }
       case 'latest':
         switch (resolution.kind) {
           case 'backup-conflict':
             void this.dismissPendingBackup(resolution.backup);
             return;
           case 'epoch-mismatch':
-            void this.startOver(undefined, replacement.serverSource);
+            void this.startOver(undefined, replacement.serverSource, this.epoch);
             return;
           default: {
             const exhaustive: never = resolution;
@@ -524,7 +532,7 @@ export class SharedDocument {
    * local changes, a separate durable backup is committed first so navigation, tab close, disconnect, or deletion failure
    * cannot lose the kept text; the backup is retired only once normal persistence commits the restored document.
    */
-  private async startOver(restore: string | undefined, serverSource: string) {
+  private async startOver(restore: string | undefined, serverSource: string, replacedEpoch: string) {
     if (this.restarting || this.closed) {
       return;
     }
@@ -532,7 +540,6 @@ export class SharedDocument {
     this.disconnectConnection();
     let writtenBackup: DraftRecoveryBackup | undefined;
     if (restore !== undefined) {
-      const replacedEpoch = this.pendingRecovery?.backup.replacedEpoch ?? this.epoch;
       if (replacedEpoch.length === 0) {
         this.restarting = false;
         throw new Error('Assertion failed: replaced draft backup has an epoch');
@@ -640,7 +647,7 @@ export class SharedDocument {
    * Checks whether a pending durable backup conflicts with the fresh synced document and must ask before proceeding.
    * Returns true when the document paused for a user choice (Keep my changes / Load latest).
    */
-  private shouldPauseBeforeSyncingRecovery(): boolean {
+  private shouldPauseBeforeSyncingRecovery(options: { readonly hadLocalEpoch: boolean }): boolean {
     const pending = this.pendingRecovery;
     if (pending === undefined) {
       return false;
@@ -657,7 +664,9 @@ export class SharedDocument {
         this.pauseForBackupChoice(pending.backup, currentSource);
         return true;
       case 'restore':
-        if (sourceDigest(currentSource) !== pending.backup.serverSourceDigest) {
+        // Only auto-restore over empty normal storage when the server copy still matches the recorded baseline.
+        // If normal storage already held an epoch, matching baseline text cannot prove restoration never happened.
+        if (options.hadLocalEpoch || sourceDigest(currentSource) !== pending.backup.serverSourceDigest) {
           this.pauseForBackupChoice(pending.backup, currentSource);
           return true;
         }
