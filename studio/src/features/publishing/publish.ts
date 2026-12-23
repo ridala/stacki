@@ -1,4 +1,4 @@
-import { gitWorkspaceBusy } from '../history/gitWorkspaceLease';
+import { allowGitWorkspaceLeaseRenewal, gitWorkspaceBusy, withGitWorkspaceLeaseScope } from '../history/gitWorkspaceLease';
 import { managedHostingFromEnvironment, managedPublishConfig } from './managedHosting';
 import { deploysFromStacki, parsePublishSource, type PublishConfig, type PublishTarget } from '../../../vendor/stacki/shared/properties/publishConfig';
 import { deployHosting, runPublishScripts } from '../../../vendor/stacki/electron/project/publishCommands';
@@ -116,6 +116,9 @@ export class Publisher {
       ...(this.deploy ? { deployment: 'pending' as const } : {}),
     };
     this.state = { ...progress, stage: 'preparing' };
+    return withGitWorkspaceLeaseScope(this.root, () => this.runPublish(target, id, progress));
+  }
+  private async runPublish(target: PublishTarget, id: string, progress: Extract<PublishState, { kind: 'building' }>): Promise<PublishState> {
     const temporary = path.join(tmpdir(), 'astro-studio-publish-' + id);
     const snapshot = path.join(temporary, 'site');
     let savedToGitHub = false;
@@ -210,24 +213,29 @@ export class Publisher {
     }
     // A review never waits for anyone to pull: when GitHub changed the same files, the request is opened on the draft's
     // own base and GitHub shows the reviewer what to reconcile. Nothing the person wrote is held back or discarded.
-    const followed = this.follow ? published(await this.follow().then(ok, publishFailure)) : undefined;
+    const follow = this.follow;
+    const followed = follow ? published(await allowGitWorkspaceLeaseRenewal(this.root, () => follow()).then(ok, publishFailure)) : undefined;
     const behind = followed?.kind === 'overlap' || followed?.kind === 'refused' ? 'allowed' : 'refused';
-    const captured = await this.coordinator.run(async () => {
-      await this.persistDraft?.();
-      const expectedHead = published(
-        await readFile(path.join(this.root, '.stacki/studio/state/github-base.json'), 'utf8')
-          .then((body) => {
-            const baseline: unknown = JSON.parse(body);
-            const sha = string(record(baseline)['sha'], 40);
-            if (!/^[a-f0-9]{40}$/.test(sha)) {
-              throw new Error('Invalid review baseline.');
-            }
-            return sha;
-          })
-          .then(ok, publishFailure),
-      );
-      return { expectedHead, source: published(await capturePublishSource(this.root, temporary)) };
-    });
+    const captured = published(
+      await this.coordinator
+        .run(async () => {
+          await this.persistDraft?.();
+          const expectedHead = published(
+            await readFile(path.join(this.root, '.stacki/studio/state/github-base.json'), 'utf8')
+              .then((body) => {
+                const baseline: unknown = JSON.parse(body);
+                const sha = string(record(baseline)['sha'], 40);
+                if (!/^[a-f0-9]{40}$/.test(sha)) {
+                  throw new Error('Invalid review baseline.');
+                }
+                return sha;
+              })
+              .then(ok, publishFailure),
+          );
+          return { expectedHead, source: published(await capturePublishSource(this.root, temporary)) };
+        })
+        .then(ok, publishFailure),
+    );
     this.state = { ...progress, stage: 'committing' };
     const receipt = published(await this.github.review(captured.source, captured.expectedHead, { behind }));
     this.state = { kind: 'review-open', id: progress.id, ...receipt };
@@ -247,28 +255,32 @@ export class Publisher {
         // GitHub moved again between following it and committing, this time onto the same content.
         throw new PublishFailure(described('publish.studio.error.githubOverlap'));
       }
-      const { source, expectedHead } = await this.coordinator.run(async () => {
-        await this.persistDraft?.();
-        const expectedHead = published(
-          await readFile(path.join(this.root, '.stacki/studio/state/github-base.json'), 'utf8')
-            .then((body) => {
-              const baseline: unknown = JSON.parse(body);
-              const sha = string(record(baseline)['sha'], 40);
-              if (!/^[a-f0-9]{40}$/.test(sha)) {
-                throw new Error('Invalid publish baseline.');
-              }
-              return sha;
-            })
-            .then(ok, publishFailure),
-        );
-        if (target !== 'github' && deploysFromStacki(config)) {
-          published(await createHostingSnapshot(this.root, snapshot));
-        }
-        const sourceRoot = target !== 'github' && deploysFromStacki(config) ? snapshot : this.root;
-        const captured = published(await capturePublishSource(sourceRoot, path.dirname(snapshot), { assetRoot: this.root }));
-        const source = { ...captured, editor: this.editor };
-        return { source, expectedHead };
-      });
+      const { source, expectedHead } = published(
+        await this.coordinator
+          .run(async () => {
+            await this.persistDraft?.();
+            const expectedHead = published(
+              await readFile(path.join(this.root, '.stacki/studio/state/github-base.json'), 'utf8')
+                .then((body) => {
+                  const baseline: unknown = JSON.parse(body);
+                  const sha = string(record(baseline)['sha'], 40);
+                  if (!/^[a-f0-9]{40}$/.test(sha)) {
+                    throw new Error('Invalid publish baseline.');
+                  }
+                  return sha;
+                })
+                .then(ok, publishFailure),
+            );
+            if (target !== 'github' && deploysFromStacki(config)) {
+              published(await createHostingSnapshot(this.root, snapshot));
+            }
+            const sourceRoot = target !== 'github' && deploysFromStacki(config) ? snapshot : this.root;
+            const captured = published(await capturePublishSource(sourceRoot, path.dirname(snapshot), { assetRoot: this.root }));
+            const source = { ...captured, editor: this.editor };
+            return { source, expectedHead };
+          })
+          .then(ok, publishFailure),
+      );
       if (target !== 'github' && deploysFromStacki(config)) {
         this.state = { ...progress, stage: 'building' };
         published(await runPublishScripts(snapshot, config.beforePublish, productionEnvironment(target)).then(ok, publishFailure));
@@ -294,10 +306,11 @@ export class Publisher {
   }
   /** Follow GitHub before a direct publish: `review` when it cannot be taken in without choosing between two changes. */
   private async followBeforePublish(): Promise<'publish' | 'review'> {
-    if (!this.follow) {
+    const follow = this.follow;
+    if (!follow) {
       return 'publish';
     }
-    const followed = published(await this.follow().then(ok, publishFailure));
+    const followed = published(await allowGitWorkspaceLeaseRenewal(this.root, () => follow()).then(ok, publishFailure));
     switch (followed.kind) {
       case 'current':
       case 'pulled':
@@ -328,10 +341,14 @@ export class Publisher {
     if (!deploysFromStacki(config)) {
       throw new PublishFailure(described(config.customHosting === undefined ? 'error.publish.chooseHosting' : 'publish.custom.autoDeploy'));
     }
-    await this.coordinator.run(async () => {
-      await this.persistDraft?.();
-      published(await createHostingSnapshot(this.root, snapshot));
-    });
+    published(
+      await this.coordinator
+        .run(async () => {
+          await this.persistDraft?.();
+          published(await createHostingSnapshot(this.root, snapshot));
+        })
+        .then(ok, publishFailure),
+    );
     this.state = { ...progress, stage: 'building', deployment: 'pending' };
     published(await runPublishScripts(snapshot, config.beforePublish, productionEnvironment('hosting')).then(ok, publishFailure));
     if (config.buildScript === 'build') {

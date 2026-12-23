@@ -10,7 +10,7 @@ import { gitWorkspaceCommit, gitWorkspaceRun, snapshotGitWorkspace, fetchGitWork
 import { mergeGitWorkspace } from './gitWorkspaceMerge';
 import { checkpointGitWorkspace } from './gitWorkspaceCheckpoint';
 import { prepareGitWorkspaceCheckout } from './gitWorkspaceCheckout';
-import { setGitWorkspaceBusy, gitWorkspaceNeedsRecovery } from './gitWorkspaceLease';
+import { setGitWorkspaceBusy, gitWorkspaceNeedsRecovery, renewGitWorkspaceLease } from './gitWorkspaceLease';
 import { gitWorkspaceTree } from './gitWorkspaceTree';
 import type { createRooms } from '../collaboration/rooms';
 import { emptyAssetState } from '../assets/assetStateTypes';
@@ -184,6 +184,7 @@ export async function applyGitWorkspaceChange(
     await writeFile(path.join(root, '.stacki/studio/state/github-base.json'), JSON.stringify({ sha: remote?.head ?? gitWorkspaceBranch(saved).head }));
     await rooms.resetWorkspace();
     setGitWorkspaceBusy(root, 'idle');
+    renewGitWorkspaceLease(root, 'git-' + gitWorkspaceBranch(saved).workspace);
     return change.result;
   } catch (error) {
     setGitWorkspaceBusy(root, persisted || gitWorkspaceNeedsRecovery(root) ? 'recovery' : 'idle');
