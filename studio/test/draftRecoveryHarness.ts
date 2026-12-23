@@ -2,7 +2,7 @@
 // Provides an in-memory IndexedDB with transaction auto-commit, an in-memory Yjs sync server over a fake WebSocket,
 // and isolated browser storage globals restored cleanly after each test.
 import * as Y from 'yjs';
-import { record, string } from '../src/shared/validation';
+import { record, string, textChange } from '../src/shared/validation';
 import type { DocumentHost, SharedDocument } from '../src/features/collaboration/useDocument';
 
 interface StoredObjectStore {
@@ -17,20 +17,17 @@ interface StoredDatabase {
   readonly stores: Map<string, StoredObjectStore>;
 }
 
-interface KeyRangeLike {
-  readonly lower: IDBValidKey | undefined;
-  readonly upper: IDBValidKey | undefined;
-  readonly lowerOpen: boolean;
-  readonly upperOpen: boolean;
-}
-
-class FakeKeyRange implements KeyRangeLike {
+class FakeKeyRange {
   constructor(
     readonly lower: IDBValidKey | undefined,
     readonly upper: IDBValidKey | undefined,
     readonly lowerOpen: boolean,
     readonly upperOpen: boolean,
   ) {}
+
+  static only(value: IDBValidKey): FakeKeyRange {
+    return new FakeKeyRange(value, value, false, false);
+  }
 
   static lowerBound(lower: IDBValidKey, open = false): FakeKeyRange {
     return new FakeKeyRange(lower, undefined, open, false);
@@ -60,7 +57,7 @@ function compareKeys(left: IDBValidKey, right: IDBValidKey): number {
   return 0;
 }
 
-function keyInRange(key: IDBValidKey, query: IDBValidKey | KeyRangeLike | null | undefined): boolean {
+function keyInRange(key: IDBValidKey, query: IDBValidKey | FakeKeyRange | null | undefined): boolean {
   if (query === undefined || query === null) {
     return true;
   }
@@ -140,7 +137,7 @@ class FakeObjectStore {
     return this.transaction.run(() => {
       this.host.checkStoreWrite(this.databaseName, this.storeName);
       const targetKey = key === undefined ? this.allocateKey() : key;
-      if (this.host.isStoreWriteDropped(this.databaseName, this.storeName)) {
+      if (this.host.isStoreWriteDropped(this.databaseName, this.storeName, value)) {
         return targetKey;
       }
       this.stored.entries.set(targetKey, structuredClone(value));
@@ -153,7 +150,7 @@ class FakeObjectStore {
     return this.transaction.run(() => {
       this.host.checkStoreWrite(this.databaseName, this.storeName);
       const targetKey = key === undefined ? this.allocateKey() : key;
-      if (this.host.isStoreWriteDropped(this.databaseName, this.storeName)) {
+      if (this.host.isStoreWriteDropped(this.databaseName, this.storeName, value)) {
         return targetKey;
       }
       if (this.stored.entries.has(targetKey)) {
@@ -165,7 +162,7 @@ class FakeObjectStore {
     });
   }
 
-  delete(query: IDBValidKey | KeyRangeLike): FakeRequest<undefined> {
+  delete(query: IDBValidKey | FakeKeyRange): FakeRequest<undefined> {
     return this.transaction.run(() => {
       this.host.checkStoreDelete(this.databaseName, this.storeName);
       for (const key of [...this.stored.entries.keys()]) {
@@ -178,7 +175,7 @@ class FakeObjectStore {
     });
   }
 
-  getAll(query?: IDBValidKey | KeyRangeLike | null, count?: number): FakeRequest<unknown[]> {
+  getAll(query?: IDBValidKey | FakeKeyRange | null, count?: number): FakeRequest<unknown[]> {
     return this.transaction.run(() => {
       const keys = [...this.stored.entries.keys()].filter((key) => keyInRange(key, query)).sort(compareKeys);
       const limited = count === undefined ? keys : keys.slice(0, count);
@@ -186,11 +183,11 @@ class FakeObjectStore {
     });
   }
 
-  count(query?: IDBValidKey | KeyRangeLike | null): FakeRequest<number> {
+  count(query?: IDBValidKey | FakeKeyRange | null): FakeRequest<number> {
     return this.transaction.run(() => [...this.stored.entries.keys()].filter((key) => keyInRange(key, query)).length);
   }
 
-  openKeyCursor(query?: IDBValidKey | KeyRangeLike | null, direction: IDBCursorDirection = 'next'): FakeRequest<FakeKeyCursor | null> {
+  openKeyCursor(query?: IDBValidKey | FakeKeyRange | null, direction: IDBCursorDirection = 'next'): FakeRequest<FakeKeyCursor | null> {
     const request = new FakeRequest<FakeKeyCursor | null>();
     this.transaction.beginOperation();
     queueMicrotask(() => {
@@ -351,6 +348,7 @@ export class FakeIndexedDB {
   private readonly deleteGates = new Map<string, DeleteGate>();
   private readonly writeFailures = new Map<string, Error>();
   private readonly droppedWrites = new Set<string>();
+  private readonly dropWritePredicates = new Map<string, (value: unknown) => boolean>();
   private readonly deleteStoreFailures = new Map<string, Error>();
   private readonly listeners = new Set<() => void>();
 
@@ -460,8 +458,22 @@ export class FakeIndexedDB {
     }
   }
 
-  isStoreWriteDropped(databaseName: string, storeName: string): boolean {
-    return this.droppedWrites.has(storeFaultKey(databaseName, storeName));
+  dropStoreWritesWhen(databaseName: string, storeName: string, predicate: ((value: unknown) => boolean) | undefined): void {
+    const key = storeFaultKey(databaseName, storeName);
+    if (predicate === undefined) {
+      this.dropWritePredicates.delete(key);
+    } else {
+      this.dropWritePredicates.set(key, predicate);
+    }
+  }
+
+  isStoreWriteDropped(databaseName: string, storeName: string, value: unknown): boolean {
+    const key = storeFaultKey(databaseName, storeName);
+    if (this.droppedWrites.has(key)) {
+      return true;
+    }
+    const predicate = this.dropWritePredicates.get(key);
+    return predicate !== undefined && predicate(value);
   }
 
   failStoreDelete(databaseName: string, storeName: string, error: Error | undefined): void {
@@ -490,6 +502,15 @@ export class FakeIndexedDB {
   readStoreValue(databaseName: string, storeName: string, key: IDBValidKey): unknown {
     const value = this.databases.get(databaseName)?.stores.get(storeName)?.entries.get(key);
     return value === undefined ? undefined : structuredClone(value);
+  }
+
+  readStoreValues(databaseName: string, storeName: string): readonly unknown[] {
+    const store = this.databases.get(databaseName)?.stores.get(storeName);
+    if (store === undefined) {
+      return [];
+    }
+    const keys = [...store.entries.keys()].sort(compareKeys);
+    return keys.map((key) => structuredClone(store.entries.get(key)));
   }
 
   writeStoreValue(databaseName: string, storeName: string, key: IDBValidKey, value: unknown): void {
@@ -562,6 +583,41 @@ export class FakeSyncServer {
       throw new Error(`Missing room for ${file}`);
     }
     return room.doc.getText('source').toString();
+  }
+
+  /** Applies a collaborator edit on the existing room Y.Doc (same epoch) and broadcasts it to connected sockets. */
+  collaboratorEdit(file: string, workspaceId: string | undefined, nextSource: string): void {
+    const room = this.rooms.get(roomKey(file, workspaceId));
+    if (room === undefined) {
+      throw new Error(`Missing room for ${file}`);
+    }
+    const text = room.doc.getText('source');
+    const previous = text.toString();
+    if (previous === nextSource) {
+      return;
+    }
+    const change = textChange(previous, nextSource);
+    let encodedUpdate = '';
+    const capture = (update: Uint8Array) => {
+      encodedUpdate = Buffer.from(update).toString('base64');
+    };
+    room.doc.on('update', capture);
+    try {
+      room.doc.transact(() => {
+        text.delete(change.start, change.remove);
+        text.insert(change.start, change.insert);
+      });
+    } finally {
+      room.doc.off('update', capture);
+    }
+    if (encodedUpdate.length > 0) {
+      for (const socket of this.sockets) {
+        if (socket.file === file && socket.workspaceId === workspaceId && socket.readyState === FakeWebSocket.OPEN) {
+          socket.deliver({ type: 'update', epoch: room.epoch, update: encodedUpdate });
+        }
+      }
+    }
+    this.notify();
   }
 
   attach(socket: FakeWebSocket): void {

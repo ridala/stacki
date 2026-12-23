@@ -12,7 +12,6 @@ import {
   deleteDraftRecoveryBackup,
   readDraftRecoveryBackup,
   readRestoredBackupId,
-  updateDraftRecoveryServerDigest,
   verifyNormalPersistence,
   writeDraftRecoveryBackup,
   writeRestoredBackupId,
@@ -45,9 +44,14 @@ const STRUCTURE = Symbol('structure');
 /** How a document starts: the text to put back on top of the server's copy (a kept replaced draft), and how to start over. */
 export interface SharedDocumentOptions {
   readonly restore: string | undefined;
+  readonly restoreBackup?: DraftRecoveryBackup | undefined;
   /** Replaces this document with a fresh one over empty browser storage, carrying `restore` into it. */
-  readonly restart: (restore: string | undefined) => void;
+  readonly restart: (restore: string | undefined, backup?: DraftRecoveryBackup | undefined) => void;
 }
+type PendingBackupRecovery =
+  | { readonly kind: 'restore'; readonly backup: DraftRecoveryBackup }
+  | { readonly kind: 'ask'; readonly backup: DraftRecoveryBackup };
+type ReplacementResolution = { readonly kind: 'epoch-mismatch' } | { readonly kind: 'backup-conflict'; readonly backup: DraftRecoveryBackup };
 export class SharedDocument {
   readonly cursors = new CursorChannel((message) => this.send(message));
   private readonly participant = participantId();
@@ -119,7 +123,8 @@ export class SharedDocument {
   private persistenceSynced = false;
   private readonly storageName: string;
   private restore: string | undefined;
-  private pendingBackup: DraftRecoveryBackup | undefined;
+  private pendingRecovery: PendingBackupRecovery | undefined;
+  private replacementResolution: ReplacementResolution | undefined;
   private restarting = false;
   private readonly stamp: SourceStamp;
   private readonly name = sessionStorage.getItem('studio-name') ?? `Editor ${Math.floor(Math.random() * 900 + 100)}`;
@@ -130,6 +135,9 @@ export class SharedDocument {
   ) {
     this.stamp = new SourceStamp(file);
     this.restore = options.restore;
+    if (options.restore !== undefined && options.restoreBackup !== undefined) {
+      this.pendingRecovery = { kind: 'restore', backup: options.restoreBackup };
+    }
     this.storageName = documentStorageName(location.origin, file, workspaceId);
     this.persistence = new IndexeddbPersistence(this.storageName, this.doc);
     sessionStorage.setItem('studio-name', this.name);
@@ -194,13 +202,18 @@ export class SharedDocument {
       case 'keep-waiting':
         return;
       case 'restore':
-        this.pendingBackup = decision.backup;
+        this.pendingRecovery = { kind: 'restore', backup: decision.backup };
         this.restore = decision.backup.source;
+        this.emit();
+        return;
+      case 'ask':
+        this.restore = undefined;
+        this.pendingRecovery = { kind: 'ask', backup: decision.backup };
         this.emit();
         return;
       case 'retire':
         this.restore = undefined;
-        this.pendingBackup = undefined;
+        this.pendingRecovery = undefined;
         if (database !== null && restoredBackupId !== decision.backupId) {
           await writeRestoredBackupId(database, decision.backupId);
         }
@@ -323,6 +336,10 @@ export class SharedDocument {
         }
         this.applyServerUpdate(message);
         if (message['type'] === 'sync') {
+          if (this.shouldPauseBeforeSyncingRecovery()) {
+            this.emit();
+            return;
+          }
           this.attempts = 0;
           this.saves.reset();
           this.synchronized = true;
@@ -446,7 +463,7 @@ export class SharedDocument {
     } finally {
       probe.destroy();
     }
-    const pendingBackup = this.pendingBackup;
+    const pendingBackup = this.pendingRecovery?.backup;
     const localSource = pendingBackup !== undefined ? pendingBackup.source : this.text.toString();
     const confirmedDigest = pendingBackup !== undefined ? undefined : readConfirmedDigest(localStorage, this.storageName);
     const decision = decideReplacedDraft({ localSource, serverSource, confirmedDigest });
@@ -458,6 +475,7 @@ export class SharedDocument {
         return;
       case 'ask':
         this.replacement = { localSource, serverSource };
+        this.replacementResolution = { kind: 'epoch-mismatch' };
         this.needAttention({ kind: 'draft-replaced' });
         this.emit();
         return;
@@ -470,7 +488,8 @@ export class SharedDocument {
   /** The person's answer to a replaced draft: keep this browser's text on top of the server's copy, or load the server's copy. */
   resolveReplacedDraft(choice: ReplacedDraftChoice) {
     const replacement = this.replacement;
-    if (replacement === undefined) {
+    const resolution = this.replacementResolution;
+    if (replacement === undefined || resolution === undefined) {
       return;
     }
     switch (choice) {
@@ -478,8 +497,18 @@ export class SharedDocument {
         void this.startOver(replacement.localSource, replacement.serverSource);
         return;
       case 'latest':
-        void this.startOver(undefined, replacement.serverSource);
-        return;
+        switch (resolution.kind) {
+          case 'backup-conflict':
+            void this.dismissPendingBackup(resolution.backup);
+            return;
+          case 'epoch-mismatch':
+            void this.startOver(undefined, replacement.serverSource);
+            return;
+          default: {
+            const exhaustive: never = resolution;
+            return exhaustive;
+          }
+        }
       default: {
         const exhaustive: never = choice;
         return exhaustive;
@@ -488,7 +517,7 @@ export class SharedDocument {
   }
   /** The text a "Copy my draft" copies: the kept draft while a conflict waits, else the page as it is. */
   draftSource(): string {
-    return this.replacement?.localSource ?? this.restore ?? this.text.toString();
+    return this.replacement?.localSource ?? this.restore ?? this.pendingRecovery?.backup.source ?? this.text.toString();
   }
   /**
    * Deletes this draft's browser storage and asks the owner for a fresh document over the server's copy. When keeping
@@ -501,8 +530,9 @@ export class SharedDocument {
     }
     this.restarting = true;
     this.disconnectConnection();
+    let writtenBackup: DraftRecoveryBackup | undefined;
     if (restore !== undefined) {
-      const replacedEpoch = this.pendingBackup?.replacedEpoch ?? this.epoch;
+      const replacedEpoch = this.pendingRecovery?.backup.replacedEpoch ?? this.epoch;
       if (replacedEpoch.length === 0) {
         this.restarting = false;
         throw new Error('Assertion failed: replaced draft backup has an epoch');
@@ -526,7 +556,8 @@ export class SharedDocument {
         }
         return;
       }
-      this.pendingBackup = backup;
+      writtenBackup = backup;
+      this.pendingRecovery = { kind: 'restore', backup };
       if (this.closed) {
         return;
       }
@@ -540,7 +571,7 @@ export class SharedDocument {
         }
         return;
       }
-      this.pendingBackup = undefined;
+      this.pendingRecovery = undefined;
       if (this.closed) {
         return;
       }
@@ -558,7 +589,84 @@ export class SharedDocument {
     if (this.closed) {
       return;
     }
-    this.options.restart(restore);
+    this.options.restart(restore, writtenBackup);
+  }
+  /**
+   * Dismisses a pending backup on the current epoch when the person chooses "Load the latest".
+   * Why we record the resolved id before deleting the backup and keep normal IndexedDB intact: same-epoch edits stay
+   * preserved, and if deleting the backup is interrupted or fails, the marker prevents stale replay on reopen.
+   */
+  private async dismissPendingBackup(backup: DraftRecoveryBackup): Promise<void> {
+    if (this.restarting || this.closed) {
+      return;
+    }
+    this.restarting = true;
+    this.disconnectConnection();
+    const database = this.persistenceSynced ? this.persistence.db : null;
+    const marked = database !== null ? await writeRestoredBackupId(database, backup.id) : false;
+    let deleted = false;
+    let deleteError: unknown;
+    try {
+      await deleteDraftRecoveryBackup(this.storageName, backup.id);
+      deleted = true;
+    } catch (error: unknown) {
+      deleteError = error;
+    }
+    if (!deleted && !marked) {
+      this.restarting = false;
+      if (!this.closed) {
+        reportActionToast(studioTranslate('studio.draftReplaced.failed', { message: String(deleteError) }), 'error', []);
+      }
+      return;
+    }
+    if (this.closed) {
+      return;
+    }
+    this.replacement = undefined;
+    this.replacementResolution = undefined;
+    this.pendingRecovery = undefined;
+    this.restore = undefined;
+    try {
+      await this.persistence.destroy();
+    } catch {
+      // Closing IndexedDB before opening a fresh connection to the same database is best-effort.
+    }
+    if (this.closed) {
+      return;
+    }
+    this.options.restart(undefined);
+  }
+  /**
+   * Checks whether a pending durable backup conflicts with the fresh synced document and must ask before proceeding.
+   * Returns true when the document paused for a user choice (Keep my changes / Load latest).
+   */
+  private shouldPauseBeforeSyncingRecovery(): boolean {
+    const pending = this.pendingRecovery;
+    if (pending === undefined) {
+      return false;
+    }
+    const currentSource = this.text.toString();
+    if (currentSource === pending.backup.source) {
+      // The synced document already holds the exact backup text: verify normal persistence and retire the backup.
+      this.restore = pending.backup.source;
+      this.pendingRecovery = { kind: 'restore', backup: pending.backup };
+      return false;
+    }
+    switch (pending.kind) {
+      case 'ask':
+        this.pauseForBackupChoice(pending.backup, currentSource);
+        return true;
+      case 'restore':
+        if (sourceDigest(currentSource) !== pending.backup.serverSourceDigest) {
+          this.pauseForBackupChoice(pending.backup, currentSource);
+          return true;
+        }
+        return false;
+      default: {
+        const exhaustive: never = pending;
+        return exhaustive;
+      }
+    }
   }
   /** Puts a kept draft back on top of the server's copy, once, after the first sync of a fresh document. */
   private restoreKeptDraft() {
@@ -566,9 +674,14 @@ export class SharedDocument {
     if (restore === undefined) {
       return;
     }
-    const backup = this.pendingBackup;
+    const backup = this.pendingRecovery?.backup;
+    const currentSource = this.text.toString();
+    if (currentSource !== restore && backup !== undefined && sourceDigest(currentSource) !== backup.serverSourceDigest) {
+      this.pauseForBackupChoice(backup, currentSource);
+      return;
+    }
     this.restore = undefined;
-    if (restore !== this.text.toString()) {
+    if (restore !== currentSource) {
       try {
         this.replaceSource(restore);
       } catch (error: unknown) {
@@ -584,22 +697,31 @@ export class SharedDocument {
       }
     }
     if (backup !== undefined) {
-      this.pendingBackup = undefined;
-      const requiredStateVector = Y.decodeStateVector(Y.encodeStateVector(this.doc));
-      void this.retireBackupOncePersisted(backup, requiredStateVector);
+      this.pendingRecovery = undefined;
+      const requiredSnapshot = Y.snapshot(this.doc);
+      void this.retireBackupOncePersisted(backup, requiredSnapshot);
     }
+  }
+  private pauseForBackupChoice(backup: DraftRecoveryBackup, serverSource: string): void {
+    this.ready = false;
+    this.disconnectConnection();
+    this.restore = undefined;
+    this.pendingRecovery = { kind: 'ask', backup };
+    this.replacement = { localSource: backup.source, serverSource };
+    this.replacementResolution = { kind: 'backup-conflict', backup };
+    this.needAttention({ kind: 'draft-replaced' });
   }
   private retainFailedRestoration(restore: string, backup: DraftRecoveryBackup | undefined): void {
     const serverSource = this.text.toString();
+    this.ready = false;
+    this.disconnectConnection();
     this.replacement = { localSource: restore, serverSource };
+    this.replacementResolution = backup !== undefined ? { kind: 'backup-conflict', backup } : { kind: 'epoch-mismatch' };
+    this.pendingRecovery = backup !== undefined ? { kind: 'ask', backup } : undefined;
     this.needAttention({ kind: 'draft-replaced' });
-    if (backup !== undefined) {
-      this.pendingBackup = { ...backup, serverSourceDigest: sourceDigest(serverSource) };
-      void updateDraftRecoveryServerDigest(this.storageName, backup.id, serverSource).catch(() => undefined);
-    }
   }
-  /** Retires the recovery backup only once normal IndexedDB persistence has committed the restored state. */
-  private async retireBackupOncePersisted(backup: DraftRecoveryBackup, requiredStateVector: ReadonlyMap<number, number>): Promise<void> {
+  /** Retires the recovery backup only once normal IndexedDB persistence has committed the full restored snapshot. */
+  private async retireBackupOncePersisted(backup: DraftRecoveryBackup, requiredSnapshot: Y.Snapshot): Promise<void> {
     if (this.closed || !this.persistenceSynced) {
       return;
     }
@@ -607,7 +729,7 @@ export class SharedDocument {
     if (database === null) {
       return;
     }
-    const persisted = await verifyNormalPersistence(database, requiredStateVector);
+    const persisted = await verifyNormalPersistence(database, requiredSnapshot);
     if (!persisted || this.closed) {
       return;
     }
@@ -625,7 +747,7 @@ export class SharedDocument {
     if (this.saves.pending) {
       return;
     }
-    if (this.restore !== undefined) {
+    if (this.restore !== undefined || this.pendingRecovery !== undefined || this.replacement !== undefined) {
       return;
     }
     if (this.status === 'Saved') {
@@ -874,6 +996,7 @@ interface DocumentRestart {
   readonly file: string;
   readonly workspaceId: string | undefined;
   readonly restore: string | undefined;
+  readonly backup: DraftRecoveryBackup | undefined;
 }
 /**
  * Owns the active document for a mounted editor session so a one-shot draft recovery is consumed exactly once.
@@ -897,16 +1020,17 @@ export class DocumentHost {
   }
   open(file: string, workspaceId: string | undefined): SharedDocument {
     this.closeCurrent();
-    const restore = consumeDocumentRestart(this.pendingRestart, file, workspaceId);
+    const restart = consumeDocumentRestart(this.pendingRestart, file, workspaceId);
     this.pendingRestart = undefined;
     let active = true;
     const document = new SharedDocument(file, workspaceId, {
-      restore,
-      restart: (next) => {
+      restore: restart?.restore,
+      restoreBackup: restart?.backup,
+      restart: (next, backup) => {
         if (!active) {
           return;
         }
-        this.pendingRestart = { file, workspaceId, restore: next };
+        this.pendingRestart = { file, workspaceId, restore: next, backup };
         this.open(file, workspaceId);
       },
     });
@@ -972,14 +1096,18 @@ function notifySourceUpdated(message: Readonly<Record<string, unknown>>): void {
     }),
   );
 }
-function consumeDocumentRestart(restart: DocumentRestart | undefined, file: string, workspaceId: string | undefined): string | undefined {
+function consumeDocumentRestart(
+  restart: DocumentRestart | undefined,
+  file: string,
+  workspaceId: string | undefined,
+): Pick<DocumentRestart, 'restore' | 'backup'> | undefined {
   if (restart === undefined) {
     return undefined;
   }
   if (restart.file !== file) {
     return undefined;
   }
-  return restart.workspaceId === workspaceId ? restart.restore : undefined;
+  return restart.workspaceId === workspaceId ? { restore: restart.restore, backup: restart.backup } : undefined;
 }
 /**
  * Deletes a draft's IndexedDB database and waits for it. Another tab that still has it open holds the deletion until it closes; the

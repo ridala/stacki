@@ -1,8 +1,9 @@
 // Goal: choosing "Keep my changes" on a replaced draft persists a separate, scoped durable backup before
 // deleting the page's IndexedDB database, retains it through interruptions and failures, recovers it after
-// restart, retires it only once normal persistence commits the updated content, and never overwrites newer
-// edits or crosses file, workspace, or origin boundaries.
-// Method: test the pure boundary parser, decision table, and state-vector coverage helper directly, then
+// restart, retires it only once normal persistence commits the full restored snapshot (including deletions),
+// never overwrites newer collaborator or local edits without asking, and never crosses file, workspace, or
+// origin boundaries.
+// Method: test the pure boundary parser, decision table, and snapshot-coverage helper directly, then
 // drive real DocumentHost, SharedDocument, Yjs, IndexeddbPersistence, and draftRecoveryStorage with fault
 // injection in FakeIndexedDB and FakeSyncServer (draftRecoveryHarness.ts).
 import assert from 'node:assert/strict';
@@ -16,6 +17,7 @@ import {
   decideBackupRecovery,
   parseDraftRecoveryBackup,
   persistedUpdatesCover,
+  stateVectorCovers,
   type DraftRecoveryBackup,
 } from '../src/features/collaboration/draftRecoveryStorage';
 import { DocumentHost } from '../src/features/collaboration/useDocument';
@@ -39,6 +41,21 @@ function backupFixture(overrides: { readonly source?: string; readonly workspace
     replacedEpoch: 'epoch-1',
     serverSourceDigest: sourceDigest('<main><h1>Server copy</h1></main>'),
   };
+}
+
+/** Reconstructs the persisted source text from a page's normal IndexedDB updates store. */
+function reconstructPersistedSource(environment: BrowserEnvironment, storageName: string): string {
+  const probe = new Y.Doc();
+  try {
+    for (const entry of environment.indexedDB.readStoreValues(storageName, 'updates')) {
+      if (entry instanceof Uint8Array) {
+        Y.applyUpdate(probe, entry);
+      }
+    }
+    return probe.getText('source').toString();
+  } finally {
+    probe.destroy();
+  }
 }
 
 /** Sets up a real replaced-draft conflict on `file` and returns the live document waiting for a choice. */
@@ -92,7 +109,7 @@ test('parseDraftRecoveryBackup accepts valid backups of any user content size an
   }
 });
 
-test('decideBackupRecovery covers scope isolation, restoration, failure recovery, and newer-edit protection', () => {
+test('decideBackupRecovery covers scope isolation, restoration, failure recovery, and unknown-relationship asking', () => {
   const backup = backupFixture();
   const base = {
     storageName: backup.storageName,
@@ -113,30 +130,44 @@ test('decideBackupRecovery covers scope isolation, restoration, failure recovery
     backupId: backup.id,
   });
   assert.deepEqual(decideBackupRecovery(base), { kind: 'restore', backup });
+  assert.deepEqual(decideBackupRecovery({ ...base, localEpoch: '', localSource: backup.source }), { kind: 'keep-waiting' });
   assert.deepEqual(decideBackupRecovery({ ...base, localEpoch: backup.replacedEpoch, localSource: backup.source }), { kind: 'keep-waiting' });
   assert.deepEqual(decideBackupRecovery({ ...base, localEpoch: 'epoch-2', localSource: backup.source }), { kind: 'retire', backupId: backup.id });
   assert.deepEqual(decideBackupRecovery({ ...base, localEpoch: 'epoch-2', localSource: '<main><h1>Server copy</h1></main>' }), { kind: 'restore', backup });
+  assert.deepEqual(decideBackupRecovery({ ...base, localEpoch: backup.replacedEpoch, localSource: '<main><h1>Server copy</h1></main>' }), {
+    kind: 'ask',
+    backup,
+  });
   assert.deepEqual(decideBackupRecovery({ ...base, localEpoch: 'epoch-2', localSource: '<main><h1>Newer edit</h1></main>' }), {
-    kind: 'retire',
-    backupId: backup.id,
+    kind: 'ask',
+    backup,
   });
 });
 
-test('persistedUpdatesCover verifies Yjs state vector coverage before and after newer edits', () => {
+test('persistedUpdatesCover verifies Yjs insertions, deletion-only edits, and monotonicity after newer edits', () => {
   const document = new Y.Doc();
   const updates: Uint8Array[] = [];
   document.on('update', (update: Uint8Array) => {
     updates.push(update);
   });
   try {
-    document.getText('source').insert(0, 'server');
-    const beforeRestore = [...updates];
-    document.getText('source').insert(6, '-kept');
-    const required = Y.decodeStateVector(Y.encodeStateVector(document));
-    assert.equal(persistedUpdatesCover(beforeRestore, required), false);
-    assert.equal(persistedUpdatesCover(updates, required), true);
-    document.getText('source').insert(11, '-newer');
-    assert.equal(persistedUpdatesCover(updates, required), true);
+    document.getText('source').insert(0, 'Hello world');
+    const serverOnlyUpdates = [...updates];
+    const serverOnlySnapshot = Y.snapshot(document);
+
+    // Pure deletion: state vector clocks stay identical, but the delete set grows.
+    document.getText('source').delete(5, 6);
+    assert.equal(document.getText('source').toString(), 'Hello');
+    const requiredAfterDeletion = Y.snapshot(document);
+
+    assert.equal(stateVectorCovers(serverOnlySnapshot.sv, requiredAfterDeletion.sv), true, 'Clocks alone match despite missing deletion');
+    assert.equal(persistedUpdatesCover(serverOnlyUpdates, requiredAfterDeletion), false, 'Missing deletion must fail persistence verification');
+    assert.equal(persistedUpdatesCover(updates, requiredAfterDeletion), true, 'Committed deletion passes verification');
+
+    // Further insertions and deletions after restoration remain covered monotonically.
+    document.getText('source').insert(5, ' there');
+    document.getText('source').delete(0, 1);
+    assert.equal(persistedUpdatesCover(updates, requiredAfterDeletion), true);
   } finally {
     document.destroy();
   }
@@ -561,7 +592,397 @@ test('a leftover backup after normal persistence committed never overwrites newe
   }
 });
 
-test('a crash before recording the restored marker still protects newer edits committed to normal persistence', async () => {
+test('deletion-only restoration retains backup when server update persists but deletion update fails to persist', async () => {
+  const environment = installBrowserEnvironment();
+  const host = new DocumentHost();
+  const subscribe = subscribeHostAndServer(host, environment.server, environment.indexedDB);
+  const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+  const keptDraft = 'Hello';
+  const serverDraft = 'Hello world';
+  try {
+    const replaced = await triggerReplacedDraft(environment, host, { file: INDEX_FILE, workspaceId: WORKSPACE, keptDraft, serverDraft });
+
+    // Persist the server update ('Hello world') to IndexedDB, drop only the deletion update (' world'), and interrupt server save.
+    environment.server.dropUpdates = true;
+    environment.indexedDB.dropStoreWritesWhen(storageName, 'updates', (value) => value instanceof Uint8Array && Y.decodeUpdate(value).ds.clients.size > 0);
+    replaced.resolveReplacedDraft('keep');
+
+    await waitForState(
+      () => {
+        const active = host.current(INDEX_FILE, WORKSPACE);
+        return (
+          active !== undefined &&
+          active !== replaced &&
+          active.text.toString() === keptDraft &&
+          reconstructPersistedSource(environment, storageName) === serverDraft
+        );
+      },
+      subscribe,
+      'server update persisted while deletion update dropped',
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    // State vector clocks match 'Hello world', but the deletion never reached IndexedDB or the server: keep backup intact.
+    assert.equal(reconstructPersistedSource(environment, storageName), serverDraft);
+    assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), serverDraft);
+    assert.equal(environment.indexedDB.readStoreValue(storageName, 'custom', RESTORED_BACKUP_CUSTOM_KEY), undefined);
+    const retained = parseDraftRecoveryBackup(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName));
+    assert.ok(retained !== undefined, 'Backup must stay intact when a deletion-only restoration update did not persist');
+    assert.equal(retained.source, keptDraft);
+
+    // Reopen after storage and network recover: the deletion-only kept draft recovers, persists, saves, and retires the backup.
+    host.close();
+    environment.indexedDB.dropStoreWritesWhen(storageName, 'updates', undefined);
+    environment.server.dropUpdates = false;
+
+    const reopenedHost = new DocumentHost();
+    const reopenedSubscribe = subscribeHostAndServer(reopenedHost, environment.server, environment.indexedDB);
+    try {
+      reopenedHost.open(INDEX_FILE, WORKSPACE);
+      await waitForState(
+        () => {
+          const active = reopenedHost.current(INDEX_FILE, WORKSPACE);
+          return (
+            active !== undefined &&
+            active.status === 'Saved' &&
+            active.text.toString() === keptDraft &&
+            environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName) === undefined
+          );
+        },
+        reopenedSubscribe,
+        'deletion-only kept draft recovered on reopen and retired backup',
+      );
+      assert.equal(reconstructPersistedSource(environment, storageName), keptDraft);
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), keptDraft);
+    } finally {
+      reopenedHost.close();
+    }
+  } finally {
+    host.close();
+    environment.restore();
+  }
+});
+
+test('pending recovery after reset and tab close asks instead of overwriting newer collaborator server edits on reopen', async () => {
+  const environment = installBrowserEnvironment();
+  const host = new DocumentHost();
+  const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+  const keptDraft = '<main><h1>My original kept draft</h1></main>';
+  const serverInitial = '<main><h1>Server v1</h1></main>';
+  const collaboratorEdit = '<main><h1>Server v2 by collaborator</h1></main>';
+  try {
+    const replaced = await triggerReplacedDraft(environment, host, {
+      file: INDEX_FILE,
+      workspaceId: WORKSPACE,
+      keptDraft,
+      serverDraft: serverInitial,
+    });
+
+    // Reset local IndexedDB while offline, then close the tab so IndexedDB is empty when reopening.
+    environment.server.offline = true;
+    replaced.resolveReplacedDraft('keep');
+    await waitForState(
+      () => {
+        const active = host.current(INDEX_FILE, WORKSPACE);
+        return active !== undefined && active !== replaced && active.draftSource() === keptDraft;
+      },
+      subscribeHostAndServer(host, environment.server, environment.indexedDB),
+      'fresh document waiting offline over empty IndexedDB',
+    );
+    host.close();
+
+    // A collaborator updates the server copy before this person reopens the tab.
+    environment.server.offline = false;
+    environment.server.collaboratorEdit(INDEX_FILE, WORKSPACE, collaboratorEdit);
+
+    // First reopen: even with empty IndexedDB, fresh server text differs from the recorded baseline, so keep both and ask.
+    const reopenedHost = new DocumentHost();
+    const reopenedSubscribe = subscribeHostAndServer(reopenedHost, environment.server, environment.indexedDB);
+    try {
+      reopenedHost.open(INDEX_FILE, WORKSPACE);
+      await waitForState(
+        () => {
+          const active = reopenedHost.current(INDEX_FILE, WORKSPACE);
+          return active !== undefined && active.status === 'Needs attention' && active.replacement !== undefined;
+        },
+        reopenedSubscribe,
+        'prompted instead of overwriting collaborator edit',
+      );
+      const prompted = currentDocument(reopenedHost, INDEX_FILE, WORKSPACE);
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), collaboratorEdit);
+      assert.equal(prompted.text.toString(), collaboratorEdit);
+      assert.deepEqual(prompted.replacement, { localSource: keptDraft, serverSource: collaboratorEdit });
+      assert.equal(prompted.draftSource(), keptDraft);
+      const storedBackup = parseDraftRecoveryBackup(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName));
+      assert.ok(storedBackup !== undefined);
+      assert.equal(storedBackup.source, keptDraft);
+      assert.equal(storedBackup.serverSourceDigest, sourceDigest(serverInitial));
+
+      // Closing without deciding and reopening again must still preserve both and ask (never auto-apply).
+      reopenedHost.close();
+      const secondReopen = new DocumentHost();
+      const secondSubscribe = subscribeHostAndServer(secondReopen, environment.server, environment.indexedDB);
+      try {
+        secondReopen.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () => secondReopen.current(INDEX_FILE, WORKSPACE)?.replacement !== undefined,
+          secondSubscribe,
+          'second reopen still asks before overwriting',
+        );
+        const secondPrompt = currentDocument(secondReopen, INDEX_FILE, WORKSPACE);
+        assert.deepEqual(secondPrompt.replacement, { localSource: keptDraft, serverSource: collaboratorEdit });
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), collaboratorEdit);
+
+        // Explicitly choosing Keep my changes against the collaborator copy applies the original backup source and retires it.
+        secondPrompt.resolveReplacedDraft('keep');
+        await waitForState(
+          () => {
+            const active = secondReopen.current(INDEX_FILE, WORKSPACE);
+            return (
+              active !== undefined &&
+              active !== secondPrompt &&
+              active.status === 'Saved' &&
+              active.text.toString() === keptDraft &&
+              environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName) === undefined
+            );
+          },
+          secondSubscribe,
+          'explicit keep applied original backup source over collaborator edit',
+        );
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), keptDraft);
+      } finally {
+        secondReopen.close();
+      }
+    } finally {
+      reopenedHost.close();
+    }
+  } finally {
+    host.close();
+    environment.restore();
+  }
+});
+
+test('explicit Load latest on a collaborator conflict durably prevents stale replay even if backup deletion fails', async () => {
+  const environment = installBrowserEnvironment();
+  const host = new DocumentHost();
+  const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+  const keptDraft = '<main><h1>Discard after collaborator edit</h1></main>';
+  const serverInitial = '<main><h1>Server v1</h1></main>';
+  const collaboratorEdit = '<main><h1>Server v2 by collaborator</h1></main>';
+  try {
+    const replaced = await triggerReplacedDraft(environment, host, {
+      file: INDEX_FILE,
+      workspaceId: WORKSPACE,
+      keptDraft,
+      serverDraft: serverInitial,
+    });
+    environment.server.offline = true;
+    replaced.resolveReplacedDraft('keep');
+    await waitForState(
+      () => {
+        const active = host.current(INDEX_FILE, WORKSPACE);
+        return active !== undefined && active !== replaced && active.draftSource() === keptDraft;
+      },
+      subscribeHostAndServer(host, environment.server, environment.indexedDB),
+      'fresh document waiting offline with backup',
+    );
+    host.close();
+    environment.server.offline = false;
+    environment.server.collaboratorEdit(INDEX_FILE, WORKSPACE, collaboratorEdit);
+
+    const reopenedHost = new DocumentHost();
+    const reopenedSubscribe = subscribeHostAndServer(reopenedHost, environment.server, environment.indexedDB);
+    try {
+      reopenedHost.open(INDEX_FILE, WORKSPACE);
+      await waitForState(
+        () => reopenedHost.current(INDEX_FILE, WORKSPACE)?.replacement !== undefined,
+        reopenedSubscribe,
+        'conflict prompt after collaborator edit',
+      );
+      const prompted = currentDocument(reopenedHost, INDEX_FILE, WORKSPACE);
+      assert.deepEqual(prompted.replacement, { localSource: keptDraft, serverSource: collaboratorEdit });
+
+      // Fail deleting the durable backup record while choosing Load latest: the normal-storage marker must still prevent replay.
+      environment.indexedDB.failStoreDelete(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, new Error('Delete interrupted'));
+      prompted.resolveReplacedDraft('latest');
+      await waitForState(
+        () => {
+          const active = reopenedHost.current(INDEX_FILE, WORKSPACE);
+          return active !== undefined && active !== prompted && active.status === 'Saved' && active.text.toString() === collaboratorEdit;
+        },
+        reopenedSubscribe,
+        'load latest kept collaborator edit despite backup delete failure',
+      );
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), collaboratorEdit);
+      assert.ok(typeof environment.indexedDB.readStoreValue(storageName, 'custom', RESTORED_BACKUP_CUSTOM_KEY) === 'string');
+
+      // Reopen once deletion works again: the stale backup is retired without prompting or replaying.
+      reopenedHost.close();
+      environment.indexedDB.failStoreDelete(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, undefined);
+
+      const finalHost = new DocumentHost();
+      const finalSubscribe = subscribeHostAndServer(finalHost, environment.server, environment.indexedDB);
+      try {
+        finalHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () => {
+            const active = finalHost.current(INDEX_FILE, WORKSPACE);
+            return (
+              active !== undefined &&
+              active.status === 'Saved' &&
+              environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName) === undefined
+            );
+          },
+          finalSubscribe,
+          'final reopen retired dismissed backup without replay',
+        );
+        assert.equal(currentDocument(finalHost, INDEX_FILE, WORKSPACE).text.toString(), collaboratorEdit);
+        assert.equal(currentDocument(finalHost, INDEX_FILE, WORKSPACE).replacement, undefined);
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), collaboratorEdit);
+      } finally {
+        finalHost.close();
+      }
+    } finally {
+      reopenedHost.close();
+    }
+  } finally {
+    host.close();
+    environment.restore();
+  }
+});
+
+test('role refusal followed by a persisted collaborator change preserves both versions, asks again, and stays durable if interrupted again', async () => {
+  const environment = installBrowserEnvironment();
+  const host = new DocumentHost();
+  const storageName = documentStorageName(environment.origin, INDEX_FILE, WORKSPACE);
+  const keptDraft = '<main><h1>Kept draft blocked by role</h1></main>';
+  const serverInitial = '<main><h1>Server copy v1</h1></main>';
+  const collaboratorFirst = '<main><h1>Collaborator persisted v2</h1></main>';
+  const collaboratorSecond = '<main><h1>Collaborator persisted v3</h1></main>';
+  try {
+    const replaced = await triggerReplacedDraft(environment, host, {
+      file: INDEX_FILE,
+      workspaceId: WORKSPACE,
+      keptDraft,
+      serverDraft: serverInitial,
+    });
+
+    // Role refusal retains the backup while normal IndexedDB holds serverInitial on epoch-2.
+    setEditorRole('client');
+    replaced.resolveReplacedDraft('keep');
+    await waitForState(
+      () => {
+        const active = host.current(INDEX_FILE, WORKSPACE);
+        return active !== undefined && active !== replaced && active.status === 'Needs attention' && active.replacement?.localSource === keptDraft;
+      },
+      subscribeHostAndServer(host, environment.server, environment.indexedDB),
+      'restoration refused under client role',
+    );
+    host.close();
+
+    // Another collaborator edits epoch-2 to collaboratorFirst; reopening persists collaboratorFirst into IndexedDB and asks.
+    environment.server.collaboratorEdit(INDEX_FILE, WORKSPACE, collaboratorFirst);
+    const clientReopen = new DocumentHost();
+    const clientSubscribe = subscribeHostAndServer(clientReopen, environment.server, environment.indexedDB);
+    try {
+      clientReopen.open(INDEX_FILE, WORKSPACE);
+      await waitForState(
+        () => {
+          const active = clientReopen.current(INDEX_FILE, WORKSPACE);
+          return active !== undefined && active.replacement !== undefined && reconstructPersistedSource(environment, storageName) === collaboratorFirst;
+        },
+        clientSubscribe,
+        'collaborator change persisted to IndexedDB while asking',
+      );
+      assert.deepEqual(currentDocument(clientReopen, INDEX_FILE, WORKSPACE).replacement, {
+        localSource: keptDraft,
+        serverSource: collaboratorFirst,
+      });
+    } finally {
+      clientReopen.close();
+    }
+
+    // Reopen as admin with collaboratorFirst already persisted in IndexedDB and no restored marker:
+    // decideBackupRecovery must neither retire the backup nor overwrite collaboratorFirst.
+    setEditorRole('admin');
+    const adminReopen = new DocumentHost();
+    const adminSubscribe = subscribeHostAndServer(adminReopen, environment.server, environment.indexedDB);
+    try {
+      adminReopen.open(INDEX_FILE, WORKSPACE);
+      await waitForState(
+        () => {
+          const active = adminReopen.current(INDEX_FILE, WORKSPACE);
+          return active !== undefined && active.status === 'Needs attention' && active.replacement !== undefined;
+        },
+        adminSubscribe,
+        'admin reopen preserved backup and asked over persisted collaborator edit',
+      );
+      const adminPrompt = currentDocument(adminReopen, INDEX_FILE, WORKSPACE);
+      assert.equal(adminPrompt.text.toString(), collaboratorFirst);
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), collaboratorFirst);
+      assert.deepEqual(adminPrompt.replacement, { localSource: keptDraft, serverSource: collaboratorFirst });
+      assert.ok(parseDraftRecoveryBackup(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName)) !== undefined);
+
+      // User chooses Keep my changes, gets interrupted offline again, and a collaborator edits again to collaboratorSecond.
+      environment.server.offline = true;
+      adminPrompt.resolveReplacedDraft('keep');
+      await waitForState(
+        () => {
+          const active = adminReopen.current(INDEX_FILE, WORKSPACE);
+          return active !== undefined && active !== adminPrompt && active.draftSource() === keptDraft;
+        },
+        adminSubscribe,
+        'interrupted again offline after re-confirming keep',
+      );
+      adminReopen.close();
+
+      environment.server.offline = false;
+      environment.server.collaboratorEdit(INDEX_FILE, WORKSPACE, collaboratorSecond);
+
+      const finalHost = new DocumentHost();
+      const finalSubscribe = subscribeHostAndServer(finalHost, environment.server, environment.indexedDB);
+      try {
+        finalHost.open(INDEX_FILE, WORKSPACE);
+        await waitForState(
+          () => finalHost.current(INDEX_FILE, WORKSPACE)?.replacement !== undefined,
+          finalSubscribe,
+          'asked again after second collaborator change during interruption',
+        );
+        const finalPrompt = currentDocument(finalHost, INDEX_FILE, WORKSPACE);
+        assert.deepEqual(finalPrompt.replacement, { localSource: keptDraft, serverSource: collaboratorSecond });
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), collaboratorSecond);
+
+        // Confirm Keep my changes against collaboratorSecond: original keptDraft applies cleanly and backup retires.
+        finalPrompt.resolveReplacedDraft('keep');
+        await waitForState(
+          () => {
+            const active = finalHost.current(INDEX_FILE, WORKSPACE);
+            return (
+              active !== undefined &&
+              active !== finalPrompt &&
+              active.status === 'Saved' &&
+              active.text.toString() === keptDraft &&
+              environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName) === undefined
+            );
+          },
+          finalSubscribe,
+          'final keep recovered original draft and retired backup',
+        );
+        assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), keptDraft);
+      } finally {
+        finalHost.close();
+      }
+    } finally {
+      adminReopen.close();
+    }
+  } finally {
+    setEditorRole('admin');
+    host.close();
+    environment.restore();
+  }
+});
+
+test('a crash before recording the restored marker preserves both newer edits and the backup and asks on reopen', async () => {
   const environment = installBrowserEnvironment();
   const host = new DocumentHost();
   const subscribe = subscribeHostAndServer(host, environment.server, environment.indexedDB);
@@ -595,7 +1016,7 @@ test('a crash before recording the restored marker still protects newer edits co
       'newer edit saved without marker',
     );
 
-    // Reopen once storage recovers: newer edit must not be overwritten, and the backup is retired.
+    // Reopen once storage recovers: relationship is unknown without the marker, so preserve both and ask without overwriting.
     host.close();
     environment.indexedDB.failStoreWrite(storageName, 'custom', undefined);
 
@@ -606,19 +1027,48 @@ test('a crash before recording the restored marker still protects newer edits co
       await waitForState(
         () => {
           const active = reopenedHost.current(INDEX_FILE, WORKSPACE);
+          return active !== undefined && active.status === 'Needs attention' && active.replacement !== undefined;
+        },
+        reopenedSubscribe,
+        'reopened host asked when marker was missing',
+      );
+      const prompted = currentDocument(reopenedHost, INDEX_FILE, WORKSPACE);
+      assert.equal(prompted.text.toString(), newerEdit);
+      assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), newerEdit);
+      assert.deepEqual(prompted.replacement, { localSource: keptDraft, serverSource: newerEdit });
+      assert.ok(parseDraftRecoveryBackup(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName)) !== undefined);
+
+      // Choosing Load latest keeps the newer edit, retires the backup, and never replays the older backup on reopen.
+      prompted.resolveReplacedDraft('latest');
+      await waitForState(
+        () => {
+          const active = reopenedHost.current(INDEX_FILE, WORKSPACE);
           return (
             active !== undefined &&
+            active !== prompted &&
             active.status === 'Saved' &&
+            active.text.toString() === newerEdit &&
             environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName) === undefined
           );
         },
         reopenedSubscribe,
-        'reopened host kept newer edit without marker and retired backup',
+        'load latest kept newer edit and cleared backup',
       );
-      assert.equal(currentDocument(reopenedHost, INDEX_FILE, WORKSPACE).text.toString(), newerEdit);
       assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), newerEdit);
     } finally {
       reopenedHost.close();
+    }
+
+    // Reopen again to confirm no stale replay occurs after explicit Load latest.
+    const verifiedHost = new DocumentHost();
+    const verifiedSubscribe = subscribeHostAndServer(verifiedHost, environment.server, environment.indexedDB);
+    try {
+      verifiedHost.open(INDEX_FILE, WORKSPACE);
+      await waitForState(() => verifiedHost.current(INDEX_FILE, WORKSPACE)?.status === 'Saved', verifiedSubscribe, 'subsequent reopen stayed on newer edit');
+      assert.equal(currentDocument(verifiedHost, INDEX_FILE, WORKSPACE).text.toString(), newerEdit);
+      assert.equal(currentDocument(verifiedHost, INDEX_FILE, WORKSPACE).replacement, undefined);
+    } finally {
+      verifiedHost.close();
     }
   } finally {
     host.close();

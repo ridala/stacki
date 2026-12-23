@@ -43,6 +43,7 @@ export interface BackupRecoveryInput {
 export type BackupRecoveryDecision =
   | { readonly kind: 'none' }
   | { readonly kind: 'restore'; readonly backup: DraftRecoveryBackup }
+  | { readonly kind: 'ask'; readonly backup: DraftRecoveryBackup }
   | { readonly kind: 'retire'; readonly backupId: string }
   | { readonly kind: 'keep-waiting' };
 
@@ -97,8 +98,8 @@ export function parseRestoredBackupId(input: unknown): string | undefined {
 }
 
 /**
- * Decides whether a durable backup should be restored, retained while the old draft is still present,
- * ignored as out-of-scope, or retired because normal persistence already holds the restored or newer content.
+ * Decides whether a durable backup should be restored, asked about because normal persistence diverged without a
+ * restored marker, retained while the old draft is still present, ignored as out-of-scope, or retired.
  */
 export function decideBackupRecovery(input: BackupRecoveryInput): BackupRecoveryDecision {
   const { backup } = input;
@@ -115,17 +116,18 @@ export function decideBackupRecovery(input: BackupRecoveryInput): BackupRecovery
     return { kind: 'restore', backup };
   }
   if (input.localSource === backup.source) {
-    if (input.localEpoch === backup.replacedEpoch) {
+    if (input.localEpoch === '' || input.localEpoch === backup.replacedEpoch) {
       return { kind: 'keep-waiting' };
     }
     return { kind: 'retire', backupId: backup.id };
   }
-  if (sourceDigest(input.localSource) === backup.serverSourceDigest) {
+  if (input.localEpoch !== '' && input.localEpoch !== backup.replacedEpoch && sourceDigest(input.localSource) === backup.serverSourceDigest) {
     return { kind: 'restore', backup };
   }
-  // Normal persistence already holds content that is neither the empty reset nor the unmodified server copy;
-  // retire the older backup rather than overwriting newer edits.
-  return { kind: 'retire', backupId: backup.id };
+  // Normal persistence holds content whose relationship to the backup is unknown without a restored marker
+  // (for example, a collaborator's change persisted after a refused restoration, or subsequent edits made after
+  // writing the marker failed). Preserve both versions and ask rather than retiring the backup or overwriting text.
+  return { kind: 'ask', backup };
 }
 
 /** True when every client clock in `required` has been reached in `persisted` (monotonic even after newer edits). */
@@ -139,15 +141,23 @@ export function stateVectorCovers(persisted: ReadonlyMap<number, number>, requir
   return true;
 }
 
-/** True when the Yjs updates stored in normal IndexedDB cover at least the state vector produced by restoration. */
-export function persistedUpdatesCover(updates: readonly Uint8Array[], required: ReadonlyMap<number, number>): boolean {
+/** True when `persisted` covers every insertion clock and every deletion in `required` (monotonic after newer edits). */
+export function snapshotCovers(persisted: Y.Snapshot, required: Y.Snapshot): boolean {
+  if (!stateVectorCovers(persisted.sv, required.sv)) {
+    return false;
+  }
+  const mergedDeletes = Y.mergeDeleteSets([persisted.ds, required.ds]);
+  return Y.equalDeleteSets(persisted.ds, mergedDeletes);
+}
+
+/** True when the Yjs updates stored in normal IndexedDB cover the full restored snapshot, including deletions. */
+export function persistedUpdatesCover(updates: readonly Uint8Array[], required: Y.Snapshot): boolean {
   const probe = new Y.Doc();
   try {
     for (const update of updates) {
       Y.applyUpdate(probe, update);
     }
-    const persisted = Y.decodeStateVector(Y.encodeStateVector(probe));
-    return stateVectorCovers(persisted, required);
+    return snapshotCovers(Y.snapshot(probe), required);
   } catch {
     return false;
   } finally {
@@ -188,30 +198,6 @@ export async function readDraftRecoveryBackup(storageName: string): Promise<Draf
 }
 
 /**
- * Updates the recorded server digest on an existing backup when restoration fails against a newer server copy,
- * so a later restart still recognizes that normal persistence holds only that unmodified server copy.
- */
-export async function updateDraftRecoveryServerDigest(storageName: string, expectedId: string, serverSource: string): Promise<void> {
-  const database = await openRecoveryDatabase();
-  try {
-    await runTransaction(database, DRAFT_RECOVERY_STORE, 'readwrite', (store) => {
-      const readRequest = store.get(storageName);
-      readRequest.onsuccess = () => {
-        const raw: unknown = readRequest.result;
-        const existing = parseDraftRecoveryBackup(raw);
-        if (existing === undefined || existing.id !== expectedId) {
-          return;
-        }
-        const updated: DraftRecoveryBackup = { ...existing, serverSourceDigest: sourceDigest(serverSource) };
-        store.put(updated, storageName);
-      };
-    });
-  } finally {
-    database.close();
-  }
-}
-
-/**
  * Deletes the durable backup for `storageName`. When `expectedId` is supplied, deletion occurs only if the stored
  * record still carries that id, so a stale cleanup callback can never erase a newer recovery backup.
  */
@@ -237,8 +223,8 @@ export async function deleteDraftRecoveryBackup(storageName: string, expectedId?
   }
 }
 
-/** Verifies by read-back that normal y-indexeddb persistence has committed at least `requiredStateVector`. */
-export async function verifyNormalPersistence(database: IDBDatabase, requiredStateVector: ReadonlyMap<number, number>): Promise<boolean> {
+/** Verifies by read-back that normal y-indexeddb persistence has committed at least `requiredSnapshot` (insertions and deletions). */
+export async function verifyNormalPersistence(database: IDBDatabase, requiredSnapshot: Y.Snapshot): Promise<boolean> {
   try {
     let raw: unknown;
     await runTransaction(database, 'updates', 'readonly', (store) => {
@@ -258,7 +244,7 @@ export async function verifyNormalPersistence(database: IDBDatabase, requiredSta
       }
       updates.push(entry);
     }
-    return persistedUpdatesCover(updates, requiredStateVector);
+    return persistedUpdatesCover(updates, requiredSnapshot);
   } catch {
     return false;
   }
@@ -280,7 +266,7 @@ export async function readRestoredBackupId(database: IDBDatabase): Promise<strin
   }
 }
 
-/** Records that `backupId` was restored into normal persistence so a crash before backup deletion cannot replay it. */
+/** Records that `backupId` was restored or explicitly dismissed so a crash before backup deletion cannot replay it. */
 export async function writeRestoredBackupId(database: IDBDatabase, backupId: string): Promise<boolean> {
   if (parseRestoredBackupId(backupId) === undefined) {
     throw new Error('Assertion failed: restored backup id is valid before write');
