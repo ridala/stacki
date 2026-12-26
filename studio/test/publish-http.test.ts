@@ -164,7 +164,8 @@ function describePublishState(state: PublishState): string {
 
 function waitForTerminalPublish(publisher: Publisher, id: string): Promise<PublishState> {
   return new Promise((resolve, reject) => {
-    let stop: (() => void) | undefined;
+    // Subscribe emits immediately. If that settles the wait, the check below unsubscribes after subscribe returns.
+    let stop: () => void = () => {};
     let settled = false;
     const finish = (outcome: { readonly ok: true; readonly state: PublishState } | { readonly ok: false; readonly error: Error }) => {
       if (settled) {
@@ -172,7 +173,7 @@ function waitForTerminalPublish(publisher: Publisher, id: string): Promise<Publi
       }
       settled = true;
       clearTimeout(timer);
-      stop?.();
+      stop();
       if (outcome.ok) {
         resolve(outcome.state);
       } else {
@@ -202,7 +203,8 @@ function waitForTerminalPublish(publisher: Publisher, id: string): Promise<Publi
 // Wait for a test synchronization gate while failing immediately if the publish finishes or fails first.
 function waitForPublishCheckpoint(publisher: Publisher, id: string, checkpoint: Promise<void>, label: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    let stop: (() => void) | undefined;
+    // Subscribe emits immediately. If that settles the wait, the check below unsubscribes after subscribe returns.
+    let stop: () => void = () => {};
     let settled = false;
     const finish = (outcome: { readonly ok: true } | { readonly ok: false; readonly error: unknown }) => {
       if (settled) {
@@ -210,7 +212,7 @@ function waitForPublishCheckpoint(publisher: Publisher, id: string, checkpoint: 
       }
       settled = true;
       clearTimeout(timer);
-      stop?.();
+      stop();
       if (outcome.ok) {
         resolve();
       } else {
