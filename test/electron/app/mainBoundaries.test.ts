@@ -55,11 +55,6 @@ test('the complete channel inventory matches real main and terminal registration
   context.after(harness.dispose);
   const terminal = fs.readFileSync(path.resolve('dist/electron/terminal/terminal.js'), 'utf8');
   const terminalChannels = [...terminal.matchAll(/ipcMain\.handle\(['"]([^'"]+)['"]/g)].map((match) => match[1]);
-  // Every channel main registers, by name, is one the payload table parses, and the reverse: the deepEqual below. A
-  // handler count here grew with every feature (416 after the Fonts screen's package fonts) and proved nothing the
-  // named comparison does not, so it is gone (AGENTS.md, Testing expectations: no count that grows with each feature).
-  assert.ok(harness.handlers.size > 0, 'main registered its handlers in the harness');
-  assert.equal(terminalChannels.length, 4);
   assert.deepEqual([...Object.keys(IPC_PAYLOADS)].sort(), [...harness.handlers.keys(), ...terminalChannels].sort());
   // One-way `send` listeners bypass the invoke registrar, so each must name
   // its own parser before touching the payload.

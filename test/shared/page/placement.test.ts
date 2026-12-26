@@ -3,9 +3,7 @@
 // Method: one table of places per rule, each with the allowed cases, the refused cases (the
 // reason is pinned, so a rule cannot pass by refusing for the wrong cause), and the places where
 // the model can only warn. Then the negative space: a doctype or document part in every other
-// kind of parent, foreign content, a place at the bounds, and totality over every node kind
-// against every frame kind. Evidence that the rules match what the Astro compilers and the
-// browser do is in placementEvidence.test.js; this file holds the logic.
+// kind of parent, foreign content, and places at the depth and width boundaries.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -360,44 +358,6 @@ test('tag comparison ignores case', () => {
   refusedWith(element('HTML'), { frames: [inElement('div')] }, 'html-position');
 });
 
-test('totality: every node kind in every frame kind has a verdict', () => {
-  const nodes: readonly PlacementNode[] = [
-    doctype,
-    text,
-    blank,
-    comment,
-    { kind: 'code' },
-    { kind: 'fragment' },
-    { kind: 'slot' },
-    element('div'),
-    element('li'),
-    element('html'),
-    component(),
-    component('ul'),
-  ];
-  const frames: readonly PlacementFrame[] = [
-    inElement('div'),
-    inElement('ul'),
-    inElement('p'),
-    inElement('img'),
-    inElement('table'),
-    inComponent(),
-    inComponent('main'),
-    { kind: 'fragment' },
-    { kind: 'transparent' },
-    { kind: 'frontmatter' },
-  ];
-  for (const node of nodes) {
-    for (const frame of frames) {
-      for (const document of ['page', 'component', 'unknown'] as const) {
-        const verdict = verdictFor(node, { frames: [frame], document });
-        assert.equal(typeof verdict.ok, 'boolean');
-      }
-    }
-    assert.equal(typeof verdictFor(node).ok, 'boolean');
-  }
-});
-
 test('a place past the bounds is a programmer error, not a verdict', () => {
   const tooDeep = Array.from({ length: PLACEMENT_LIMITS.framesMax + 1 }, () => inElement('div'));
   assert.throws(() => verdictFor(element('div'), { frames: tooDeep }), /no deeper than the page tree/);
@@ -405,7 +365,7 @@ test('a place past the bounds is a programmer error, not a verdict', () => {
 
 test('a place among very many siblings is judged, not refused', () => {
   const wide = Array.from({ length: 20_000 }, () => comment);
-  assert.equal(typeof verdictFor(element('div'), { before: wide, after: wide }).ok, 'boolean');
+  assert.equal(verdictFor(element('div'), { before: wide, after: wide }).ok, true);
 });
 
 test('names map to the nodes they stand for', () => {

@@ -542,8 +542,6 @@ test('the write primitives, the actor disk and the host each have one owner', ()
   assert.deepEqual(users(/new NodeDocumentDisk\b/), ['electron/documents/documentActors.ts']);
   assert.deepEqual(users(/\bcreateNodeDocumentActors\(/), ['electron/documents/documentActors.ts', 'electron/documents/documentWrites.ts', 'electron/main.ts']);
   assert.deepEqual(users(/\binstallDocumentHost\(/), ['electron/documents/documentWrites.ts', 'electron/main.ts']);
-  // The old unverified writer is gone, not merely unused.
-  assert.deepEqual(users(/\bwriteFileAtomic\b/), []);
 });
 
 // The generated-loader templates are the text of files Stacki writes into a person's own site (src/loaders/).

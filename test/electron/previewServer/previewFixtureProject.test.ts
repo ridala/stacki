@@ -169,9 +169,10 @@ test('the key follows the component, what it imports, and the project styles, an
   fs.writeFileSync(path.join(root, 'src/styles/site.css'), 'body { color: red; }');
   const afterStyle = load(root, 'Quote').key;
   assert.notEqual(afterStyle, afterType, 'the global styles changed');
+  const shellBefore = load(root, 'Shell').key;
   fs.writeFileSync(path.join(root, 'src/components/Quote.astro'), FILES['src/components/Quote.astro'] + '<!-- x -->');
   assert.notEqual(load(root, 'Quote').key, afterStyle, 'the component changed');
-  assert.equal(load(root, 'Shell').key, load(root, 'Shell').key);
+  assert.equal(load(root, 'Shell').key, shellBefore, 'editing an unrelated component leaves the key unchanged');
 });
 
 /** The whole first attempt of a component's module, nested slot included, as JSON text. */

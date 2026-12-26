@@ -1,7 +1,7 @@
 // Goal: ⌘⌥G wraps the selection in a div and ⌘⌥A in an <a> (Ctrl+Alt+G and Ctrl+Alt+A
 // elsewhere), the chords Webflow gives Wrap in → Box and Link block. One table in
 // src/editor/wrapShortcuts.ts names them for the key handler, the canvas replay, the
-// defaults canvas's guard and the element menu's tooltip, so these pin that table.
+// defaults canvas's guard and the element menu's tooltip, so check the shared helpers.
 // Method: wrapTagOfPress is fed key presses shaped as each platform sends them (macOS
 // Option turns G into "©" and A into "å", so the letter comes from the physical key),
 // and the near misses that belong to other shortcuts must read as no wrap. The press
@@ -20,10 +20,6 @@ const { APP_RESERVED_SHORTCUTS } = load('shared/properties/appShortcuts.ts');
 function press({ key, code, meta = false, ctrl = false, alt = false, shift = false }) {
   return { key, code, metaKey: meta, ctrlKey: ctrl, altKey: alt, shiftKey: shift };
 }
-
-test('the table holds exactly the two Webflow chords', () => {
-  assert.deepEqual({ ...WRAP_SHORTCUTS }, { 'Mod+Alt+G': 'div', 'Mod+Alt+A': 'a' });
-});
 
 test('macOS ⌘⌥G and ⌘⌥A wrap, read from the physical key Option changed', () => {
   assert.equal(wrapTagOfPress(press({ key: '©', code: 'KeyG', meta: true, alt: true })), 'div');

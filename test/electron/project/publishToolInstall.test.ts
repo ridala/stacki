@@ -144,12 +144,9 @@ test('a site without Wrangler finds Stacki’s pinned copy once it is installed'
     await rm(site, { recursive: true, force: true });
   });
   setAppToolsDirectory(tools);
-  const before = wranglerAvailableWithoutPATH(site);
   const plan = prepareWranglerInstall(tools, 'site');
   assert.ok(plan.ok);
   await playNPM(plan.value.staging);
   assert.ok(finishWranglerInstall(plan.value).ok);
   assert.equal(wranglerAvailableWithoutPATH(site), true);
-  // The test checkout itself may ship Wrangler (Studio does), so only the after-install answer is pinned down.
-  assert.equal(typeof before, 'boolean');
 });

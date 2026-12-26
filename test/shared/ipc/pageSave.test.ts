@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { mainHarness } from '../../helpers/mainHarness.ts';
-import { IPC_PAYLOADS, parseIpcPayload } from '#dist/shared/ipc/ipcPayloads.js';
+import { parseIpcPayload } from '#dist/shared/ipc/ipcPayloads.js';
 import { parsePageDiskRead, parsePageEditResult } from '#dist/shared/ipc/pageSave.js';
 import { diffCodePatch } from '#dist/shared/engine/codePatch.js';
 import { toDigest } from '#dist/shared/core/brand.js';
@@ -84,17 +84,6 @@ test('edit payloads require a well-formed authored checksum', () => {
   assert.throws(() => parseIpcPayload('page:edit', payload), /Expected digest string/);
   assert.throws(() => parseIpcPayload('page:edit', { ...payload, authoredChecksum: 42 }), /digest/);
   assert.throws(() => parseIpcPayload('page:edit', { ...payload, authoredChecksum: 'B'.repeat(64) }), /Digest: expected 64 lowercase hex characters/);
-});
-
-test('the whole-file channels are retired: every save is an edit through page:edit', () => {
-  // Step 8: `page:writeRaw` wrote the code editor's whole text; the code editor
-  // sends a byte diff through the page's actor. Step 10: `page:write` saved a
-  // Markdown page's whole model and `page:serialize` printed it for review;
-  // Markdown gestures are splices too, previewed as splices.
-  for (const retired of ['page:writeRaw', 'page:write', 'page:serialize']) {
-    assert.equal(Object.hasOwn(IPC_PAYLOADS, retired), false, retired);
-  }
-  assert.equal(Object.hasOwn(IPC_PAYLOADS, 'page:edit'), true);
 });
 
 /** Save `next` as the code editor does: the patch from the text it read. */

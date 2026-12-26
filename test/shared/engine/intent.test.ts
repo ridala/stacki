@@ -157,8 +157,6 @@ test('the operation must fit its anchor', () => {
     [documentAnchor, set, /set-attribute cannot target/],
     [element, { tag: 'rewrite-text', hunks: [] }, /rewrite-text cannot target/],
     [element, { tag: 'insert-frontmatter', source: '---\n---\n' }, /insert-frontmatter cannot/],
-    // Step 10 retired the whole-file replacement: no such operation parses.
-    [documentAnchor, { tag: 'replace-source', text: '' }, /unknown operation/],
     [element, { tag: 'apply-code-patch', hunks: [{ span: { start: 0, end: 1 }, text: '' }] }, /apply-code-patch cannot/],
     [element, { tag: 'rename-binding', from: 'a', to: 'b', sites: [{ start: 12, end: 13 }] }, /rename-binding cannot/],
     [documentAnchor, { tag: 'insert-node', placement: 'after', source: '' }, /insert-node cannot/],

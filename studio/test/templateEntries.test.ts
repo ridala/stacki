@@ -195,9 +195,8 @@ test("an entry's props are sampled by Desktop's rules, and the sampler runs from
     },
   });
   // The bake inlines the function's source into the site's build; it must need nothing else.
-  const run: unknown = new Function('value', `return (${sampleEntryProps.toString()})(value, 0);`);
-  assert.equal(typeof run, 'function');
-  const inlined: unknown = typeof run === 'function' ? Reflect.apply(run, undefined, [{ doc }]) : undefined;
+  const run = new Function('value', `return (${sampleEntryProps.toString()})(value, 0);`);
+  const inlined: unknown = Reflect.apply(run, undefined, [{ doc }]);
   assert.deepEqual(inlined, sampled);
 });
 
