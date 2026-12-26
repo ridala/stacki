@@ -67,10 +67,30 @@ jobs:
           npm run build
           node verifyOutput.mts
 
-  # The desktop static checks with the builds (`--checks=desktop`: tsc, ESLint, Prettier, the
-  # policy scan, the adapter ratchet). Linux only: their verdict does not depend on the platform.
-  static:
-    name: test static (ubuntu-latest)
+  # Type-aware ESLint took 338 s of the 390 s desktop step in run 51380225467.
+  # The renderer and shared code import source directly. Tests import generated #dist declarations,
+  # so lint them on the runner that has built the application.
+  lint:
+    strategy:
+      fail-fast: false
+      matrix:
+        area: [src, shared]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm --prefix studio ci
+      - name: Lint the renderer or shared code
+        run: node --max-old-space-size=6144 node_modules/eslint/bin/eslint.js --max-warnings 0 "$AREA"
+        env:
+          AREA: ${{ matrix.area }}
+
+  desktop:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -84,7 +104,24 @@ jobs:
       - run: |
           sudo chown root:root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-      - run: xvfb-run --auto-servernum npm test -- --checks=desktop
+      - run: xvfb-run --auto-servernum npm test -- --checks=desktop-without-lint
+      # The complement includes root files and new folders without extending a list.
+      - name: Lint everything else
+        run: node --max-old-space-size=6144 node_modules/eslint/bin/eslint.js --max-warnings 0 . --ignore-pattern 'src/**' --ignore-pattern 'shared/**'
+
+  # Keep the required status stable. A failed or skipped prerequisite must never give a green check.
+  static:
+    name: test static (ubuntu-latest)
+    needs: [desktop, lint]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the desktop checks and every lint job
+        run: test "$DESKTOP" = success && test "$LINT" = success
+        env:
+          DESKTOP: ${{ needs.desktop.result }}
+          LINT: ${{ needs.lint.result }}
 
   # The Windows risk set (windowsRiskSuites.mts): about two minutes of suites that catch the
   # Windows-only bug classes a developer's Mac cannot (short temp paths, cmd.exe and .cmd shims,

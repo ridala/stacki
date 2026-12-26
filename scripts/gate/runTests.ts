@@ -9,6 +9,7 @@
 //   npm test -- --shard=2/4          the full gate's builds and only shard 2 of 4's suites, no static
 //                                    checks (testShard.ts), for CI's matrix
 //   npm test -- --checks=all         the full gate's builds and static checks, no suites; CI runs
+//                --checks=desktop-without-lint  Check requires ESLint in parallel jobs.
 //                --checks=desktop    every check but Studio's verify, and --checks=studio that alone:
 //                --checks=studio     with the shards, exactly the full gate
 //   npm test -- --tier=nightly       the full gate's builds and only the nightly tier's suites (the
@@ -63,7 +64,7 @@ const unknownFlags = flags.filter(
 );
 if (unknownFlags.length > 0) {
   console.error(
-    `Unknown flag: ${unknownFlags.join(', ')} (supported: --jobs=<n>, --electron-jobs=<n>, --shard=<k>/<n>, --checks=<all|desktop|studio>, --tier=nightly, --list)`,
+    `Unknown flag: ${unknownFlags.join(', ')} (supported: --jobs=<n>, --electron-jobs=<n>, --shard=<k>/<n>, --checks=<all|desktop|desktop-without-lint|studio>, --tier=nightly, --list)`,
   );
   process.exit(1);
 }
@@ -75,10 +76,15 @@ if (typeof shardParsed === 'string') {
 }
 const shard: Shard | undefined = shardParsed;
 const checksFlag = flags.find((flag) => flag.startsWith('--checks='))?.slice('--checks='.length);
-const CHECKS_PARTS: Readonly<Record<string, ChecksPart>> = { all: 'checks-all', desktop: 'checks-desktop', studio: 'checks-studio' };
+const CHECKS_PARTS: Readonly<Record<string, ChecksPart>> = {
+  all: 'checks-all',
+  desktop: 'checks-desktop',
+  'desktop-without-lint': 'checks-desktop-without-lint',
+  studio: 'checks-studio',
+};
 const checksPart: ChecksPart | undefined = checksFlag === undefined ? undefined : CHECKS_PARTS[checksFlag];
 if (checksFlag !== undefined && checksPart === undefined) {
-  console.error('--checks takes all, desktop or studio.');
+  console.error('--checks takes all, desktop, desktop-without-lint or studio.');
   process.exit(1);
 }
 const checksOnly = checksPart !== undefined;
@@ -293,15 +299,18 @@ const staticChecks: readonly TestCommand[] = [
   },
 ];
 
-// The checks a run holds: all of them, or CI's two halves. Studio's verify is the long one, so CI
-// gives it a job of its own; the halves together are exactly the full list.
+// Only Check splits lint across runners. The full gate and the nightly Desktop job still lint the whole tree.
+const desktopChecks = staticChecks.filter((check) => check.name !== 'studio verify');
+
 function checksFor(part: ChecksPart | undefined): readonly TestCommand[] {
   switch (part) {
     case undefined:
     case 'checks-all':
       return staticChecks;
     case 'checks-desktop':
-      return staticChecks.filter((check) => check.name !== 'studio verify');
+      return desktopChecks;
+    case 'checks-desktop-without-lint':
+      return desktopChecks.filter((check) => check.name !== 'eslint');
     case 'checks-studio':
       return staticChecks.filter((check) => check.name === 'studio verify');
     default: {

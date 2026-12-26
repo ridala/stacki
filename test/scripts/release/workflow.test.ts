@@ -45,7 +45,7 @@ function verifySandboxSteps(steps: readonly Record<string, unknown>[]): void {
 test('Check and the full suite prepare the Linux sandbox after install and before Electron tests', () => {
   const check = workflowJobs('.github/workflows/check.yml');
   const suite = workflowJobs('.github/workflows/suite.yml');
-  for (const job of [suite['shard'], suite['static'], suite['studio'], check['static']]) {
+  for (const job of [suite['shard'], suite['static'], suite['studio'], check['desktop']]) {
     const steps = jobSteps(job);
     verifySandboxSteps(steps);
     // Reproduce the missing setup, wrong runner guard, and wrong-order regressions.

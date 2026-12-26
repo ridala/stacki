@@ -245,14 +245,29 @@ test('check.yml is the release gate: the jobs release:ship and promote.mts requi
   const check = jobs(file);
   const names = Object.values(check).map((job) => String(asNode(job, 'job')['name'] ?? ''));
   assert.deepEqual(['policy', ...names.filter((name) => name.length > 0)], [...REQUIRED_CHECK_JOBS], 'one job per required name, under that name');
-  assert.deepEqual(Object.keys(check), ['policy', 'static', 'windows-risk']);
+  const aggregate = asNode(check['static'], 'static');
+  assert.deepEqual(aggregate['needs'], ['desktop', 'lint']);
+  assert.equal(aggregate['if'], '${{ !cancelled() }}');
+  const verdict = steps(aggregate).find((step) => step['run'] !== undefined);
+  assert.deepEqual(verdict?.['env'], { DESKTOP: '${{ needs.desktop.result }}', LINT: '${{ needs.lint.result }}' });
+  assert.equal(verdict?.['run'], 'test "$DESKTOP" = success && test "$LINT" = success');
   for (const [name, job] of Object.entries(check)) {
     assert.ok(Number(asNode(job, name)['timeout-minutes']) <= 20, `${name} is bounded and fast`);
     assert.notEqual(asNode(job, name)['runs-on'], 'macos-latest', `${name}: Check holds no macOS runner, so the Candidate macOS build never queues behind it`);
     assert.ok(!steps(job).some((step) => /--shard=|--checks=studio|--tier=/.test(String(step['run'] ?? ''))), `${name}: the full suite is suite.yml's`);
   }
   assert.ok(steps(check['policy']).some((step) => step['run'] === 'node --experimental-strip-types scripts/release/windowsRiskScan.mts'), 'the Windows risk scan runs on every push');
-  assert.ok(steps(check['static']).some((step) => String(step['run'] ?? '').endsWith('npm test -- --checks=desktop')));
+  const lint = asNode(check['lint'], 'lint');
+  const strategy = asNode(lint['strategy'], 'strategy');
+  assert.deepEqual(asNode(strategy['matrix'], 'matrix')['area'], ['src', 'shared']);
+  const area = steps(lint).find((step) => String(step['run']).includes('eslint.js'));
+  assert.deepEqual(area?.['env'], { AREA: '${{ matrix.area }}' });
+  assert.ok(String(area?.['run']).endsWith('--max-warnings 0 "$AREA"'));
+  const desktop = steps(check['desktop']);
+  const buildIndex = desktop.findIndex((step) => String(step['run']).endsWith('npm test -- --checks=desktop-without-lint'));
+  const lintIndex = desktop.findIndex((step) => String(step['run']).includes('eslint.js'));
+  assert.ok(buildIndex >= 0 && lintIndex > buildIndex, 'lint tests only after building their #dist imports');
+  assert.ok(String(desktop[lintIndex]?.['run']).endsWith("--max-warnings 0 . --ignore-pattern 'src/**' --ignore-pattern 'shared/**'"));
   const risk = asNode(check['windows-risk'], 'windows-risk');
   assert.equal(risk['name'], WINDOWS_RISK_JOB);
   assert.equal(risk['runs-on'], 'windows-latest');
