@@ -135,9 +135,7 @@ async function leasedPublishServer(root: string, publisher: Publisher) {
     };
     const expected = request.headers['x-studio-workspace'];
     const handled =
-      request.method === 'GET' || request.method === 'HEAD'
-        ? work()
-        : withGitWorkspaceLease(root, typeof expected === 'string' ? expected : undefined, work);
+      request.method === 'GET' || request.method === 'HEAD' ? work() : withGitWorkspaceLease(root, typeof expected === 'string' ? expected : undefined, work);
     void handled.catch((error: unknown) => {
       response.statusCode = 400;
       response.setHeader('Content-Type', 'application/json');

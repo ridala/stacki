@@ -67,8 +67,7 @@ export interface ReplacedDraftWithBackupInput {
 
 /** What a browser does on an epoch mismatch when a pending recovery backup may also exist. */
 export type ReplacedDraftWithBackupDecision =
-  | { readonly kind: 'adopt' }
-  | { readonly kind: 'ask'; readonly localSource: string; readonly additionalBackups: readonly DraftRecoveryBackupEntry[] };
+  { readonly kind: 'adopt' } | { readonly kind: 'ask'; readonly localSource: string; readonly additionalBackups: readonly DraftRecoveryBackupEntry[] };
 
 export interface SameEpochRecoveryInput {
   readonly pendingKind: 'restore' | 'ask' | 'keep-waiting';
