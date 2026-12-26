@@ -62,6 +62,19 @@ the component, never a component folder itself. Redo writes the file again and r
 - The Components panel groups by the scan's folder, so a new component appears in its folder's group after the rescan that
   follows creation.
 
+## Build a component with AI
+
+Open **Build a component with AI** in Components. Desktop prepares a draft in AI chat for you to edit and send. Studio
+copies the instructions so you can use them with a coding agent that has access to the project. Opening the action
+keeps project files and dependencies intact.
+
+The instructions use a Dialog as the first example. The Astro project needs the React integration and React 19 to use
+UI SDK. Review any setup with your agent before it installs packages. The agent should put the editable text and
+settings in an Astro wrapper and keep the Dialog behavior in a React island.
+
+After reviewing the changes, find the wrapper in Components and insert it into a page. Edit its exposed properties
+and body content, then open it in interactive preview to check its keyboard behavior.
+
 ## Deleting a component
 
 Delete in the Components panel's "…" menu is one step over the whole site, planned before anything is written
