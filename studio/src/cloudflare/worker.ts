@@ -26,6 +26,9 @@ import { routeLogin } from '../features/auth/loginRoute';
 import { cookie, previewSessionCookie } from '../features/auth/session';
 import type { Environment } from './environment';
 import { internal } from './internalRoutes';
+import { GITHUB_PUSH_INTERNAL_PATH, GITHUB_PUSH_PATH, GITHUB_WEBHOOK_PATH } from '../features/history/gitWorkspaceContract';
+import { GitHubFollowLoop } from './githubFollowLoop';
+import { githubWebhookRoute } from './gitWorkspaceRoutes';
 import { claimLoginAttempt, LoginAttempts } from '../features/auth/loginAttempts';
 import { warmupRequest } from './warmupRequest';
 import { cmsConnectionRoute, cmsVault } from './cmsConnectionRoutes';
@@ -89,6 +92,10 @@ export class PreviewContainer extends Container<Environment> {
     if (startup) {
       return startup;
     }
+    const pushed = this.githubPushRoute(request);
+    if (pushed) {
+      return pushed;
+    }
     if ((await this.getState()).status !== 'healthy') {
       await this.startAndWaitForPorts(4350, { portReadyTimeoutMS: 600_000 });
     }
@@ -125,6 +132,39 @@ export class PreviewContainer extends Container<Environment> {
       return Response.json(this.startup.view(phase), { headers: { 'Cache-Control': 'no-store' } });
     }
     return undefined;
+  }
+  // The Worker's word that GitHub's published branch moved. One follow runs at a time; pushes that arrive meanwhile
+  // make the running loop follow once more, for as long as they keep arriving (githubFollowLoop.ts), so none is dropped.
+  private readonly githubFollow = new GitHubFollowLoop(
+    () => this.followGitHubOnce(),
+    (event) => console.error('Studio could not follow GitHub', JSON.stringify(event)),
+  );
+  private githubPushRoute(request: Request): Response | undefined {
+    const { pathname } = new URL(request.url);
+    if (pathname !== GITHUB_PUSH_INTERNAL_PATH) {
+      return undefined;
+    }
+    if (request.method !== 'POST' || request.headers.get('x-studio-token') !== this.env.CONTAINER_TOKEN) {
+      return new Response('Forbidden', { status: 403 });
+    }
+    this.githubFollow.request((loop) => this.ctx.waitUntil(loop));
+    return new Response(null, { status: 202 });
+  }
+  private async followGitHubOnce(): Promise<void> {
+    // A sleeping container is woken: it takes the push in and keeps its stored copy current for the next editor.
+    if ((await this.getState()).status !== 'healthy') {
+      await this.startAndWaitForPorts(4350, { portReadyTimeoutMS: 600_000 });
+    }
+    const response = await this.containerFetch(
+      new Request('http://localhost' + GITHUB_PUSH_PATH, {
+        method: 'POST',
+        headers: { 'x-studio-token': this.env.CONTAINER_TOKEN },
+        signal: AbortSignal.timeout(300_000),
+      }),
+      4350,
+    );
+    const answer = (await response.text()).slice(0, 300);
+    console.info('Studio followed GitHub', JSON.stringify({ status: response.status, answer }));
   }
   private async phase(): Promise<ContainerPhase> {
     const { status } = await this.getState();
@@ -224,6 +264,10 @@ async function route(request: Request, environment: Environment, context: Execut
   const previewHost = url.origin === environment.PREVIEW_ORIGIN;
   if (!previewHost && url.origin !== environment.STUDIO_ORIGIN) {
     return new Response('Unknown studio host', { status: 404 });
+  }
+  // GitHub's push delivery carries no session; its signature is its proof (gitWorkspaceRoutes.ts).
+  if (!previewHost && url.pathname === GITHUB_WEBHOOK_PATH) {
+    return githubWebhookRoute(request, environment);
   }
   if (previewHost && url.pathname === '/__studio-entry') {
     return previewEntry(url, environment);

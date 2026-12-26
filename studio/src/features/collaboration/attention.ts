@@ -6,22 +6,28 @@ import type { MenuEntry } from '../../../vendor/stacki/src/ui/menuModel';
 import type { Translator } from '../../../vendor/stacki/shared/properties/i18n/messageRef';
 
 /** The most causes held at once: one per kind, so this is also the number of kinds. */
-export const ATTENTION_CAUSES_MAX = 5;
-/** The longest server detail shown in the menu; a longer message is cut so one error cannot fill the screen. */
+export const ATTENTION_CAUSES_MAX = 6;
+/** The longest error detail shown in the menu; a longer message is cut so one error cannot fill the screen. */
 export const ATTENTION_DETAIL_CHARS_MAX = 240;
 
 export type AttentionCause =
   | { readonly kind: 'save-unconfirmed' }
   | { readonly kind: 'draft-failed' }
+  | { readonly kind: 'recovery-failed'; readonly detail: string }
   | { readonly kind: 'draft-replaced' }
   | { readonly kind: 'file-removed' }
   | { readonly kind: 'edit-failed'; readonly detail: string };
 
-/** What choosing a cause's action does: send the local edits again, or copy them out of the browser. */
-export type AttentionAction = 'retry' | 'copy-draft';
+/**
+ * What choosing a cause's action does: send the local edits again; for a replaced draft, keep this browser's edits on top of the
+ * server's copy, load the server's copy, or copy the edits out of the browser.
+ */
+export type AttentionAction = 'retry' | 'keep-draft' | 'load-latest' | 'copy-draft';
 
 export interface AttentionHandlers {
   readonly retry: () => void;
+  readonly keepDraft: () => void;
+  readonly loadLatest: () => void;
   readonly copyDraft: () => void;
 }
 
@@ -48,17 +54,21 @@ export function causeFromServerError(messageKey: string | undefined, message: st
   return { kind: 'edit-failed', detail: message.slice(0, ATTENTION_DETAIL_CHARS_MAX) };
 }
 
-/** The fix a cause offers, or undefined when only the person can act (open another page). */
-export function causeAction(cause: AttentionCause): AttentionAction | undefined {
+/**
+ * The fixes a cause offers, none when only the person can act (open another page). A replaced draft always offers both ways out, so
+ * the conflict can never leave someone stuck.
+ */
+export function causeActions(cause: AttentionCause): readonly AttentionAction[] {
   switch (cause.kind) {
     case 'save-unconfirmed':
     case 'draft-failed':
+    case 'recovery-failed':
     case 'edit-failed':
-      return 'retry';
+      return ['retry'];
     case 'draft-replaced':
-      return 'copy-draft';
+      return ['keep-draft', 'load-latest', 'copy-draft'];
     case 'file-removed':
-      return undefined;
+      return [];
     default: {
       const exhaustive: never = cause;
       return exhaustive;
@@ -81,17 +91,33 @@ export function attentionEntries(causes: readonly AttentionCause[], translate: T
     }
     entries.push({ kind: 'heading', id: `${cause.kind}:title`, label: causeTitle(cause, translate) });
     entries.push({ kind: 'note', id: `${cause.kind}:text`, text: causeText(cause, translate) });
-    const action = causeAction(cause);
-    if (action !== undefined) {
+    for (const action of causeActions(cause)) {
       entries.push({
         kind: 'item',
-        id: `${cause.kind}:action`,
-        label: actionLabel(cause, translate),
-        onSelect: action === 'retry' ? handlers.retry : handlers.copyDraft,
+        id: `${cause.kind}:${action}`,
+        label: actionLabel(cause, action, translate),
+        onSelect: actionHandler(action, handlers),
       });
     }
   }
   return entries;
+}
+
+function actionHandler(action: AttentionAction, handlers: AttentionHandlers): () => void {
+  switch (action) {
+    case 'retry':
+      return handlers.retry;
+    case 'keep-draft':
+      return handlers.keepDraft;
+    case 'load-latest':
+      return handlers.loadLatest;
+    case 'copy-draft':
+      return handlers.copyDraft;
+    default: {
+      const exhaustive: never = action;
+      return exhaustive;
+    }
+  }
 }
 
 function causeTitle(cause: AttentionCause, translate: Translator): string {
@@ -100,6 +126,8 @@ function causeTitle(cause: AttentionCause, translate: Translator): string {
       return translate('studio.attention.saveUnconfirmed.title');
     case 'draft-failed':
       return translate('studio.attention.draftFailed.title');
+    case 'recovery-failed':
+      return translate('studio.status.needsAttention');
     case 'draft-replaced':
       return translate('studio.attention.draftReplaced.title');
     case 'file-removed':
@@ -119,6 +147,8 @@ function causeText(cause: AttentionCause, translate: Translator): string {
       return translate('studio.attention.saveUnconfirmed.text');
     case 'draft-failed':
       return translate('studio.attention.draftFailed.text');
+    case 'recovery-failed':
+      return translate('studio.collab.offlineStorage', { message: cause.detail });
     case 'draft-replaced':
       return translate('studio.attention.draftReplaced.text');
     case 'file-removed':
@@ -132,12 +162,27 @@ function causeText(cause: AttentionCause, translate: Translator): string {
   }
 }
 
-function actionLabel(cause: AttentionCause, translate: Translator): string {
+function actionLabel(cause: AttentionCause, action: AttentionAction, translate: Translator): string {
+  switch (action) {
+    case 'keep-draft':
+      return translate('studio.draftReplaced.keep');
+    case 'load-latest':
+      return translate('studio.draftReplaced.latest');
+    case 'copy-draft':
+    case 'retry':
+      break;
+    default: {
+      const exhaustive: never = action;
+      return exhaustive;
+    }
+  }
   switch (cause.kind) {
     case 'save-unconfirmed':
       return translate('studio.attention.saveUnconfirmed.action');
     case 'draft-failed':
       return translate('studio.attention.draftFailed.action');
+    case 'recovery-failed':
+      return translate('ui.retry');
     case 'draft-replaced':
       return translate('studio.attention.draftReplaced.action');
     case 'edit-failed':

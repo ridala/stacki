@@ -34,7 +34,6 @@ export class GitWorkspace {
         readonly branch: string;
         readonly head: string;
         readonly target: string;
-        readonly remote: GitWorkspaceManifest['remote'];
       } = { kind: 'none' };
   constructor(
     readonly root: string,

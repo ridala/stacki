@@ -3,6 +3,7 @@ import type { Environment } from './environment';
 import { record } from '../shared/validation';
 import { assert } from '../../vendor/stacki/shared/core/assert';
 import { gitBundleDigest, gitDraftNamespace, gitWorkspaceLimits, parseGitWorkspaceManifest } from '../features/history/gitWorkspaceContract';
+import { handleGitHubWebhook } from './githubWebhook';
 
 const manifestKey = 'metadata/git-workspace';
 export async function readCloudGitWorkspace(environment: Environment) {
@@ -144,4 +145,12 @@ async function pruneCloudGitBundles(environment: Environment, digest: string): P
     return { ok: false, message: 'Git checkpoint storage is busy. Retry after older checkpoints expire.' };
   }
   return { ok: true };
+}
+
+// A push to the published branch makes the container take it in at once, so a developer's push never
+// leaves the people editing on an old copy until they publish. GitHub signs each delivery with the hook's
+// secret (X-Hub-Signature-256, HMAC-SHA256 over the raw body); the secret lives only in
+// `wrangler secret put GITHUB_WEBHOOK_SECRET`. Without it the route does not exist.
+export async function githubWebhookRoute(request: Request, environment: Environment): Promise<Response> {
+  return handleGitHubWebhook(request, environment);
 }

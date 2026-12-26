@@ -338,6 +338,8 @@ export const messages = {
   'publish.repositories.title': 'GitHubリポジトリ',
   'publish.repositories.visibility': '公開範囲',
   'publish.repositories.visibilityLabel': 'リポジトリの公開範囲',
+  'publish.review.busy': '送信中…',
+  'publish.review.label': 'レビューに送信',
   'publish.review.error.closed':
     'このスナップショットにはすでにクローズされたレビューがあります。提出する前にベースブランチを同期するか、新しい変更を加えてください。',
   'publish.review.error.differentRepository': 'GitHubが別のリポジトリのレビューを返しました。',
@@ -387,6 +389,7 @@ export const messages = {
   'publish.status.hostingDone': 'ホスティングへのデプロイが完了しました',
   'publish.status.keepOpen': '公開が完了するまでStackiを開いたままにしてください。',
   'publish.status.openPullRequest': 'プルリクエストを開く',
+  'publish.status.reviewSent': '変更をレビューに送信しました。承認されると公開サイトに反映されます。',
   'publish.status.preparing': '公開を準備中…',
   'publish.status.preparingProject': 'プロジェクトを準備中',
   'publish.status.progress': '公開の進行状況',
@@ -429,6 +432,8 @@ export const messages = {
   'publish.studio.error.fileBudget': '公開内容がファイル/ディレクトリ数の上限を超えています。',
   'publish.studio.error.fileInvalid': '公開ファイルが無効か、100 MiBを超えています。',
   'publish.studio.error.gitBusy': '公開する前に、Gitの操作が完了するまでお待ちください。',
+  'publish.studio.error.githubOverlap':
+    'その間に同じ内容が GitHub で変更されました。変更は保持されています。もう一度試すか、サイトの管理者に両方をまとめるよう依頼してください。',
   'publish.studio.error.gitFailed': 'Git {command}に失敗しました。リポジトリへのアクセス権を確認して再試行してください。',
   'publish.studio.error.gitFailedDetail': 'Git {command}に失敗しました。リポジトリへのアクセス権を確認して再試行してください。Gitの出力：{detail}',
   'publish.studio.error.gitOutputLimit': 'Gitが出力の上限（1 MiB）を超えました。',
@@ -460,6 +465,7 @@ export const messages = {
   'publish.studio.toast.live': '公開しました。変更が反映されています。',
   'publish.studio.toast.notConnected': 'GitHubに保存しました。本番への自動デプロイは接続されていません。',
   'publish.studio.toast.reviewReady': 'プルリクエストのレビューの準備ができました。',
+  'publish.studio.toast.reviewSent': 'レビューに送信しました。承認後に公開されます。',
   'publish.studio.toast.started': '公開を開始しました',
   'publish.studio.toast.unconfirmed': 'GitHubに保存しました。本番デプロイはまだ確認されていません。ホスティングプロバイダを確認してください。',
   'publish.upToDate': 'すべての変更は最新です',
