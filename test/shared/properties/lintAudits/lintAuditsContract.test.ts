@@ -233,7 +233,7 @@ test('status, findings, runs, plans and applied writes read back; each corrupt f
     () => parseLintAuditsStatus({ ...STATUS, tools: [{ ...STATUS.tools[0], audits: [{ ...AUDIT, enabled: false }] }] }),
     'enabled matches severity',
   );
-  assert.throws(() => parseLintAuditsStatus({ ...STATUS, tools: [{ ...STATUS.tools[1], setup: { state: 'broken' } }] }));
+  assert.throws(() => parseLintAuditsStatus({ ...STATUS, tools: [{ ...STATUS.tools[1], setup: { state: 'broken' } }] }), /unknown setup state/);
   assert.throws(() => parseLintAuditsStatus({ ...STATUS, revision: 'x' }));
   const many = Array.from({ length: 50_000 }, (_, index) => ({ ...FINDING, line: index + 1 }));
   const runReply = parseLintRun({ tool: 'eslint', scope: { kind: 'project' }, runId: 3, findings: many, silences: [], fileCount: 1, tookMs: 12 });
@@ -256,19 +256,6 @@ test('status, findings, runs, plans and applied writes read back; each corrupt f
   assert.throws(() => parseLintPlan({ ...planReply, skipped: [{ ruleId: 'x', reason: 'replaced', severity: 'error' }] }));
   assert.deepEqual(parseLintApplied({ status: STATUS }), { status: STATUS });
   assert.throws(() => parseLintApplied({ status: STATUS, undo: 'nope nope' }));
-});
-
-// `needs-update` (an older include offered an update) was retired: a project's own setup is used as it is.
-test('the retired needs-update setup state is refused, as any unknown state', () => {
-  const setup = {
-    state: 'needs-update',
-    version: '10.16.0',
-    configFile: 'eslint.config.mjs',
-    managedFile: 'eslint.stacki.json',
-    recommendedIds: [],
-    missingPackages: [],
-  };
-  assert.throws(() => parseLintAuditsStatus({ ...STATUS, tools: [{ ...STATUS.tools[0], setup }] }), /unknown setup state/);
 });
 
 test('the build step: every state reads back; unknown states, reasons, managers and multi-line commands throw', () => {

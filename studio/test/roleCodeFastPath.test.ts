@@ -1,128 +1,14 @@
-// Goal: the shortcut for typing (codeInert.ts) never gives a verdict the full check would not. Wherever it answers,
-// the full reading of both versions must find the same code, and a change it must not answer goes to the full check.
-// Method: take pages full of the places where a page's reading turns (expressions, raw text, scripts, comments,
-// unquoted and repeated attributes, a line that could become a frontmatter fence, quotes inside markup inside
-// expressions) and, at every position, apply each of a set of hostile insertions and deletions. For every edit the
-// shortcut answers, compare with the compiler's full syntax tree: same code units, same frontmatter (or, for a
-// frontmatter edit, the very statements the shortcut hands to the judge), no new error, and, for a style edit, the
-// same page outside its style blocks. Then run the whole check with and without the shortcut on named hostile edits.
+// Goal: verify the client role sees the same decision with and without the typing shortcut.
+// Method: compare the two guards on named edits, exercise a burst of typing and force the compiler
+// through repeated large pages. The companion suites compare generated edits with the full syntax tree.
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { CodeGuard } from '../src/features/roles/codeGuard';
-import { InertEdits } from '../src/features/roles/codeInert';
-import { markupBesideStyles, readPageCode } from '../src/features/roles/codeMarkup';
+import { readPageCode } from '../src/features/roles/codeMarkup';
 import { DEFAULT_PROJECT_ROLES, roleViewOf } from '../vendor/stacki/shared/properties/projectRoles';
-
-const PAGES: readonly string[] = [
-  `---\nconst a = 'one';\n// x\n---\n<L>\n<p title="t u" data-n=2 lang='en'>Hi - there</p>\n{a && <b>it's {a} ok</b>}\n<a href="/x" onclick="y">go</a>\n</L>\n`,
-  `<div class="c">text</div>\n<script>let s = 'q';</script>\n<style>\n.a { color: red; }\n</style>\n<p>tail</p>\n`,
-  `---\nimport C from './C.astro';\n---\n<C label="v" set:html="w" {...r} n={1} />\n<textarea>word</textarea><!-- note -->\n<div is:raw>raw</div><table> t </table>\n{list.map((i) => (<li title="li">row {i}</li>))}\n<svg><title>s</title></svg><title>d</title>\n`,
-  `<p>-</p>\n<p>a b</p>\n<img alt="p &quot;q&quot;" src="/i.png">\n<iframe srcdoc="x"></iframe><meta content="m"><form action="/f"></form>\n`,
-];
-
-const INSERTS: readonly string[] = [
-  'a',
-  ' ',
-  'on',
-  '=',
-  '"',
-  "'",
-  '-',
-  '--',
-  '---\n',
-  '\n---\n',
-  '/',
-  '//',
-  '/*',
-  '*/',
-  '>',
-  '<',
-  '<i ',
-  '{',
-  '}',
-  '`',
-  '\\',
-  '&',
-  ';',
-  ':',
-  '!',
-  '?',
-  '#',
-  '$',
-  '(',
-  ')',
-  '\n',
-  ' onclick=x ',
-  '" onclick="x',
-  "' onload='x",
-  'script',
-  'javascript:',
-  'set:html=x ',
-  '| process.env',
-];
-const REMOVALS: readonly number[] = [1, 2, 3, 7];
-
-interface Edit {
-  readonly before: string;
-  readonly after: string;
-}
-
-function* edits(page: string): Generator<Edit> {
-  for (let at = 0; at <= page.length; at++) {
-    for (const insert of INSERTS) {
-      yield { before: page, after: page.slice(0, at) + insert + page.slice(at) };
-    }
-    for (const length of REMOVALS) {
-      if (at + length <= page.length) {
-        yield { before: page, after: page.slice(0, at) + page.slice(at + length) };
-      }
-    }
-    yield { before: page, after: `${page.slice(0, at)}z${page.slice(at + 1)}` };
-  }
-}
-
-async function codeOf(source: string) {
-  const page = await readPageCode(source);
-  return { keys: page.units.map((unit) => unit.key), frontmatter: page.frontmatter, errors: page.errors };
-}
-
-for (const [index, page] of PAGES.entries()) {
-  test(`every shortcut answer on page ${index} matches the full reading`, async () => {
-    const inert = new InertEdits();
-    const counts = { markup: 0, style: 0, frontmatter: 0, total: 0 };
-    let full = await codeOf(page);
-    for (const edit of edits(page)) {
-      if (edit.after === edit.before) {
-        continue;
-      }
-      counts.total++;
-      const answer = await inert.read(edit.before, edit.after);
-      if (answer === undefined) {
-        continue;
-      }
-      counts[answer.kind]++;
-      const next = await codeOf(edit.after);
-      const shown = `${answer.kind}: ${JSON.stringify(edit.after)}`;
-      assert.deepEqual(next.keys, full.keys, shown);
-      assert.ok(next.errors <= full.errors, shown);
-      if (answer.kind === 'frontmatter') {
-        assert.equal(answer.before.trim(), full.frontmatter.trim(), shown);
-        assert.equal(answer.after.trim(), next.frontmatter.trim(), shown);
-      } else {
-        assert.equal(next.frontmatter, full.frontmatter, shown);
-      }
-      if (answer.kind === 'style') {
-        assert.equal(await markupBesideStyles(edit.after), await markupBesideStyles(edit.before), shown);
-      }
-      full = await codeOf(page);
-    }
-    // The comparison means something only if the shortcut answers a good share of these.
-    assert.ok(counts.markup > 100, JSON.stringify(counts));
-  });
-}
 
 const CLIENT = roleViewOf(DEFAULT_PROJECT_ROLES, 'client');
 

@@ -36,6 +36,11 @@ import { changedObjects } from '../src/features/history/gitWorkspaceChanges';
 
 const DOCUMENTS = 25;
 
+// Git runs uploadpack through a shell, including on Windows. Keep the entire fixture path in one argument.
+function shellPath(file: string): string {
+  return `'${file.replaceAll(path.sep, '/').replaceAll("'", "'\\''")}'`;
+}
+
 /** An origin with files the editor never writes, and a workspace of it that holds no file contents. */
 async function blobless(documents = DOCUMENTS) {
   const setup = await createGitWorkspaceFixture();
@@ -49,8 +54,8 @@ async function blobless(documents = DOCUMENTS) {
   await setup.git('commit', '--quiet', '-m', 'Add documents');
   const head = await setup.git('rev-parse', 'HEAD');
   const log = path.join(setup.parent, 'connections.log');
-  const counter = path.join(setup.parent, 'upload-pack');
-  await writeFile(counter, `#!/bin/sh\necho connection >> '${log.replaceAll('\\', '/')}'\nexec git-upload-pack "$@"\n`);
+  const counter = path.join(setup.parent, "count Git's connections");
+  await writeFile(counter, `#!/bin/sh\necho connection >> ${shellPath(log)}\nexec git-upload-pack "$@"\n`);
   await chmod(counter, 0o755);
   const initial = await setup.workspace.load();
   const manifest = {
@@ -62,7 +67,8 @@ async function blobless(documents = DOCUMENTS) {
   await rm(initial.git.directory, { recursive: true, force: true });
   await initializeGitWorkspace(initial.git, setup.connection, manifest, { remote });
   const run = gitWorkspaceRun(initial.git);
-  await run(['config', 'remote.origin.uploadpack', counter.replaceAll('\\', '/')]);
+  const countConnections = () => run(['config', 'remote.origin.uploadpack', shellPath(counter)]);
+  await countConnections();
   await writeLocalGitWorkspace(setup.root, manifest);
   // What startup leaves: the baseline's files on disk.
   await writeFile(path.join(setup.root, 'src/pages/index.astro'), '<h1>Original</h1>');
@@ -73,7 +79,7 @@ async function blobless(documents = DOCUMENTS) {
   await reset();
   const missing = async (revision: string) =>
     (await run(['rev-list', '--objects', '--quiet', '--missing=print', revision + '^{tree}'])).split('\n').filter(Boolean).length;
-  return { setup, git: initial.git, run, manifest, head, remote, connections, reset, missing };
+  return { setup, git: initial.git, run, manifest, head, remote, connections, countConnections, reset, missing };
 }
 
 /** A draft that differs from the baseline in one page, with the page then put back on disk. */
@@ -251,7 +257,7 @@ test('startup restores unpublished commits from a checkpoint without per-file re
     await rm(fixture.git.directory, { recursive: true, force: true });
     await initializeGitWorkspace(fixture.git, fixture.setup.connection, manifest, { remote: fixture.remote });
     // The commit fetch above used Git's own transport; count what comes after it.
-    await fixture.run(['config', 'remote.origin.uploadpack', path.join(fixture.setup.parent, 'upload-pack').replaceAll('\\', '/')]);
+    await fixture.countConnections();
     await fixture.reset();
     await restoreGitWorkspaceCheckout(fixture.git, manifest, fixture.head);
     assert.equal(await readFile(path.join(fixture.setup.root, 'src/pages/index.astro'), 'utf8'), '<h1>Committed</h1>');

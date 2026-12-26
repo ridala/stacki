@@ -30,7 +30,8 @@ for (const shape of shapes().filter((candidate) => candidate.area === 'css')) {
     context.after(() => removeProject(built.root));
     const result = toRecord(await harness.invoke('css:variables', built.root));
     assert.ok(result !== undefined, 'css:variables answers an object');
-    assert.ok(Array.isArray(result['files']), `files listed; got ${JSON.stringify(result).slice(0, 300)}`);
+    const files = result['files'];
+    assert.ok(Array.isArray(files), 'css:variables lists the files');
     for (const [relative, node] of Object.entries(shape.files)) {
       if (relative.endsWith('.css') || relative.endsWith('.scss') || relative.endsWith('.sass') || relative.endsWith('.less') || relative.endsWith('.pcss')) {
         const text = typeof node === 'string' ? node : '';
@@ -45,9 +46,11 @@ for (const shape of shapes().filter((candidate) => candidate.area === 'css')) {
           if (!relative.endsWith('.css')) {
             continue;
           }
-          const files = result['files'];
           assert.ok(
-            Array.isArray(files) && files.some((file: unknown) => typeof toRecord(file)?.['error'] === 'string'),
+            files.some((file: unknown) => {
+              const entry = toRecord(file);
+              return entry?.['rel'] === relative && typeof entry['error'] === 'string';
+            }),
             `${relative}: the failure is reported on its file`,
           );
         }

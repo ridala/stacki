@@ -776,7 +776,11 @@ test('changing Keep to Load the latest after deletion fails dismisses the alread
     const blocked = new Error('Delete blocked');
     environment.indexedDB.failDelete(storageName, blocked);
     conflict.resolveReplacedDraft('keep');
-    await waitForState(() => environment.indexedDB.lastStorageFailure === blocked, (listener) => host.subscribe(listener), 'deletion failed after Keep');
+    await waitForState(
+      () => environment.indexedDB.lastStorageFailure === blocked,
+      (listener) => host.subscribe(listener),
+      'deletion failed after Keep',
+    );
     assert.ok(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName));
     environment.indexedDB.failDelete(storageName, undefined);
     const sentBeforeRetry = environment.server.sentMessages.length;
@@ -788,7 +792,10 @@ test('changing Keep to Load the latest after deletion fails dismisses the alread
     );
     assert.equal(currentDocument(host, INDEX_FILE, WORKSPACE).text.toString(), serverDraft);
     assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), serverDraft);
-    assert.deepEqual(environment.server.sentMessages.slice(sentBeforeRetry).filter((entry) => entry.message['type'] === 'update'), []);
+    assert.deepEqual(
+      environment.server.sentMessages.slice(sentBeforeRetry).filter((entry) => entry.message['type'] === 'update'),
+      [],
+    );
     assert.equal(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName), undefined);
   } finally {
     host.close();
@@ -1726,11 +1733,7 @@ test('newer offline edit after a failed marker write survives epoch replacement 
       // Make and persist newer offline edit B on epoch-2 while server still has A.
       environment.server.dropUpdates = true;
       currentDocument(host, INDEX_FILE, WORKSPACE).replaceSource(newerOfflineB);
-      await waitForState(
-        () => reconstructPersistedSource(environment, storageName) === newerOfflineB,
-        subscribe,
-        `newer offline edit B persisted (${choice})`,
-      );
+      await waitForState(() => reconstructPersistedSource(environment, storageName) === newerOfflineB, subscribe, `newer offline edit B persisted (${choice})`);
       assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), restoredDraftA);
 
       // Replace the server document with a new epoch containing A (matching the stale backup).
@@ -1956,7 +1959,10 @@ async function resolveRefusedBackupOnMatchingEpoch(choice: 'keep' | 'latest') {
         assert.equal(active.text.toString(), serverCopy);
         assert.equal(active.replacement, undefined);
         assert.equal(environment.server.sourceOf(INDEX_FILE, WORKSPACE), serverCopy);
-        assert.deepEqual(environment.server.sentMessages.slice(sentBeforeReopen).filter((entry) => entry.message['type'] === 'update'), []);
+        assert.deepEqual(
+          environment.server.sentMessages.slice(sentBeforeReopen).filter((entry) => entry.message['type'] === 'update'),
+          [],
+        );
         assert.equal(environment.indexedDB.readStoreValue(DRAFT_RECOVERY_DATABASE, DRAFT_RECOVERY_STORE, storageName), undefined);
         return;
       }
@@ -2471,8 +2477,7 @@ test('three-way difference after role refusal and persisted collaborator change 
         persistHost.open(INDEX_FILE, WORKSPACE);
         await waitForState(
           () =>
-            persistHost.current(INDEX_FILE, WORKSPACE)?.replacement !== undefined &&
-            reconstructPersistedSource(environment, storageName) === collaboratorB2,
+            persistHost.current(INDEX_FILE, WORKSPACE)?.replacement !== undefined && reconstructPersistedSource(environment, storageName) === collaboratorB2,
           persistSubscribe,
           `collaborator B2 persisted on epoch-2 (${firstChoice})`,
         );
@@ -2881,7 +2886,10 @@ async function verifyPreservedDraft(
     assert.equal(backup?.source, expected.localSource);
     assert.equal(backup?.requireConfirmation, true);
     if (phase === 'after reload') {
-      assert.deepEqual(environment.server.sentMessages.slice(sentBeforeReload).filter((entry) => entry.message['type'] === 'update'), []);
+      assert.deepEqual(
+        environment.server.sentMessages.slice(sentBeforeReload).filter((entry) => entry.message['type'] === 'update'),
+        [],
+      );
     }
   }
   currentDocument(host, INDEX_FILE, WORKSPACE).resolveReplacedDraft('keep');
@@ -2922,7 +2930,10 @@ for (const choice of ['keep', 'latest'] as const) {
       const reopened = host.open(INDEX_FILE, WORKSPACE);
       await waitForState(() => reopened.replacement !== undefined, subscribe, 'unconfirmed draft offered against C');
       assert.deepEqual(reopened.replacement, { localSource: draft, serverSource: replacement });
-      assert.deepEqual(environment.server.sentMessages.slice(sentBeforeReopen).filter((entry) => entry.message['type'] === 'update'), []);
+      assert.deepEqual(
+        environment.server.sentMessages.slice(sentBeforeReopen).filter((entry) => entry.message['type'] === 'update'),
+        [],
+      );
       reopened.resolveReplacedDraft(choice);
       await verifyPreservedDraft(environment, host, { localSource: baseline, serverSource: choice === 'keep' ? draft : replacement });
     } finally {
@@ -2977,7 +2988,10 @@ for (const choice of ['keep', 'latest'] as const) {
       active.retrySave();
       await waitForState(() => active.replacement !== undefined, subscribe, 'B2 offered against D without reopening');
       assert.deepEqual(active.replacement, { localSource: local, serverSource: next });
-      assert.deepEqual(environment.server.sentMessages.slice(sentBeforeReconnect).filter((entry) => entry.message['type'] === 'update'), []);
+      assert.deepEqual(
+        environment.server.sentMessages.slice(sentBeforeReconnect).filter((entry) => entry.message['type'] === 'update'),
+        [],
+      );
       active.resolveReplacedDraft(choice);
       await verifyPreservedDraft(environment, host, { localSource: draft, serverSource: choice === 'keep' ? local : next });
     } finally {
@@ -3049,7 +3063,10 @@ for (const failure of ['read', 'promotion'] as const) {
       await waitForState(() => host.current(INDEX_FILE, WORKSPACE)?.replacement !== undefined, subscribe, 'retry offered B2 against D');
       const conflict = currentDocument(host, INDEX_FILE, WORKSPACE);
       assert.deepEqual(conflict.replacement, { localSource: local, serverSource: replacement });
-      assert.deepEqual(server.sentMessages.slice(sentBeforeOpen).filter((entry) => entry.message['type'] === 'update'), []);
+      assert.deepEqual(
+        server.sentMessages.slice(sentBeforeOpen).filter((entry) => entry.message['type'] === 'update'),
+        [],
+      );
       conflict.resolveReplacedDraft('keep');
       await verifyPreservedDraft(environment, host, { localSource: draft.source, serverSource: local });
     } finally {
@@ -3094,7 +3111,10 @@ test('a failed dismissal during automatic adoption of a refused draft offers ret
     assert.equal(currentDocument(host, INDEX_FILE, WORKSPACE).text.toString(), draft);
     assert.equal(server.sourceOf(INDEX_FILE, WORKSPACE), draft);
     assert.equal(readBackup(), undefined);
-    assert.deepEqual(server.sentMessages.slice(sentBeforeOpen).filter((entry) => entry.message['type'] === 'update'), []);
+    assert.deepEqual(
+      server.sentMessages.slice(sentBeforeOpen).filter((entry) => entry.message['type'] === 'update'),
+      [],
+    );
   } finally {
     setEditorRole('admin');
     host.close();

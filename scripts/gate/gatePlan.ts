@@ -14,7 +14,7 @@
 import type { Suite } from './testDiscovery';
 import type { Shard } from './testShard';
 
-export type ChecksPart = 'checks-all' | 'checks-desktop' | 'checks-studio';
+export type ChecksPart = 'checks-all' | 'checks-desktop' | 'checks-desktop-without-lint' | 'checks-studio';
 
 export type BuildStage = 'build:contracts' | 'build:electron' | 'build:scripts' | 'build:morph' | 'build:preload' | 'stage:runtime' | 'build:web';
 

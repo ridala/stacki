@@ -198,7 +198,13 @@ class FakeObjectStore {
       if (keys.length === 0) {
         request.result = null;
       } else {
-        request.result = new FakeKeyCursor(keys, 0, request, () => this.transaction.endOperation(), () => this.transaction.beginOperation());
+        request.result = new FakeKeyCursor(
+          keys,
+          0,
+          request,
+          () => this.transaction.endOperation(),
+          () => this.transaction.beginOperation(),
+        );
       }
       request.onsuccess?.({ target: request });
       this.transaction.endOperation();

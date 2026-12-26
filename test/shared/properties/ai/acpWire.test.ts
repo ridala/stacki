@@ -159,7 +159,10 @@ test('a new session lists its modes and its select options, model and mode among
     assert.ok(categories.includes('mode'), agent);
     assert.ok(categories.includes('model'), agent);
     for (const option of session.value.options) {
-      assert.ok(option.choices.some((choice) => choice.value === option.currentValue) || option.choices.length > 0, `${agent} ${option.id}`);
+      assert.ok(
+        option.choices.some((choice) => choice.value === option.currentValue),
+        `${agent} ${option.id}`,
+      );
     }
   }
 });

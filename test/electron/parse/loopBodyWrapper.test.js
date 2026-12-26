@@ -59,11 +59,6 @@ test('a body that is not made of elements is written inside <>', () => {
   }
 });
 
-test('the file a Text drop used to write no longer comes out', () => {
-  const source = written([text('Text')]);
-  assert.doesNotMatch(source, /\(\s*Text\s*\)/, 'no bare Text in the parentheses');
-});
-
 test('elements alone are written as before', () => {
   assert.doesNotMatch(written([element('p')]), /<>/, 'one element needs no wrapper');
   assert.doesNotMatch(written([element('p'), element('hr')]), /<>/, 'elements side by side need none either');

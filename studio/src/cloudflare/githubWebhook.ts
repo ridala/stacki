@@ -33,9 +33,7 @@ export interface GitHubWebhookEnvironment {
 }
 
 export type WebhookBodyResult =
-  | { readonly kind: 'ok'; readonly body: Uint8Array<ArrayBuffer> }
-  | { readonly kind: 'too-large' }
-  | { readonly kind: 'unreadable' };
+  { readonly kind: 'ok'; readonly body: Uint8Array<ArrayBuffer> } | { readonly kind: 'too-large' } | { readonly kind: 'unreadable' };
 
 type StreamStep = { readonly kind: 'done' } | { readonly kind: 'chunk'; readonly value: Uint8Array } | { readonly kind: 'error' };
 type StreamConsumeOutcome = 'ok' | 'too-large' | 'unreadable';

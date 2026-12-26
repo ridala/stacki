@@ -54,11 +54,10 @@ test('typed code, other files and harmless gestures pass', () => {
   );
 });
 
-test('the parse cache stays bounded', () => {
+test('valid gestures still pass after the parse cache fills and evicts older snapshots', () => {
   for (let index = 0; index < DOCUMENT_PREFLIGHT_LIMITS.cachedFilesMax * 3; index++) {
-    gate(snapshot(BASE), snapshot(`${BASE}<p>${index}</p>\n`), GESTURE);
+    assert.deepEqual(gate(snapshot(BASE), snapshot(`${BASE}<p>${index}</p>\n`), GESTURE), { tag: 'pass' });
   }
-  assert.ok(true, 'The cache evicts instead of growing (asserted inside the gate)');
 });
 
 // The page-wipe guard (shared/engine/pageWipe.ts) at the gate every write passes. Preview 26 left

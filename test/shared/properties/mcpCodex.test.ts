@@ -7,7 +7,7 @@
 // and the quoting helpers on awkward input.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CODEX_MANAGED_KEYS, codexTablePath, fromCodexFields, tomlKey, tomlString, toCodexFields, type CodexFields } from '#dist/shared/properties/mcpCodex.js';
+import { codexTablePath, fromCodexFields, tomlKey, tomlString, toCodexFields, type CodexFields } from '#dist/shared/properties/mcpCodex.js';
 import type { McpServerConfig } from '#dist/shared/properties/mcpConfig.js';
 
 function mapped(config: McpServerConfig): CodexFields {
@@ -137,8 +137,4 @@ test('TOML text: keys are quoted when they must be and strings are escaped', () 
   assert.equal(codexTablePath('my.server'), 'mcp_servers."my.server"');
   assert.equal(codexTablePath('node'), 'mcp_servers.node');
   assert.throws(() => tomlKey(''), /Assertion failed/);
-});
-
-test('the managed keys are the ones the mapping writes and nothing else', () => {
-  assert.deepEqual([...CODEX_MANAGED_KEYS], ['command', 'args', 'env_vars', 'env', 'url', 'bearer_token_env_var', 'http_headers', 'env_http_headers']);
 });

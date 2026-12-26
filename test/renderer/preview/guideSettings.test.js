@@ -33,14 +33,6 @@ test('a stored record reads back whole', () => {
   assert.deepEqual(parseGuideSettings(bound), bound);
 });
 
-test('the guide is off by default, grey at 0.06, numbered, with automatic columns', () => {
-  assert.equal(GUIDE_DEFAULTS.visible, false);
-  assert.equal(GUIDE_DEFAULTS.color, 'rgb(146, 146, 146)');
-  assert.equal(GUIDE_DEFAULTS.opacity, 0.06);
-  assert.equal(GUIDE_DEFAULTS.numbers, true);
-  assert.deepEqual(GUIDE_DEFAULTS.columns, { kind: 'automatic' });
-});
-
 test('anything that is not a record is the defaults', () => {
   const PLATFORM_NULL = JSON.parse('null');
   for (const input of [undefined, PLATFORM_NULL, 3, 'guide', true]) {

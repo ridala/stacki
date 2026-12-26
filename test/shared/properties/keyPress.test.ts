@@ -86,7 +86,6 @@ function pressOf(entry: Row) {
 
 // The SDK's copy, evaluated where nothing but the language's built-ins exists.
 const sdkShortcutOfPress: unknown = vm.runInNewContext(`(${shortcutOfPress.toString()})`, {});
-assert.equal(typeof sdkShortcutOfPress, 'function');
 function sdkName(press: ReturnType<typeof pressOf>): unknown {
   assert.ok(typeof sdkShortcutOfPress === 'function');
   return Reflect.apply(sdkShortcutOfPress, undefined, [press]);

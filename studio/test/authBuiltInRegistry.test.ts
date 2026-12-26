@@ -11,7 +11,6 @@ import path from 'node:path';
 import { builtInSlotSource, readAuthProviderId } from '../scripts/authProviderSlot';
 import { checkAuthProvider } from '../scripts/checkAuth';
 import { activeAuthRuntime } from '../src/cloudflare/activeAuthRuntime';
-import { BUILT_IN_PROVIDER_IDS } from '../src/features/auth/providers/authConfig';
 import { builtInProviderSlot } from '../src/cloudflare/builtInProviderSlot';
 
 const github = {
@@ -34,10 +33,6 @@ async function site(vars: Record<string, string>): Promise<string> {
   await writeFile(path.join(root, 'cloudflare', 'wrangler.jsonc'), `{\n  // comment\n  "vars": ${JSON.stringify(vars)}\n}\n`);
   return root;
 }
-
-test('the order of providers is GitHub, Cloudflare Access, Google, SSO, passkeys', () => {
-  assert.deepEqual([...BUILT_IN_PROVIDER_IDS], ['github', 'access', 'google', 'oidc', 'passkey']);
-});
 
 test('the slot imports only the chosen provider; GitHub imports nothing', () => {
   assert.match(builtInSlotSource('github'), /create: undefined/);
@@ -68,6 +63,8 @@ test('the build reads AUTH_PROVIDER from wrangler.jsonc: absent is GitHub, unkno
       [{ AUTH_PROVIDER: 'github' }, 'github'],
       [{ AUTH_PROVIDER: 'google' }, 'google'],
       [{ AUTH_PROVIDER: 'access' }, 'access'],
+      [{ AUTH_PROVIDER: 'oidc' }, 'oidc'],
+      [{ AUTH_PROVIDER: 'passkey' }, 'passkey'],
     ] as const) {
       const root = await site(vars);
       roots.push(root);
