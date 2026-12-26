@@ -119,8 +119,9 @@ function openCodeHost(options: { readonly installed?: boolean } = {}) {
     },
     snapshots: { snapshot: async () => undefined, changes: async () => [], blob: async () => undefined },
     environment: () => ({
-      PATH: `${bin}${path.delimiter}${process.env['PATH'] ?? ''}`,
-      HOME: os.homedir(),
+      // Only the fixture controls CLI availability, even on machines with OpenCode installed.
+      PATH: bin,
+      HOME: userData,
       ELECTRON_RUN_AS_NODE: '1',
       TOOL_TOKEN: 'secret-value',
       FAKE_OPENCODE_TRACE: trace,
